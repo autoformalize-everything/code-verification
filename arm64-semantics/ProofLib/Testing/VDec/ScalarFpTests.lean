@@ -167,6 +167,41 @@ private theorem frameless_wsp :
       [.pure (.entrySp32 0 0) [], .pure (.const32 1#32) [], .pure .add32 [1, 0],
        .pure .zext32to64 [0]] = true := by decide +kernel
 
+private def framelessStackWord : List Op :=
+  [.pure (.entrySp32 0 0) [], .pure .zext32to64 [0]]
+
+-- mov x1, sp; DUP or INS from W1 (byte, halfword, or word).
+private def stackWordSimd (word : BitVec 32) (q : Bool) (imm5 : BitVec 5)
+    (insert : Bool) : Bool :=
+  let args := if insert then [(.vreg 0#5, .v128)] else []
+  let imm4 : BitVec 4 := if insert then 3#4 else 1#4
+  let operands := if insert then [0, 2] else [0]
+  certifies [0x910003e1#32, word] (fpHints args)
+    (framelessStackWord ++ [.pure (.simdInsDup q false imm5 imm4) operands])
+
+private theorem stack_word_simd :
+    (stackWordSimd 0x4e010c20#32 true 1#5 false &&
+     stackWordSimd 0x0e020c20#32 false 2#5 false &&
+     stackWordSimd 0x4e040c20#32 true 4#5 false &&
+     stackWordSimd 0x4e1f1c20#32 true 31#5 true &&
+     stackWordSimd 0x4e1e1c20#32 true 30#5 true &&
+     stackWordSimd 0x4e1c1c20#32 true 28#5 true) = true := by decide +kernel
+
+-- mov x1, sp; add x0, x0, w1, <extend> #<shift>.
+private def stackWordExtend (word : BitVec 32) (ext : PureOp) (shift : Nat) : Bool :=
+  let hints : FnHints :=
+    { layout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
+      blockIns := [inputs [(.gpr 0#5, .i64)]], retRegs := [(.gpr 0#5, .i64)] }
+  let ops := framelessStackWord ++ [.pure ext [0]] ++
+    (if shift == 0 then [] else [.pure (.shl64Imm shift) [0]])
+  certifies [0x910003e1#32, word] hints (ops ++ [.pure .add64 [ops.length, 0]])
+
+private theorem stack_word_extend :
+    (stackWordExtend 0x8b210000#32 .zext8to64 0 &&
+     stackWordExtend 0x8b212400#32 .zext16to64 1 &&
+     stackWordExtend 0x8b218800#32 .sext8to64 2 &&
+     stackWordExtend 0x8b21b000#32 .sext16to64 4) = true := by decide +kernel
+
 -- WSP addresses the private d8 save. The restore still consumes the private slot.
 private theorem saved_d_wsp :
     certifies [0xd10043ff#32, 0xfd0003e8#32, 0x110007e0#32, 0xfd4003e8#32, 0x910043ff#32]
