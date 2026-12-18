@@ -163,20 +163,22 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 - **`--call-sig` & `--indirect-sig`**: resolved per callee via DWARF → sibling atoms in the same `*Atoms.lean` → built-in C/libc table → caller-site static dataflow (including FP/SIMD `vargs`/`vrets`).
 - **`--allocas`**: inferred from escaped `sp`/`x29` addresses (promoting directly-stored escaped buffers from private slots) and refined with DWARF local variable sizes when available.
 
-V2 lifts scalar single- and double-precision `SCVTF`/`UCVTF` (W/X and SIMD-scalar
-sources), `FCVT` (S↔D), the modeled one-source class (`FMOV`, `FABS`, `FNEG`, `FSQRT`,
-and `FRINT*`), and the modeled two-source class (`FMUL`, `FDIV`, `FADD`, `FSUB`,
-`FMAX`, `FMIN`, `FMAXNM`, `FMINNM`, and `FNMUL`). Their `LowIR` evaluators call the
-trusted Arm64 floating-point definitions; scalar FP16 forms remain rejected because the
-trusted evaluator does not execute them. Callee-saved `d8..d15` values may be saved and
-restored through private frame slots, including a 32-bit load of a saved slot's low word.
-Direct variadic-call inference retains the largest FP/SIMD argument prefix observed across
-the target's call sites; sites with fewer arguments use explicit undefined argument holes.
+V2 lifts single- and double-precision scalar `SCVTF`/`UCVTF` from W/X or SIMD scalar
+registers. Both integer and fixed-point inputs work, with up to 32 fractional bits for
+W/S and 64 for X/D. V2 also lifts `FCVT` (S↔D), `FMOV`, `FABS`, `FNEG`, `FSQRT`, the
+modeled `FRINT*` forms, `FMUL`, `FDIV`, `FADD`, `FSUB`, `FMAX`, `FMIN`, `FMAXNM`, `FMINNM`,
+and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed element
+(`Vm.S[0..3]` or `Vm.D[0..1]`) as its second operand. The `LowIR` evaluators call
+the trusted Arm64 definitions. V2 rejects scalar FP16 forms.
 
-The 32-bit GPR path also accepts symbolic stack addresses. It materializes the escaped
-alloca-backed address first and then truncates it, so ordinary supported 32-bit ALU operations
-can consume the architectural low word without losing the concrete stack-pointer relation in
-the generated certificate.
+Frame inference distinguishes private saves of `d8..d15` from spills of computed values.
+A 32-bit load can read the low word of a saved slot.
+Direct variadic-call inference retains the largest FP/SIMD argument prefix observed across
+the target's call sites. Missing arguments at shorter sites use explicit undefined values.
+
+For a 32-bit read of an alloca-backed stack address, including `WSP`, V2 materializes
+the address at the tracked frame offset and truncates it. Any supported 32-bit operation
+can consume the low word. A later X-register read zero-extends the W-register result.
 
 ### Key CLI Flags
 
