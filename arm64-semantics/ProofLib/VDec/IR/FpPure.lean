@@ -16,8 +16,8 @@ public import ProofLib.VDec.IR.Syntax
 # Scalar Floating-Point Pure Operators (`VDec.IR.FpPure`)
 
 These total bitvector evaluators call the trusted Arm64 floating-point definitions directly.
-The validity predicates deliberately exclude half precision, which the trusted evaluator does
-not execute for the scalar instruction classes lifted by VDec.
+V2 accepts only single and double precision. In particular, the trusted decoder accepts
+`fpDataProc2` with `ftype = 3`, but the evaluator raises an exception for it.
 -/
 
 public section
