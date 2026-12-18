@@ -298,6 +298,14 @@ ret = ["x0"]
 call_sigs = { "scale_f64" = [0, 0, 2, 1], "round_f64" = { args = 1, rets = 1, vargs = 1, vrets = 0 } }
 ```
 
+Scalar FP code may use single/double `SCVTF`/`UCVTF` (from W/X or SIMD scalar
+registers), S↔D `FCVT`, `FMUL`/`FDIV`/`FADD`/`FSUB`, and the rest of the modeled
+one- and two-source classes. These become pure `LowIR` operators backed directly by the
+trusted Arm64 floating-point semantics, so `wp_step` and `wp_steps` need no FP-specific proof
+command. FP16 forms are intentionally rejected. The decompiler also tracks saved `d8..d15`
+through frame slots and infers the largest FP/SIMD prefix used by a variadic direct callee; for
+example, `[8, 0, 1, 0]` describes eight GPR arguments and one FP/SIMD argument.
+
 In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, `fn_x2_v1`, `fn_x1_v1_pair`, `fn_v1_ret_v1`, `fn_v2_ret_v1`, `fn_x1_v1_ret_v1`, `fn_v1_void`, `fn_x1_v1_void`, or `CallSig.mixed` + `a64`/`a128`):
 
 ```lean

@@ -163,6 +163,21 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 - **`--call-sig` & `--indirect-sig`**: resolved per callee via DWARF → sibling atoms in the same `*Atoms.lean` → built-in C/libc table → caller-site static dataflow (including FP/SIMD `vargs`/`vrets`).
 - **`--allocas`**: inferred from escaped `sp`/`x29` addresses (promoting directly-stored escaped buffers from private slots) and refined with DWARF local variable sizes when available.
 
+V2 lifts scalar single- and double-precision `SCVTF`/`UCVTF` (W/X and SIMD-scalar
+sources), `FCVT` (S↔D), the modeled one-source class (`FMOV`, `FABS`, `FNEG`, `FSQRT`,
+and `FRINT*`), and the modeled two-source class (`FMUL`, `FDIV`, `FADD`, `FSUB`,
+`FMAX`, `FMIN`, `FMAXNM`, `FMINNM`, and `FNMUL`). Their `LowIR` evaluators call the
+trusted Arm64 floating-point definitions; scalar FP16 forms remain rejected because the
+trusted evaluator does not execute them. Callee-saved `d8..d15` values may be saved and
+restored through private frame slots, including a 32-bit load of a saved slot's low word.
+Direct variadic-call inference retains the largest FP/SIMD argument prefix observed across
+the target's call sites; sites with fewer arguments use explicit undefined argument holes.
+
+The 32-bit GPR path also accepts symbolic stack addresses. It materializes the escaped
+alloca-backed address first and then truncates it, so ordinary supported 32-bit ALU operations
+can consume the architectural low word without losing the concrete stack-pointer relation in
+the generated certificate.
+
 ### Key CLI Flags
 
 - **Discovery & planning**: `--list` (summary table of atoms/configs), `--inspect` (single-atom or filtered-config diagnostics + ready-to-paste `v2 = true` stanza), `--plan [--roots ...] [--emit-toml <path>]` (whole-crate SCC call-graph planner), `--census`.

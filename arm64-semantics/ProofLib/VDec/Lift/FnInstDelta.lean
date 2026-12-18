@@ -1363,6 +1363,10 @@ private theorem liftFnLdrInst_delta {lay : FrameLayout} {st st' : FnLiftState}
                 cases ty with
                 | i32 => dsimp only at hlift; exact writeGpr_ext hlift (revOpsExt_refl st)
                 | _ => cases hlift
+              | savedD c =>
+                dsimp only [materialize32, FnLiftState.emit1, FnLiftState.pushOp] at hlift
+                exact writeGpr_ext hlift
+                  (fnDelta_cons _ (fnDelta_cons _ (revOpsExt_refl st)))
               | _ => cases hlift
         | _ => exact liftFnLdrGen_delta hvalid hlift
   | W64 =>

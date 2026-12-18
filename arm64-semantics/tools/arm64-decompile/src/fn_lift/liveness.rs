@@ -443,8 +443,9 @@ pub(crate) fn simd_vreg_effects(mi: &FnMachInst) -> SimdVregEffects {
                 eff.writes.push((rd, 0xff00));
                 eff.partial_rmw.push(rd);
             }
-            Some(FmovGprVecKind::IntToFp { dst64, .. }) => {
-                eff.writes.push((rd, if dst64 { 0x00ff } else { 0x000f }));
+            Some(FmovGprVecKind::IntToFp { .. }) => {
+                // Scalar writes clear the rest of the architectural V register.
+                eff.writes.push((rd, 0xffff));
             }
             None => {}
         },

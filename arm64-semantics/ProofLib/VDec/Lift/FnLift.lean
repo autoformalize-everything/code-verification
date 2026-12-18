@@ -1423,6 +1423,9 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             | some slotId =>
                 match (st.slots[slotId]?).join with
                 | some (.ssa id .i32) => st.writeGpr rt (.ssa id .i32)
+                | some sv@(.savedD _) => do
+                    let (id, st1) ← materialize32 lay st sv
+                    st1.writeGpr rt (.ssa id .i32)
                 | _ => none
             | none =>
                 match resolveDirectStackArg lay rn st imm 4 with

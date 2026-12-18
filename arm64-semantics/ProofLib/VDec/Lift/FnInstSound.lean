@@ -2343,7 +2343,16 @@ theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                     | i32 =>
                       exact liftFnInst_private_ldr32_sound hvalid hctx hatom_align rfl hchk hres hsl hlift hrev hrel hwp hcont
                     | i64 | v128 | flags => simp at hlift
-                  | entrySp _ | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ => simp at hlift
+                  | savedD c =>
+                    dsimp only at hlift
+                    cases hmat : materialize32 lay st (.savedD c) with
+                    | none => simp [hmat] at hlift
+                    | some p =>
+                      rcases p with ⟨id, st1⟩
+                      rw [hmat] at hlift
+                      exact liftFnInst_private_ldr32_savedD_sound hvalid hctx hatom_align rfl hchk
+                        hres hsl hmat hlift hrev hrel hwp hcont
+                  | entrySp _ | savedCallee _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ => simp at hlift
             | _ => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
       | W64 =>
         cases mw with

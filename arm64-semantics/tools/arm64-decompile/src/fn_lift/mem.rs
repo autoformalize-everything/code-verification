@@ -354,8 +354,12 @@ impl FnLiftState {
         ) = (rw, mw, signed, addr)
         {
             if let Some(slot_id) = self.resolve_direct_slot(lay, rn, imm, 8) {
-                match self.slots[slot_id] {
+                match self.slots[slot_id].clone() {
                     Some(SymVal::Ssa(id, IrTy::I32)) => {
+                        return self.write_gpr(rt, SymVal::Ssa(id, IrTy::I32));
+                    }
+                    Some(sv @ SymVal::SavedD(_)) => {
+                        let id = self.materialize32(lay, sv)?;
                         return self.write_gpr(rt, SymVal::Ssa(id, IrTy::I32));
                     }
                     ref other => {

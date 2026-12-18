@@ -9661,16 +9661,170 @@ entry:
     }
 
     #[test]
+    fn scalar_fp_encodings_lift_all_supported_single_and_double_forms() {
+        let mut words = Vec::new();
+
+        // GPR SCVTF/UCVTF: W/X sources crossed with S/D destinations.
+        for &(src64, dst64, unsigned) in &[
+            (false, false, false),
+            (false, false, true),
+            (true, false, false),
+            (true, false, true),
+            (false, true, false),
+            (false, true, true),
+            (true, true, false),
+            (true, true, true),
+        ] {
+            let word = 0x1e22_0000u32
+                | ((src64 as u32) << 31)
+                | ((dst64 as u32) << 22)
+                | ((unsigned as u32) << 16);
+            assert!(matches!(
+                decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                decode::Instr::FmovGprVec {
+                    sf,
+                    ftype,
+                    rmode: 0,
+                    opcode,
+                    rn: 0,
+                    rd: 0,
+                } if sf == src64 && ftype == dst64 as u8 && opcode == 2 + unsigned as u8
+            ));
+            words.push(word);
+        }
+
+        // AdvSIMD scalar SCVTF/UCVTF: S/D source and destination forms.
+        for &(is64, unsigned) in &[
+            (false, false),
+            (false, true),
+            (true, false),
+            (true, true),
+        ] {
+            let word = 0x5e21_d800u32 | ((is64 as u32) << 22) | ((unsigned as u32) << 29);
+            assert!(matches!(
+                decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                decode::Instr::SimdIntToFpScalar {
+                    unsigned: u,
+                    is64: i,
+                    rn: 0,
+                    rd: 0,
+                } if u == unsigned && i == is64
+            ));
+            words.push(word);
+        }
+
+        // The complete trusted single/double one-source class, including both FCVT directions.
+        let fp1_s = [0u8, 1, 2, 3, 5, 8, 9, 10, 11, 12, 14, 15];
+        let fp1_d = [0u8, 1, 2, 3, 4, 8, 9, 10, 11, 12, 14, 15];
+        for (ftype, opcodes) in [(0u8, fp1_s.as_slice()), (1u8, fp1_d.as_slice())] {
+            for &opcode in opcodes {
+                let word = 0x1e20_4000u32 | ((ftype as u32) << 22) | ((opcode as u32) << 15);
+                assert!(matches!(
+                    decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                    decode::Instr::FpDataProc1 {
+                        ftype: f,
+                        opcode: o,
+                        rn: 0,
+                        rd: 0,
+                    } if f == ftype && o == opcode
+                ));
+                words.push(word);
+            }
+        }
+
+        // The complete trusted single/double two-source class: FMUL, FDIV, FADD, FSUB,
+        // FMAX, FMIN, FMAXNM, FMINNM, and FNMUL.
+        for ftype in [0u8, 1] {
+            for opcode in 0u8..=8 {
+                let word = 0x1e20_0800u32 | ((ftype as u32) << 22) | ((opcode as u32) << 12);
+                assert!(matches!(
+                    decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                    decode::Instr::FpDataProc2 {
+                        ftype: f,
+                        rm: 0,
+                        opcode: o,
+                        rn: 0,
+                        rd: 0,
+                    } if f == ftype && o == opcode
+                ));
+                words.push(word);
+            }
+        }
+        words.push(0xd65f_03c0); // ret
+
+        let bs = words_to_bytes(&words);
+        let mach =
+            fn_lift::build_fn_mach_cfg(&bs, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[]).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        let pure_ops = ir.blocks[0]
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                lift::Op::Pure(op, _) => Some(op),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            pure_ops
+                .iter()
+                .filter(|op| matches!(op, lift::PureOp::IntToFp { .. }))
+                .count(),
+            12
+        );
+        assert_eq!(
+            pure_ops
+                .iter()
+                .filter(|op| matches!(op, lift::PureOp::FpDataProc1 { .. }))
+                .count(),
+            24
+        );
+        assert_eq!(
+            pure_ops
+                .iter()
+                .filter(|op| matches!(op, lift::PureOp::FpDataProc2 { .. }))
+                .count(),
+            18
+        );
+
+        // FP16 decodes in the trusted instruction class but is deliberately outside the lifted
+        // evaluator's supported precision set.
+        let half_words = [
+            0x1e22_0000u32, // scvtf s0, w0 (define v0)
+            0x1ee0_2800,    // fadd h0, h0, h0
+            0xd65f_03c0,    // ret
+        ];
+        assert!(matches!(
+            decode::decode_leaf_word(half_words[1], 4).unwrap(),
+            decode::Instr::FpDataProc2 { ftype: 3, opcode: 2, .. }
+        ));
+        let half_bs = words_to_bytes(&half_words);
+        let half_mach = fn_lift::build_fn_mach_cfg(
+            &half_bs,
+            &[],
+            &[],
+            &fn_lift::IndirectSigs::default(),
+        )
+        .unwrap();
+        let half_layout = fn_lift::infer_frame_layout(&half_mach, 0, &[]).unwrap();
+        let half_hints = fn_lift::compute_fn_hints(&half_mach, half_layout, &[0], &[]).unwrap();
+        let err = fn_lift::lift_fn(&half_mach, &half_hints).unwrap_err();
+        assert!(format!("{err:#}").contains("unsupported fpDataProc2"));
+    }
+
+    #[test]
     fn callee_saved_simd_d8_d15_save_restore_and_mask() {
         // Save d8/d9, conditionally write d8 in block 1, join at block 2 (dSaved = 0xfe),
         // restore d8/d9, and return.
         let words = [
             0x6dbf_27e8u32, // 0x00: stp d8, d9, [sp, #-16]!
-            0xb400_0062,    // 0x04: cbz x2, +12 (-> 0x10)
-            0xfd40_0008,    // 0x08: ldr d8, [x0]
-            0xfd00_0028,    // 0x0c: str d8, [x1]
-            0x6cc1_27e8,    // 0x10: ldp d8, d9, [sp], #16
-            0xd65f_03c0,    // 0x14: ret
+            0xb940_03e3,    // 0x04: ldr w3, [sp] (low word of saved d8 slot)
+            0xb400_0062,    // 0x08: cbz x2, +12 (-> 0x14)
+            0xfd40_0008,    // 0x0c: ldr d8, [x0]
+            0xfd00_0028,    // 0x10: str d8, [x1]
+            0x6cc1_27e8,    // 0x14: ldp d8, d9, [sp], #16
+            0xd65f_03c0,    // 0x18: ret
         ];
         let bs = words_to_bytes(&words);
         let mach =
@@ -9686,6 +9840,10 @@ entry:
 
         let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
         assert_eq!(ir.blocks.len(), 3);
+        assert!(ir.blocks[0]
+            .ops
+            .iter()
+            .any(|op| matches!(op, lift::Op::Pure(lift::PureOp::Trunc64to32, _))));
 
         let emit_cfg = emit::EmitConfig {
             namespace: "TestNs",

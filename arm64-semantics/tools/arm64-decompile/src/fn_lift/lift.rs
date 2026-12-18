@@ -18,7 +18,7 @@ use crate::atoms::RelocKind;
 use crate::cfg::IrTy;
 use crate::decode::{AddrMode, Instr, MemWidth, Reg, RegWidth, SimdMemSize};
 use crate::lift::{BasicBlock, Cond, IrFn, Op, ParamTy, PureOp, Term};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 impl FnLiftState {
     fn lift_stack_probe_step(&mut self, lay: &FrameLayout, probe_off: i64) -> Result<()> {
@@ -1043,8 +1043,11 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
             });
             continue;
         }
+        let mut inst_off = mb.start_off;
         for mi in &mb.insts {
-            st.lift_inst(&hints.layout, mi)?;
+            st.lift_inst(&hints.layout, mi)
+                .with_context(|| format!("lifting block {} instruction at +0x{:x}", bid, inst_off))?;
+            inst_off += mi.byte_len();
         }
         let term_off = mb.term_off();
         let term = match &mb.term {

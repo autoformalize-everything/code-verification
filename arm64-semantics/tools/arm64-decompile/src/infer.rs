@@ -2150,9 +2150,12 @@ fn infer_simd_call_sites(
 
     let direct_vargs: BTreeMap<TargetRef, usize> = direct_k_max
         .into_iter()
-        .map(|(target, km)| {
+        .map(|(target, _km)| {
             let kd = direct_k_dead.get(&target).copied().unwrap_or(0);
-            (target, kd.min(km))
+            // A single signature describes every call to a direct target.  Keep the largest
+            // observed prepared prefix; calls that do not populate every register are handled
+            // by the lifter's explicit undef argument holes (as required by variadic callees).
+            (target, kd)
         })
         .collect();
 
@@ -4677,10 +4680,57 @@ fn infer_fn_abi_inner(
     } else {
         infer_ret_vregs_static(&cfg, &succs, &entry_args, &tail_target_vrets)
     };
+    // A target-wide statically inferred varg count is the maximum across its call sites.  Do
+    // not turn the undef holes at less-populated sites into spurious live-in arguments of this
+    // function.  Exact signatures (CLI, debug/oracle, builtin, or same-file callee analysis)
+    // still participate in the normal backward-liveness calculation.
+    let mut entry_cfg = cfg.clone();
+    for blk in &mut entry_cfg.blocks {
+        let clear_site_inferred_vargs = |mi: &mut FnMachInst| match &mut mi.reloc {
+            RelocExpect::Call26 {
+                target,
+                addend,
+                varg_count,
+                ..
+            }
+            | RelocExpect::Call26Sret {
+                target,
+                addend,
+                varg_count,
+                ..
+            }
+            | RelocExpect::Jump26 {
+                target,
+                addend,
+                varg_count,
+                ..
+            }
+            | RelocExpect::Jump26Sret {
+                target,
+                addend,
+                varg_count,
+                ..
+            } => {
+                let eff = fn_lift::effective_call_target(target, *addend)
+                    .unwrap_or_else(|| target.clone());
+                if call_sig_sources.get(&eff) == Some(&InferSource::Static) {
+                    *varg_count = 0;
+                }
+            }
+            _ => {}
+        };
+        for mi in &mut blk.insts {
+            clear_site_inferred_vargs(mi);
+        }
+        if let Some(term) = &mut blk.term {
+            clear_site_inferred_vargs(term);
+        }
+    }
+    let entry_succs = fn_lift::build_succs(&entry_cfg)?;
     let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
         cli_vargs
     } else {
-        infer_entry_vargs_static(&cfg, &succs, &ret_vregs)
+        infer_entry_vargs_static(&entry_cfg, &entry_succs, &ret_vregs)
     };
     let self_varg_count = entry_vargs
         .iter()
@@ -6977,6 +7027,59 @@ slow_blr:
         assert_eq!(abi_memcpy.call_sigs[0].ret_count, 1);
         assert_eq!(abi_memcpy.call_sigs[0].varg_count, 0);
         assert_eq!(abi_memcpy.call_sigs[0].vret_count, 0);
+    }
+
+    #[test]
+    fn direct_variadic_simd_count_keeps_largest_prepared_prefix() {
+        // The first call passes a converted float in v0.  Calls clobber v0, so the second call
+        // to the same variadic target has no prepared SIMD argument.  Its shared signature must
+        // retain one SIMD argument; sparse call sites materialize an undef hole.
+        let words = [
+            0x1e22_0000u32, // scvtf s0, w0
+            0x9400_0000,    // bl variadic_log
+            0x9400_0000,    // bl variadic_log
+            0xd65f_03c0,    // ret
+        ];
+        let bytes = words_to_bytes(&words);
+        let target = TargetRef::Sym {
+            name: "variadic_log".to_string(),
+            weak: false,
+        };
+        let atom = mk_atom(
+            "calls_variadic_log",
+            &words,
+            vec![
+                crate::atoms::ParsedReloc {
+                    offset: 0x04,
+                    kind: RelocKind::Call26,
+                    target: Some(target.clone()),
+                    addend: 0,
+                },
+                crate::atoms::ParsedReloc {
+                    offset: 0x08,
+                    kind: RelocKind::Call26,
+                    target: Some(target),
+                    addend: 0,
+                },
+            ],
+        );
+        let abi = infer_fn_abi(
+            &atom,
+            &bytes,
+            std::slice::from_ref(&atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert!(abi.entry_vargs.is_empty());
+        assert_eq!(abi.call_sigs.len(), 1);
+        assert_eq!(abi.call_sigs[0].varg_count, 1);
     }
 
     #[test]

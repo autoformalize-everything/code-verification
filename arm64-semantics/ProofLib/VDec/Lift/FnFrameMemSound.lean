@@ -619,6 +619,123 @@ theorem liftFnInst_private_ldr32_sound {onExit : ProcessOutcome → Prop} {pl : 
     exact ptsTo32_to_slotOwn8 hget
   exact Reaches.conseq hrepack (fun _ => Entails.rfl) (hcont env P _ hrel' hwp)
 
+theorem liftFnInst_private_ldr32_savedD_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
+    {off : Nat} {rt rn : Reg} {imm : BitVec 64} {addr : AddrMode}
+    {st st1 st' : FnLiftState} {slotId id : Nat} {c : SimdCalleeReg}
+    {delta opsTail : List Op} {env : List Val} {rb : MachineRegs}
+    {P : SepProp} {post : BitVec 64 → SepProp} {k : List Val → SepProp → Prop}
+    (hvalid : lay.checkValid = true)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hatom_align : Nat.max atom.align 4 % 4 = 0)
+    (haddr_eq : evalAddrModePure rb addr = (rb.readReg64 rn + imm, none))
+    (hchk : checkFnMachInst atom off { inst := .ldr .W32 .W32 false rt addr, reloc := .none } = true)
+    (hres : resolveDirectPrivateSlot lay rn st imm 8 = some slotId)
+    (hslot : (st.slots[slotId]?).join = some (.savedD c))
+    (hmat : materialize32 lay st (.savedD c) = some (id, st1))
+    (hw : st1.writeGpr rt (.ssa id .i32) = some st')
+    (hrev : st'.revOps = delta ++ st.revOps)
+    (hrel : FnStateRel pl lay rb0 st env rb atomBase)
+    (hwp : wpOps callees (allocaBaseOf lay rb0.sp) (delta.reverse ++ opsTail) env P k)
+    (hcont : ∀ env' P' rb', FnStateRel pl lay rb0 st' env' rb' atomBase →
+      wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P' k →
+      Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4))
+        (ctx ∗ regsOwn rb' ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+          framePrivateOwn pl lay rb0 env' st'.nextId st'.slots atomBase ∗ P') post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
+  obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hw
+  have pr := materialize32_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb)
+    hvalid hmat (v := c.read rb0) (fun _ _ _ => ⟨by trivial, rfl⟩)
+  obtain ⟨env1, hrel1, hpres01, ⟨hid_lt, hid_val⟩, hwp1⟩ :=
+    fnPureRun_exec pr (hrev.symm.trans hwr).symm hrel hwp
+  have hden1 : symValDenotes64 pl rb0 env1 st1.nextId (.ssa id .i32)
+      (((c.read rb0).truncate 32).zeroExtend 64) :=
+    ⟨(c.read rb0).truncate 32, hid_val, rfl⟩
+  have hrel' := fnWriteGpr_stateRel hrel1 hw hid_lt hden1
+  have hmono : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P ⊢
+      ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      framePrivateOwn pl lay rb0 env1 st1.nextId st1.slots atomBase ∗ P := by
+    rw [pr.slots_eq]
+    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_left _ (framePrivateOwn_mono_env hpres01 hrel.slots_wf))))
+  refine Reaches.conseq hmono (fun _ => Entails.rfl) ?_
+  obtain ⟨slotOff, hfind, hea_eq⟩ := resolveDirectPrivateSlot_spec hrel hres
+  have hslot1 : (st1.slots[slotId]?).join = some (.savedD c) := by
+    rw [pr.slots_eq]; exact hslot
+  obtain ⟨_, Hole, hfo, _⟩ := framePrivateOwn_slot_update (rb0 := rb0) (env := env1)
+    (nextId := st1.nextId) hvalid hrel1.slots_len hfind
+  let ea := (rb0.sp - BitVec.ofNat 64 lay.frameSize) + BitVec.ofNat 64 slotOff
+  have hnon32 : ∀ sid, SymVal.savedD c ≠ .ssa sid .i32 := by intro sid h; cases h
+  rw [hfo, hslot1, slotOwn8_some_eq pl rb0 env1 st1.nextId ea hnon32]
+  refine Reaches.conseq (Entails.of_eq (show
+    ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      ((∃ₛ v, ⌜symValDenotes64 pl rb0 env1 st1.nextId (.savedD c) v atomBase⌝ ∗
+          ptsTo ea .full (leBytes64 v)) ∗ Hole) ∗ P =
+    (∃ₛ v, ⌜symValDenotes64 pl rb0 env1 st1.nextId (.savedD c) v atomBase⌝ ∗
+      ctx ∗ regsOwn rb ∗ ptsToU32 ea .full (v.extractLsb' 0 32) ∗
+        (ptsToU32 (ea + 4#64) .full (v.extractLsb' 32 32) ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗ Hole ∗ P))
+    by
+    simp only [sepExists_sepConj_left, sepExists_sepConj_right]
+    congr 1; funext v
+    rw [show ptsTo ea .full (leBytes64 v) = ptsToU64 ea .full v from rfl,
+      ptsToU64_split32]
+    sep_perm)) (fun _ => Entails.rfl) ?_
+  apply Reaches.exists_left; intro v
+  apply Reaches.pure_left; intro hden
+  have hv : v = c.read rb0 := by simpa [symValDenotes64] using hden
+  subst v
+  have hlo : (c.read rb0).extractLsb' 0 32 = (c.read rb0).truncate 32 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_extractLsb', BitVec.truncate_eq_setWidth,
+      BitVec.getLsbD_setWidth, hi, decide_true, Nat.zero_add]
+  have hsp_ok : checkMemSPAligned (.ldr .W32 .W32 false rt addr) rb = true :=
+    fnStateRel_checkAddrSPAligned hrel addr
+  have had : evalMemReadAddr? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (.ldr .W32 .W32 false rt addr) rb = some (ea, 4) := by
+    dsimp only [evalMemReadAddr?, MemWidth.bytes]; rw [haddr_eq, hea_eq]
+  have hfin : evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (.ldr .W32 .W32 false rt addr) rb (leBytes32 ((c.read rb0).extractLsb' 0 32)) =
+      some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4),
+        rb.writeReg64 rt (((c.read rb0).truncate 32).zeroExtend 64)) := by
+    rw [hlo]
+    dsimp only [evalMemReadFinish?]; rw [haddr_eq]
+    dsimp only [applyAddrWritebackPure, decodeMemSizedPure, MachineRegs.writeReg, MachineRegs.writeReg32]
+    rw [word32OfBytesLE_leBytes32, atomOff_add4]
+    have htr : (((c.read rb0).truncate 32).zeroExtend 64).truncate 32 = (c.read rb0).truncate 32 := by
+      simp [BitVec.truncate_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)]
+    simp only [Bool.false_eq_true, ↓reduceIte, htr]
+  refine step_fnAtom_ldr_exact hctx hatom_align hchk hsp_ok had
+    (length_leBytes32 ((c.read rb0).extractLsb' 0 32)) hfin ?_
+  have hrepack : ctx ∗ regsOwn (rb.writeReg64 rt (((c.read rb0).truncate 32).zeroExtend 64)) ∗
+      ptsToU32 ea .full ((c.read rb0).extractLsb' 0 32) ∗
+      (ptsToU32 (ea + 4#64) .full ((c.read rb0).extractLsb' 32 32) ∗
+        StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗ Hole ∗ P) ⊢
+      ctx ∗ regsOwn (rb.writeReg64 rt (((c.read rb0).truncate 32).zeroExtend 64)) ∗
+      StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+      framePrivateOwn pl lay rb0 env1 st'.nextId st'.slots atomBase ∗ P := by
+    rw [hn, hsl, hfo, hslot1]
+    refine Entails.trans (Entails.of_eq (show
+      ctx ∗ regsOwn (rb.writeReg64 rt (((c.read rb0).truncate 32).zeroExtend 64)) ∗
+        ptsToU32 ea .full ((c.read rb0).extractLsb' 0 32) ∗
+        (ptsToU32 (ea + 4#64) .full ((c.read rb0).extractLsb' 32 32) ∗
+          StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗ Hole ∗ P) =
+      ctx ∗ regsOwn (rb.writeReg64 rt (((c.read rb0).truncate 32).zeroExtend 64)) ∗
+        StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
+        ((ptsToU64 ea .full (c.read rb0) ∗ Hole) ∗ P)
+      by
+      rw [ptsToU64_split32]; sep_perm)) ?_
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepConj_mono_left _ (sepConj_mono_left _ ?_))))
+    exact ptsTo_to_slotOwn8 hnon32 (by rfl)
+  exact Reaches.conseq (by simpa only [ptsToU32] using hrepack)
+    (fun _ => Entails.rfl) (hcont env1 P _ hrel' hwp1)
+
 theorem liftFnInst_private_str_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}

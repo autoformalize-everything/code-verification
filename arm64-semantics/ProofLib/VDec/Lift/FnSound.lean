@@ -2759,7 +2759,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
         liftFnSimdLdSt1Multi, liftFnSimdLdStMulti, liftFnSimdLd1r, liftFnSimdLd4r,
         liftFnSimdLdSt1Single, liftFnSimdLdStSingle, liftFnLoadAtomic, liftFnStoreAtomic, liftFnAtomicRmw,
         liftFnCas, liftFnStxr, liftFnExtend64, liftFnExtend32, FnLiftState.readRegW,
-        hmatE, hr64, hr64u, hr32, hr32u, hslot, hpair, hsarg, hsapair, haddr, hsimdAddr, lay']
+        hmatE, hmat32, hr64, hr64u, hr32, hr32u, hslot, hpair, hsarg, hsapair, haddr, hsimdAddr, lay']
   have hinsts : ∀ st ms sa, liftFnInsts lay' st ms flavor sa = liftFnInsts lay st ms flavor sa := by
     intro st ms sa; induction ms generalizing st with
     | nil => rfl
