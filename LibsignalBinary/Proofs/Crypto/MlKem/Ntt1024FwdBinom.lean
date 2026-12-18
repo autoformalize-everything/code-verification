@@ -117,6 +117,106 @@ theorem decFwdBinomBarrettAtom_len : decFwdBinomBarrettAtom.bytes.length = 0x29c
 theorem decFwdBinomBarrettAtom_norel : decFwdBinomBarrettAtom.relocs = [] := rfl
 theorem decFwdBinomBarrettAtom_align : Nat.max decFwdBinomBarrettAtom.align 4 % 4 = 0 := rfl
 
+local macro "def_barrett_chunks" parentAtom:ident pfx:ident baseId:num
+    o0:num o1:num o2:num o3:num o4:num o5:num o6:num : command => `(
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C0")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 0) (slice_atom_bytes% $parentAtom $o0 0x24)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C0_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C0"))).bytes.length = 0x24 := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C0_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C0"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C0_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C0"))).align 4 % 4 = 0 := rfl
+
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C1")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 1) (slice_atom_bytes% $parentAtom $o1 0x68)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C1_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C1"))).bytes.length = 0x68 := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C1_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C1"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C1_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C1"))).align 4 % 4 = 0 := rfl
+
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C2")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 2) (slice_atom_bytes% $parentAtom $o2 0x68)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C2_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C2"))).bytes.length = 0x68 := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C2_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C2"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C2_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C2"))).align 4 % 4 = 0 := rfl
+
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C3")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 3) (slice_atom_bytes% $parentAtom $o3 0x68)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C3_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C3"))).bytes.length = 0x68 := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C3_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C3"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C3_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C3"))).align 4 % 4 = 0 := rfl
+
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C4")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 4) (slice_atom_bytes% $parentAtom $o4 0x68)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C4_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C4"))).bytes.length = 0x68 := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C4_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C4"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C4_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C4"))).align 4 % 4 = 0 := rfl
+
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C5")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 5) (slice_atom_bytes% $parentAtom $o5 0x6c)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C5_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C5"))).bytes.length = 0x6c := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C5_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C5"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C5_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C5"))).align 4 % 4 = 0 := rfl
+
+  private def $(Lean.mkIdent (pfx.getId.appendAfter "C6")) : AtomSep.ObjLink.CodeAtom :=
+    subAtom ($baseId + 6) (slice_atom_bytes% $parentAtom $o6 0x6c)
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C6_len")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C6"))).bytes.length = 0x6c := by decide +kernel
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C6_norel")) :
+      ($(Lean.mkIdent (pfx.getId.appendAfter "C6"))).relocs = [] := rfl
+  private theorem $(Lean.mkIdent (pfx.getId.appendAfter "C6_align")) :
+      Nat.max ($(Lean.mkIdent (pfx.getId.appendAfter "C6"))).align 4 % 4 = 0 := rfl)
+
+def_barrett_chunks kyberEncapsNeonAtom encBinBar 31040 0x5478 0x549c 0x5504 0x556c 0x55d4 0x563c 0x56a8
+def_barrett_chunks kyberDecapsNeonAtom decBinBar 31070 0x8dd4 0x8df8 0x8e60 0x8ec8 0x8f30 0x8f98 0x9004
+
+private theorem simdZip1_2d_eq_simdIns64 (a b : BitVec 128) :
+    Ntt1024Base.simdZip1_2d a b =
+      Ntt1024Base.simdIns64 a 1 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 b 0) :=
+  rfl
+
+private theorem layer4_pair_step_trunc {b : Nat} {zLit128 : BitVec 128}
+    (hb : b < 16)
+    (hz : (Arm64.word32OfBytesLE zetaAtom.bytes (64 + 4 * b)).zeroExtend 128 = zLit128)
+    (f : Fin 32 → BitVec 128) :
+    let vLo := f ⟨2 * b, by omega⟩
+    let vHi := f ⟨2 * b + 1, by omega⟩
+    let a := Ntt1024Base.simdZip1_2d vLo vHi
+    let bVec := Ntt1024Base.simdZip2_2d vLo vHi
+    let zVec := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdTbl16b zLit128
+      0x03020302030203020100010001000100#128
+    let t := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSub8h
+      (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSshr8h
+        (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSqdmulh8h bVec zVec) 1)
+      (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSshr8h
+        (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSqdmulh8h
+          (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdMul8h
+            (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdMul8h bVec
+              (dup8x16 (BitVec.truncate 16 0xf301#64))) zVec)
+          (dup8x16 0x0d01#16)) 1)
+    let a' := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdAdd8h t a
+    let b' := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSub8h a t
+    (Ntt1024Base.simdZip1_2d a' b', Ntt1024Base.simdZip2_2d a' b') =
+      (vecStage4 f ⟨2 * b, by omega⟩, vecStage4 f ⟨2 * b + 1, by omega⟩) := by
+  dsimp only
+  rw [simdZip1_2d_eq_simdIns64]
+  exact layer4_pair_step hb hz f
+
 local macro "finish_stage32_pairs" stageFn:ident pairFn:ident g:ident : tactic =>
   `(tactic| (
     refine finish_stage32_out ($stageFn $g)
@@ -148,9 +248,7 @@ local macro "prove_binom_layer4" parentAtom:ident parentLen:ident sub:ident subL
     rw [ptsTo_poly32_slots $outPtr, ptsTo_zetaTreeNtt_slots]; dsimp only [zetaNttSlots]
     iterate 15 (sym_ntt_seg $sub $subLen $subNoRel $subAl to 0x0)
     sym_ntt_seg $sub $subLen $subNoRel $subAl to 0x60
-    have htrunc : BitVec.truncate 16 0xf301#64 = 0xf301#16 := rfl
-    simp -zeta only [htrunc]
-    finish_stage32_pairs vecStage4 layer4_pair_step $g
+    finish_stage32_pairs vecStage4 layer4_pair_step_trunc $g
     refine reaches_exit_named_subAtom_zeta $sub rfl hlink zetaTreeNttBytes
       (endOff := $endOff) (by decide) (P' := ptsTo $outPtr .full (poly32Bytes (vecStage4 $g)) ∗ $R)
       ($hcont _ (by unfold $PostTy; dsimp -zeta only; mlkem_regs_refl) rfl rfl)
@@ -185,8 +283,16 @@ local macro "prove_binom_layer2" parentAtom:ident parentLen:ident sub:ident subL
       ($hcont _ (by unfold $PostTy; dsimp -zeta only; mlkem_regs_refl))
       (by rw [ptsTo_zetaTreeNtt_slots]; unfold zetaNttSlots; sep_perm)))
 
-local macro "prove_binom_barrett" parentAtom:ident parentLen:ident sub:ident subLen:ident subNoRel:ident subAl:ident
-    startOff:num endOff:num PostTy:ident pl:ident outPtr:ident g:ident rb:ident R:ident
+local macro "step_barrett_sub" parentLen:ident sub:ident subLen:ident subNoRel:ident subAl:ident
+    startOff:num lenOff:num endOff:num : tactic =>
+  `(tactic| (
+    refine reaches_enter_named_subAtom $sub rfl (start := $startOff) (len := $lenOff)
+      $parentLen (by decide +kernel) fun plC hlinkC => ?_
+    sym_ntt_seg $sub $subLen $subNoRel $subAl to $lenOff
+    refine reaches_exit_named_subAtom $sub rfl hlinkC (endOff := $endOff) (by decide) ?_ (by sep_perm)))
+
+local macro "prove_binom_barrett" parentAtom:ident parentLen:ident sub:ident subLen:ident
+    cPfx:ident startOff:num endOff:num PostTy:ident pl:ident outPtr:ident g:ident rb:ident R:ident
     hx1:ident hx8:ident hx16:ident hx17:ident hx18:ident hcont:ident : tactic =>
   `(tactic| (
     refine reaches_enter_named_subAtom $sub rfl (start := $startOff) (len := 0x29c)
@@ -200,9 +306,14 @@ local macro "prove_binom_barrett" parentAtom:ident parentLen:ident sub:ident sub
     dsimp only at $hx1 $hx8 $hx16 $hx17 $hx18 ⊢
     cases ($hx1).symm; cases ($hx8); cases ($hx16); cases ($hx17).symm; cases ($hx18).symm
     rw [ptsTo_poly32_slots $outPtr]
-    sym_ntt_seg $sub $subLen $subNoRel $subAl to 0x24
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C0")) $(Lean.mkIdent (cPfx.getId.appendAfter "C0_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C0_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C0_align")) 0x0 0x24 0x24
     generalize hpst : Arm64.PState.mk _ _ _ _ = pst
-    sym_ntt_seg $sub $subLen $subNoRel $subAl to 0x29c
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C1")) $(Lean.mkIdent (cPfx.getId.appendAfter "C1_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C1_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C1_align")) 0x24 0x68 0x8c
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C2")) $(Lean.mkIdent (cPfx.getId.appendAfter "C2_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C2_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C2_align")) 0x8c 0x68 0xf4
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C3")) $(Lean.mkIdent (cPfx.getId.appendAfter "C3_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C3_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C3_align")) 0xf4 0x68 0x15c
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C4")) $(Lean.mkIdent (cPfx.getId.appendAfter "C4_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C4_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C4_align")) 0x15c 0x68 0x1c4
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C5")) $(Lean.mkIdent (cPfx.getId.appendAfter "C5_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C5_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C5_align")) 0x1c4 0x6c 0x230
+    step_barrett_sub $subLen $(Lean.mkIdent (cPfx.getId.appendAfter "C6")) $(Lean.mkIdent (cPfx.getId.appendAfter "C6_len")) $(Lean.mkIdent (cPfx.getId.appendAfter "C6_norel")) $(Lean.mkIdent (cPfx.getId.appendAfter "C6_align")) 0x230 0x6c 0x29c
     subst hpst
     refine finish_poly32_out_via (vecBarrett $g) (vecBarrett $g) rfl
       (by dsimp only [vecBarrett]
@@ -276,7 +387,7 @@ private theorem enc_fwd_binom_barrett_ok {onExit : ProcessOutcome → Prop}
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗
        ptsTo outPtr .full (poly32Bytes g) ∗ R) post := by
   prove_binom_barrett kyberEncapsNeonAtom kyberEncapsNeonAtom_bytes_len
-    encFwdBinomBarrettAtom encFwdBinomBarrettAtom_len encFwdBinomBarrettAtom_norel encFwdBinomBarrettAtom_align
+    encFwdBinomBarrettAtom encFwdBinomBarrettAtom_len encBinBar
     0x5478 0x5714 EncFwdBinomPost pl outPtr g rb R hx1 hx8 hx16 hx17 hx18 hcont
 
 /-- Full NEON `ntt_binomially_sampled_ring_element` body in `neon::kyber_encapsulate`
@@ -406,7 +517,7 @@ private theorem dec_fwd_binom_barrett_ok {onExit : ProcessOutcome → Prop}
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗
        ptsTo outPtr .full (poly32Bytes g) ∗ R) post := by
   prove_binom_barrett kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    decFwdBinomBarrettAtom decFwdBinomBarrettAtom_len decFwdBinomBarrettAtom_norel decFwdBinomBarrettAtom_align
+    decFwdBinomBarrettAtom decFwdBinomBarrettAtom_len decBinBar
     0x8dd4 0x9070 DecFwdBinomPost pl outPtr g rb R hx1 hx8 hx16 hx17 hx18 hcont
 
 /-- Full NEON `ntt_binomially_sampled_ring_element` body in `neon::kyber_decapsulate`

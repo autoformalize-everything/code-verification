@@ -156,6 +156,61 @@ theorem exit_enc_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 
 /-! ## 2. `memcpy` / `memset` & `rHat` PRF Calls (`+0x3d18 .. +0x3ec8`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def rhatPrfWin : List (BitVec 8) := kyber_slice_bytes%
+  rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom 0x3d18 0x1b0
+
+private theorem rhatPrfWin_eq :
+    rhatPrfWin = (kyberEncapsNeonAtom.bytes.drop 0x3d18).take 0x1b0 :=
+  fast_slice_eq rfl rfl
+
+private theorem rhatPrf_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x3d18 ≤ start := by decide)
+    (hbnd : start - 0x3d18 + len ≤ 0x1b0 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x3d18) rhatPrfWin)).isSome = true := by rfl) :
+    sub = (kyberEncapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := rhatPrfWin) (start := start - 0x3d18) (len := len) hlen hm
+  rw [rhatPrfWin_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x3d18 + (start - 0x3d18) = start by omega] at hsub
+  exact hsub
+
+private theorem rhatPrf_call26_word {off : Nat}
+    (hge : 0x3d18 ≤ off := by decide)
+    (hbnd : off - 0x3d18 + 4 ≤ 0x1b0 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x3d18) rhatPrfWin) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberEncapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake := rhatPrf_slice_eq (sub := (rhatPrfWin.drop (off - 0x3d18)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop]
+        have : rhatPrfWin.length = 0x1b0 := by
+          rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+        omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((rhatPrfWin.drop (off - 0x3d18)).take 4) ((rhatPrfWin.drop (off - 0x3d18)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      Arm64.word32OfBytesLE xs k = Arm64.word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [Arm64.word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw kyberEncapsNeonAtom.bytes off, ← htake, ← hw rhatPrfWin (off - 0x3d18),
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private def rhatMemcpyBytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom 0x3d18 0x18
 private def rhatMemsetCtBytes : List (BitVec 8) := kyber_slice_bytes%
@@ -233,7 +288,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   rw [show rb = { rb with sp := sp, x22 := sp + 0x68c0#64, x29 := sp + 0x8120#64 } by
         cases rb; simp_all]
   -- 1. `+0x3d18..+0x3d30`: `memcpy(sp + 0xa30, sp + 0x3250, 0x2820)`
-  refine enter_enc_subAtom 5110 0x3d18 0x18 rhatMemcpyBytes ?_; ntt768_chunk_steps to 0x18
+  refine enter_enc_subAtom 5110 0x3d18 0x18 rhatMemcpyBytes (hbs := rhatPrf_slice_eq) ?_; ntt768_chunk_steps to 0x18
   refine exit_enc_subAtom 5110 0x3d18 0x18 0x3d30 rhatMemcpyBytes rfl ?_; simp only [hadd_norm, BitVec.add_assoc]
   refine bind_regs_at fun rb0 hrb0 => ?_
   have hsp_0 : rb0.sp = sp := by subst hrb0; rfl
@@ -249,7 +304,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (r := { offset := 0x3d30, kind := .call26, target := .sym "memcpy" false, addend := 0 })
     (memcpyUninitSpec_frameX30 .full pkUnpackedBs) (ctx_encNeon pl) (by decide +kernel)
     (hpl.veneer_encaps 0x3d30) rfl (kyberCtx_memcpy_uninit_ok hpl .full pkUnpackedBs)
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_0]; exact hsp_al)
+    (hndef := rfl) (hw0 := rhatPrf_call26_word) (hsp := by rw [hsp_0]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSpec]
@@ -282,7 +337,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   -- 2. `+0x3d34..+0x3d44`: `memset(sp + 0x5a70, 0, 0x620)`
   rw [show rbM0 = { rbM0 with sp := sp, x19 := sp + 0x3250#64, x22 := sp + 0x68c0#64, x29 := sp + 0x8120#64 } by
         cases rbM0; simp_all]
-  refine enter_enc_subAtom 5111 0x3d34 0x10 rhatMemsetCtBytes ?_; ntt768_chunk_steps to 0x10
+  refine enter_enc_subAtom 5111 0x3d34 0x10 rhatMemsetCtBytes (hbs := rhatPrf_slice_eq) ?_; ntt768_chunk_steps to 0x10
   refine exit_enc_subAtom 5111 0x3d34 0x10 0x3d44 rhatMemsetCtBytes rfl ?_; simp only [hadd_norm, BitVec.add_assoc]
   refine bind_regs_at fun rb1 hrb1 => ?_
   have hsp_1 : rb1.sp = sp := by subst hrb1; rfl
@@ -296,7 +351,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   refine step_call26_kyber (cap := 1136)
     (r := { offset := 0x3d44, kind := .call26, target := .sym "memset" false, addend := 0 })
     memsetUninitSpec_frameX30 (ctx_encNeon pl) (by decide +kernel) (hpl.veneer_encaps 0x3d44) rfl
-    (kyberCtx_memset_uninit_ok hpl) (hndef := rfl) (hw0 := by decide +kernel)
+    (kyberCtx_memset_uninit_ok hpl) (hndef := rfl) (hw0 := rhatPrf_call26_word)
     (hsp := by rw [hsp_1]; exact hsp_al) (hcap := by dsimp [memsetUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memsetUninitSpec]
@@ -322,7 +377,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   -- 3. `+0x3d48..+0x3d7c`: copy `r` to `0x6090` + `memset(sp + 0x60c0, 0, 0x800)`
   rw [show rbM1 = { rbM1 with sp := sp, x19 := sp + 0x3250#64, x22 := sp + 0x68c0#64, x29 := sp + 0x8120#64 } by
         cases rbM1; simp_all]
-  refine enter_enc_subAtom 5112 0x3d48 0x34 rhatCopyRBytes ?_; ntt768_chunk_steps to 0x34
+  refine enter_enc_subAtom 5112 0x3d48 0x34 rhatCopyRBytes (hbs := rhatPrf_slice_eq) ?_; ntt768_chunk_steps to 0x34
   refine exit_enc_subAtom 5112 0x3d48 0x34 0x3d7c rhatCopyRBytes rfl ?_; simp only [hadd_norm, BitVec.add_assoc]
   refine rw_sep_at (coins_pair_sp sp 0xa10 .full hr).symm ?_
   refine forget_ptsTo_at (addr := sp + 0xa10#64) (bs := r) ?_
@@ -341,7 +396,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   refine step_call26_kyber (cap := 1136)
     (r := { offset := 0x3d7c, kind := .call26, target := .sym "memset" false, addend := 0 })
     memsetUninitSpec_frameX30 (ctx_encNeon pl) (by decide +kernel) (hpl.veneer_encaps 0x3d7c) rfl
-    (kyberCtx_memset_uninit_ok hpl) (hndef := rfl) (hw0 := by decide +kernel)
+    (kyberCtx_memset_uninit_ok hpl) (hndef := rfl) (hw0 := rhatPrf_call26_word)
     (hsp := by rw [hsp_2]; exact hsp_al) (hcap := by dsimp [memsetUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memsetUninitSpec]
@@ -367,7 +422,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   -- 4. `+0x3d80..+0x3e90`: `keccak2_136_1f` for `prf0` (`0x7cf0`) & `prf1` (`0x7e50`)
   rw [show rbM2 = { rbM2 with sp := sp, x19 := sp + 0x3250#64, x22 := sp + 0x68c0#64, x23 := sp + 0x60c0#64, x29 := sp + 0x8120#64 } by
         cases rbM2; simp_all]
-  refine enter_enc_subAtom 5113 0x3d80 0x110 rhatPrfSetupBytes ?_; ntt768_chunk_steps to 0x110
+  refine enter_enc_subAtom 5113 0x3d80 0x110 rhatPrfSetupBytes (hbs := rhatPrf_slice_eq) ?_; ntt768_chunk_steps to 0x110
   refine exit_enc_subAtom 5113 0x3d80 0x110 0x3e90 rhatPrfSetupBytes rfl ?_; simp only [hadd_norm, BitVec.add_assoc]
   refine rw_sep_at (coins_pair_sp sp 0x6090 .full hr).symm ?_
   refine forget_zero8_sp sp 0x3250 ?_; refine forget_zero8_sp sp 0x7cf0 ?_
@@ -393,7 +448,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (keccak2_136_1fSpec_frameX30 128 .full .full .full (sp + 0x68c0#64) (sp + 0x68e1#64) (r ++ [0#8]) (r ++ [1#8]))
     (ctx_encNeon pl) (by decide +kernel) (hpl.veneer_encaps 0x3e90) (BitVec.add_zero _)
     (kyberCtx_keccak2_136_1f_ok hk 128 .full .full .full (sp + 0x68c0#64) (sp + 0x68e1#64) (r ++ [0#8]) (r ++ [1#8]))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_3]; exact hsp_al)
+    (hndef := rfl) (hw0 := rhatPrf_call26_word) (hsp := by rw [hsp_3]; exact hsp_al)
     (hcap := by dsimp [keccak2_136_1fSpec]; decide)
     (hpre := by
       dsimp -zeta only [keccak2_136_1fSpec]; rw [hsp_3, hx0_3, hx1_3, hx2_3, hx3_3, hx4_3]
@@ -422,7 +477,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         sp := sp, x19 := sp + 0x3250#64, x20 := 33#64, x21 := sp + 0x6902#64,
         x22 := sp + 0x6923#64, x23 := sp + 0x60c0#64, x29 := sp + 0x8120#64 }
       by cases rbK1; simp_all]
-  refine enter_enc_subAtom 5114 0x3e94 0x30 rhatK2SetupBytes ?_; ntt768_chunk_steps to 0x30
+  refine enter_enc_subAtom 5114 0x3e94 0x30 rhatK2SetupBytes (hbs := rhatPrf_slice_eq) ?_; ntt768_chunk_steps to 0x30
   refine exit_enc_subAtom 5114 0x3e94 0x30 0x3ec4 rhatK2SetupBytes rfl ?_; simp only [hadd_norm, BitVec.add_assoc]
   refine rw_sep_at (slicePair_sp sp 0x70e0 (sp + 0x6902#64) (sp + 0x6923#64) hm2 hm3) ?_
   refine bind_regs_at fun rb4 hrb4 => ?_
@@ -443,7 +498,7 @@ theorem step_enc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (keccak2_136_1fSpec_frameX30 128 .full .full .full (sp + 0x6902#64) (sp + 0x6923#64) (r ++ [2#8]) (r ++ [3#8]))
     (ctx_encNeon pl) (by decide +kernel) (hpl.veneer_encaps 0x3ec4) (BitVec.add_zero _)
     (kyberCtx_keccak2_136_1f_ok hk 128 .full .full .full (sp + 0x6902#64) (sp + 0x6923#64) (r ++ [2#8]) (r ++ [3#8]))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_4]; exact hsp_al)
+    (hndef := rfl) (hw0 := rhatPrf_call26_word) (hsp := by rw [hsp_4]; exact hsp_al)
     (hcap := by dsimp [keccak2_136_1fSpec]; decide)
     (hpre := by
       dsimp -zeta only [keccak2_136_1fSpec]; rw [hsp_4, hx0_4, hx1_4, hx2_4, hx3_4, hx4_4]

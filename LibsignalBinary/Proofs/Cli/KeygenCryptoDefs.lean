@@ -114,6 +114,7 @@ abbrev scalarFromHashSha512Atom : CodeAtom :=
 
 abbrev xeddsaSignMultipartAtom : CodeAtom :=
   rINvMs8_NtCsam87zzszM7h_14libsignal_core5curveNtB6_10PrivateKey41calculate_signature_for_multipart_messageNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsECs1I412x8Eqqt_13libsignal_cliAtom
+#derive_code_word_tree xeddsaSignMultipartAtom
 
 /-- `64`-byte FIPS 180-4 SHA-512 initial state `H⁽⁰⁾` `.rodata` atom in `GeneratedLean.CliAtoms`. -/
 abbrev cliSha512IvAtom : ObjDataAtom :=

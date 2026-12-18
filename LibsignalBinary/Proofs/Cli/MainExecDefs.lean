@@ -479,4 +479,6 @@ theorem empty_storesOwn_of_hdrs (pl : LinkPlacement) (block : BitVec 64 → Nat 
             (sepConj_mono (hd _ _ _ (by bv_omega))
               (sepConj_mono (hd _ _ _ (by bv_omega)) (hd _ _ _ (by bv_omega))))))))
 
+#derive_code_word_tree mainAtom
+
 end LibsignalBinary.Proofs.Cli.MainExecDefs

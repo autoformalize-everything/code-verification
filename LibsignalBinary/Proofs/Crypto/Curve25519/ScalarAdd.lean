@@ -93,6 +93,7 @@ attribute [local simp] subtleBlackBoxU8Spec_frameX16 subtleBlackBoxU8Spec_frameX
 
 abbrev scalarRefAddAtom : CodeAtom :=
   rNvXs7_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarRNtB5_6ScalarNtNtNtCs2kXltWtc1W_4core3ops5arith3Add3addAtom
+#derive_code_word_tree scalarRefAddAtom
 
 abbrev scalarValAddAtom : CodeAtom :=
   rNvXsz_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6ScalarNtNtNtCs2kXltWtc1W_4core3ops5arith3Add3addAtom

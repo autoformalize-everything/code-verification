@@ -117,7 +117,63 @@ elab "build_atom_word_tree%" ppSpace atomId:ident : term => do
 @[expose] def kpWordTree : WordTree :=
   build_atom_word_tree% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 
-theorem kpWordTree_ok : checkWordTree generateKeypairAtom.bytes 0 kpWordTree = true := by decide +kernel
+private theorem bv_append4_eq_iff (b0 b1 b2 b3 : BitVec 8) (w : BitVec 32) :
+    ((b3 ++ b2 ++ b1 ++ b0) == w) =
+      Nat.beq (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))) w.toNat := by
+  have hbv : (b3 ++ b2 ++ b1 ++ b0) =
+      b0.setWidth 32 + 256#32 * (b1.setWidth 32 + 256#32 * (b2.setWidth 32 + 256#32 * b3.setWidth 32)) := by
+    bv_solve
+  have hval : (b3 ++ b2 ++ b1 ++ b0).toNat =
+      b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)) := by
+    rw [hbv]
+    have h0 := b0.isLt; have h1 := b1.isLt; have h2 := b2.isLt; have h3 := b3.isLt
+    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_setWidth]
+    omega
+  rw [← hval]
+  cases h : Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat
+  · have hne : (b3 ++ b2 ++ b1 ++ b0).toNat ≠ w.toNat := Nat.ne_of_beq_eq_false h
+    rw [beq_eq_false_iff_ne]
+    intro heq; exact hne (congrArg BitVec.toNat heq)
+  · have heq : (b3 ++ b2 ++ b1 ++ b0).toNat = w.toNat := Nat.eq_of_beq_eq_true h
+    rw [BitVec.eq_of_toNat_eq heq, beq_self_eq_true]
+
+private def fastLookup : WordTree → Nat → Nat
+  | .leaf w, _ => w.toNat
+  | .node even odd, idx =>
+    match Nat.beq (idx % 2) 0 with
+    | true => fastLookup even (idx / 2)
+    | false => fastLookup odd (idx / 2)
+
+private theorem fastLookup_eq : ∀ (t : WordTree) (idx : Nat),
+    fastLookup t idx = (t.lookup idx).toNat
+  | .leaf _, _ => rfl
+  | .node even odd, idx => by
+    dsimp only [fastLookup, WordTree.lookup]
+    cases h : Nat.beq (idx % 2) 0
+    · have : (idx % 2 == 0) = false := h
+      rw [this]; exact fastLookup_eq odd (idx / 2)
+    · have : (idx % 2 == 0) = true := h
+      rw [this]; exact fastLookup_eq even (idx / 2)
+
+private def fastCheckWordTree : List (BitVec 8) → Nat → WordTree → Bool
+  | b0 :: b1 :: b2 :: b3 :: rest, base, t =>
+    match Nat.beq (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))) (fastLookup t base) with
+    | true => fastCheckWordTree rest (base + 1) t
+    | false => false
+  | _, _, _ => true
+
+private theorem fastCheckWordTree_eq : ∀ (bs : List (BitVec 8)) (base : Nat) (t : WordTree),
+    fastCheckWordTree bs base t = checkWordTree bs base t
+  | b0 :: b1 :: b2 :: b3 :: rest, base, t => by
+    dsimp only [fastCheckWordTree, checkWordTree]
+    rw [bv_append4_eq_iff, ← fastLookup_eq]
+    cases Nat.beq (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))) (fastLookup t base)
+    · rfl
+    · simp only [Bool.true_and]; exact fastCheckWordTree_eq rest (base + 1) t
+  | [], _, _ | [_], _, _ | [_, _], _, _ | [_, _, _], _, _ => rfl
+
+theorem kpWordTree_ok : checkWordTree generateKeypairAtom.bytes 0 kpWordTree = true := by
+  rw [← fastCheckWordTree_eq]; rfl
 theorem kpLen_symm : 30864 = generateKeypairAtom.bytes.length := generateKeypairAtom_len.symm
 theorem kpAlign_ok : Nat.max generateKeypairAtom.align 4 % 4 = 0 := by decide +kernel
 

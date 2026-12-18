@@ -91,6 +91,47 @@ attribute [local implicit_reducible] Env.get Ext.wk
   simp only [bindV, Comp.eval, v, Expr.eval, Env.get, Ext.step_wk', Ext.refl_wk', hc, hpa,
     map_eq_bind_pure_comp, bind_assoc]; rfl
 
+private theorem eval_letV_fst0 {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {α β τ : PT}
+    (k : Var (α :: (.prod α β) :: Γ) α → Comp pqxdhOps I (α :: (.prod α β) :: Γ) τ)
+    (a : α.denote) (b : β.denote) (ρ : Env Γ) :
+    (letV (.fst (v (.zero : Var ((.prod α β) :: Γ) (.prod α β)))) k).eval (.cons (a, b) ρ) =
+      (k .zero).eval (.cons a (.cons (a, b) ρ)) := by
+  rw [letV_eval]; rfl
+
+private theorem eval_letV_snd1 {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {γ α β τ : PT}
+    (k : Var (β :: γ :: (.prod α β) :: Γ) β → Comp pqxdhOps I (β :: γ :: (.prod α β) :: Γ) τ)
+    (c : γ.denote) (a : α.denote) (b : β.denote) (ρ : Env Γ) :
+    (letV (.snd (v (.zero : Var ((.prod α β) :: Γ) (.prod α β)))) k).eval (.cons c (.cons (a, b) ρ)) =
+      (k .zero).eval (.cons b (.cons c (.cons (a, b) ρ))) := by
+  rw [letV_eval]; rfl
+
+private theorem eval_letV_smBase0 {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {τ : PT}
+    (k : Var (keyIndStateTy :: simTy :: Γ) keyIndStateTy →
+      Comp pqxdhOps I (keyIndStateTy :: simTy :: Γ) τ)
+    (sm : simTy.denote) (ρ : Env Γ) :
+    (letV (smBase (v (.zero : Var (simTy :: Γ) simTy))) k).eval (.cons sm ρ) =
+      (k .zero).eval (.cons sm.1 (.cons sm ρ)) := by
+  rw [letV_eval]; rfl
+
+private theorem eval_caseSumV_inl {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {α β τ : PT} (e : Expr pqxdhOps Γ (.sum α β)) (a : α.denote)
+    (cL : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) τ)
+    (cR : Var (β :: Γ) β → Comp pqxdhOps I (β :: Γ) τ) (ρ : Env Γ)
+    (he : e.eval ρ = Sum.inl a) :
+    (caseSumV e cL cR).eval ρ = (cL .zero).eval (.cons a ρ) := by
+  simp only [caseSumV, Comp.eval, he]
+
+private theorem eval_caseSumV_inr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {α β τ : PT} (e : Expr pqxdhOps Γ (.sum α β)) (b : β.denote)
+    (cL : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) τ)
+    (cR : Var (β :: Γ) β → Comp pqxdhOps I (β :: Γ) τ) (ρ : Env Γ)
+    (he : e.eval ρ = Sum.inr b) :
+    (caseSumV e cL cR).eval ρ = (cR .zero).eval (.cons b ρ) := by
+  simp only [caseSumV, Comp.eval, he]
+
 /-! ## Full Query Handler Dispatch -/
 
 theorem gdhHandle_eval_step (S : Setup) (K : Nat) (pa : paramsTy.denote)
@@ -106,9 +147,11 @@ theorem gdhHandle_eval_step (S : Setup) (K : Nat) (pa : paramsTy.denote)
         | .acceptOPK k j o hdr =>
           if pa.2.2.2.2.2.2.2.2.1 then fgRunAcceptOPKGdhOpk S K k j o hdr st else fgRunAcceptOPKGdh S K k j o hdr st
         | q => fgKeyIndStep pa.2.2.2.2.2.1 pa.2.2.2.2.2.2.1 pa.2.2.2.2.2.2.2.1 S K pa.1 pa.2.1 q st := by
-  cases q <;>
-    simp only [gdhHandle, keyIndQueryToVal, keyIndQenc, letV_eval, caseSumV,
-      Comp.eval, v, Expr.eval, smBase, simStateToVal, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk']
+  cases q <;> (
+    dsimp only [gdhHandle, keyIndQueryToVal, keyIndQenc]
+    rw [eval_letV_fst0, eval_letV_snd1, eval_letV_smBase0]
+    repeat rw [eval_caseSumV_inr _ _ _ _ _ rfl]
+    try rw [eval_caseSumV_inl _ _ _ _ _ rfl])
   · exact wrapSim_eval _ _ _ pa _ rfl (initPrinGdhB_eval S K _ _ _ _ pa st rfl rfl rfl hB _ _ rfl)
   · exact corruptGdh_eval S K _ _ _ _ pa st rfl rfl rfl hB _ _ rfl
   · exact wrapSim_eval _ _ _ pa _ rfl (genSpkGdhB_eval S K _ _ _ _ pa st rfl rfl rfl hB _ _ _ rfl)
@@ -685,7 +728,10 @@ theorem gdhHandle2_cost_le_min (S : Setup) (K : Nat) :
     qSigSign_costUB, qSigVerify_costUB, qKemKeyGen_costUB, qKemEncaps_costUB, qKemDecaps_costUB, litB_costUB,
     takeKB_costUB, lenB_costUB, eqB_costUB, u32OfNat_costUB, eqU32_costUB, v_costUB, Comp.costUB, Expr.costUB,
     List.length_nil, List.length_replicate, F_X25519_length', PNat.val_ofNat, bits_32, bits_64, bits_96,
-    bits_128, bits_160, bits_192, ↓reduceIte, Bool.false_eq_true]; linarith
+    bits_128, bits_160, bits_192, ↓reduceIte, Bool.false_eq_true]
+  set md := min K S.N_dh
+  set ms := min K S.N_sess_tot
+  omega
 
 theorem gdhFinish2_cost_le_min (S : Setup) (K : Nat) :
     (gdhFinish2 S K).cost ≤ 69 * (min K S.N_dh) ^ 2 + 69 * K * (min K S.N_dh) +
@@ -705,14 +751,18 @@ theorem fgKeyIndGapDh2Prog_totalCost_le (S : Setup) (b : QueryBudget) :
   have hI := fgKeyIndGapDh2Prog_init_cost_le S b.q_total
   have hH := gdhHandle2_cost_le_min S b.q_total
   have hF := gdhFinish2_cost_le_min S b.q_total
-  have hq := Nat.mul_le_mul_left b.q_total (show max 1 ((gdhHandle2 S b.q_total).cost + 32) ≤
-      28015 * b.q_total + 27165 * min b.q_total S.N_dh + 14742 * min b.q_total S.N_sess_tot + 62032 by omega)
   refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
     _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
   change (fgKeyIndGapDh2Prog S b.q_total).init.cost + b.q_total * max 1 ((gdhHandle2 S b.q_total).cost + 32) +
     (gdhFinish2 S b.q_total).cost ≤ _
   have hbits : bits S.N_dh = Nat.log 2 S.N_dh + 1 := rfl
   rw [hbits] at hI
+  generalize (fgKeyIndGapDh2Prog S b.q_total).init.cost = cI at hI ⊢
+  generalize (gdhHandle2 S b.q_total).cost = cH at hH ⊢
+  generalize (gdhFinish2 S b.q_total).cost = cF at hF ⊢
+  have hq := Nat.mul_le_mul_left b.q_total (show max 1 (cH + 32) ≤
+      28015 * b.q_total + 27165 * min b.q_total S.N_dh + 14742 * min b.q_total S.N_sess_tot + 62032 from
+    Nat.max_le.mpr ⟨by omega, Nat.add_le_add_right hH 32⟩)
   set q := b.q_total
   set md := min b.q_total S.N_dh
   set ms := min b.q_total S.N_sess_tot
@@ -1824,6 +1874,380 @@ private theorem ephTarget_noOpk_match_eq (S : Setup) (pa2 : params2Ty.denote) (h
           simp only [Bool.not_false, Bool.true_and, hNe, decide_false, Bool.and_eq_false_iff, decide_eq_false_iff_not]
           tauto
 
+private theorem step_caseSumV {ι : Type} {TS : OracleSpec ι} {I : Iface pqSig TS} {Γ₂ Γ₁ : List PT} {a b u : PT}
+    {e₂ : Expr pqxdhOps Γ₂ (.sum a b)} {e₁ : Expr pqxdhOps Γ₁ (.sum a b)}
+    {l₂ : Var (a :: Γ₂) a → Comp pqxdhOps I (a :: Γ₂) u} {l₁ : Var (a :: Γ₁) a → Comp pqxdhOps I (a :: Γ₁) u}
+    {r₂ : Var (b :: Γ₂) b → Comp pqxdhOps I (b :: Γ₂) u} {r₁ : Var (b :: Γ₁) b → Comp pqxdhOps I (b :: Γ₁) u}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁} (he : e₂.eval ρ₂ = e₁.eval ρ₁)
+    (hl : ∀ x : a.denote, (l₂ .zero).eval (.cons x ρ₂) = (l₁ .zero).eval (.cons x ρ₁))
+    (hr : ∀ y : b.denote, (r₂ .zero).eval (.cons y ρ₂) = (r₁ .zero).eval (.cons y ρ₁)) :
+    (caseSumV e₂ l₂ r₂).eval ρ₂ = (caseSumV e₁ l₁ r₁).eval ρ₁ := by
+  dsimp only [caseSumV, Comp.eval]
+  rw [he]
+  cases e₁.eval ρ₁ with
+  | inl x => exact hl x
+  | inr y => exact hr y
+
+private theorem v_cons_eval {Γ Δ : List PT} {a u : PT} [Ext Γ Δ] (x : Var Γ u) (v0 : a.denote) (ρ : Env Δ) :
+    (v x (Δ := a :: Δ)).eval (.cons v0 ρ) = (v x (Δ := Δ)).eval ρ := rfl
+
+private theorem v_zero_eval {Γ : List PT} {a : PT} (v0 : a.denote) (ρ : Env Γ) :
+    (v (.zero : Var (a :: Γ) a) (Δ := a :: Γ)).eval (.cons v0 ρ) = v0 := rfl
+
+private theorem step_gPrim {Γ₂ Γ₁ : List PT} {u : PT}
+    {c₂ : Comp pqxdhOps pqPrimIface Γ₂ u} {c₁ : Comp pqxdhOps pqPrimIface Γ₁ u}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁} (hc : c₂.eval ρ₂ = c₁.eval ρ₁) :
+    (gPrim c₂).eval ρ₂ = (gPrim c₁).eval ρ₁ := by
+  simp only [gPrim_eval, hc]
+
+private theorem step_query {ι : Type} {TS : OracleSpec ι} {I : Iface pqSig TS} {Γ₂ Γ₁ : List PT}
+    (g : I.Tag) {e₂ : Expr pqxdhOps Γ₂ (I.dom g)} {e₁ : Expr pqxdhOps Γ₁ (I.dom g)}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁} (he : e₂.eval ρ₂ = e₁.eval ρ₁) :
+    (Comp.query (O := pqxdhOps) (I := I) g e₂).eval ρ₂ =
+      (Comp.query (O := pqxdhOps) (I := I) g e₁).eval ρ₁ := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem step_op {Γ₂ Γ₁ : List PT} (o : pqxdhOps.Op)
+    {e₂ : Expr pqxdhOps Γ₂ (pqxdhOps.dom o)} {e₁ : Expr pqxdhOps Γ₁ (pqxdhOps.dom o)}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁} (he : e₂.eval ρ₂ = e₁.eval ρ₁) :
+    (Expr.op o e₂).eval ρ₂ = (Expr.op o e₁).eval ρ₁ := by
+  dsimp only [Expr.eval]; rw [he]
+
+private theorem step_lenB {n : ℕ+} {Γ₂ Γ₁ : List PT}
+    {e₂ : Expr pqxdhOps Γ₂ (B n)} {e₁ : Expr pqxdhOps Γ₁ (B n)} {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (he : e₂.eval ρ₂ = e₁.eval ρ₁) : (lenB e₂).eval ρ₂ = (lenB e₁).eval ρ₁ :=
+  step_op _ he
+
+private theorem step_qIsCanonical {Γ₂ Γ₁ : List PT}
+    {e₂ : Expr pqxdhOps Γ₂ (B 32)} {e₁ : Expr pqxdhOps Γ₁ (B 32)} {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (he : e₂.eval ρ₂ = e₁.eval ρ₁) : (qIsCanonical e₂).eval ρ₂ = (qIsCanonical e₁).eval ρ₁ :=
+  step_query _ he
+
+private theorem step_qPow8 {Γ₂ Γ₁ : List PT}
+    {e₂ : Expr pqxdhOps Γ₂ (B 32)} {e₁ : Expr pqxdhOps Γ₁ (B 32)} {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (he : e₂.eval ρ₂ = e₁.eval ρ₁) : (qPow8 e₂).eval ρ₂ = (qPow8 e₁).eval ρ₁ :=
+  step_query _ he
+
+private theorem step_qX25519 {Γ₂ Γ₁ : List PT}
+    {e₂ : Expr pqxdhOps Γ₂ (.prod (B 32) (B 32))} {e₁ : Expr pqxdhOps Γ₁ (.prod (B 32) (B 32))}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁} (he : e₂.eval ρ₂ = e₁.eval ρ₁) :
+    (qX25519 e₂).eval ρ₂ = (qX25519 e₁).eval ρ₁ :=
+  step_query _ he
+
+private theorem step_ddhQ {Γ₂ Γ₁ : List PT}
+    {u₂ v₂ w₂ : Expr pqxdhOps Γ₂ (B 32)} {u₁ v₁ w₁ : Expr pqxdhOps Γ₁ (B 32)}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (hu : u₂.eval ρ₂ = u₁.eval ρ₁) (hv : v₂.eval ρ₂ = v₁.eval ρ₁) (hw : w₂.eval ρ₂ = w₁.eval ρ₁) :
+    (ddhQ u₂ v₂ w₂).eval ρ₂ = (ddhQ u₁ v₁ w₁).eval ρ₁ :=
+  step_query _ (by dsimp only [Expr.eval]; exact Prod.ext hu (Prod.ext hv hw))
+
+private theorem mkSecretPosC_congr {Γ₂ Γ₁ : List PT} {z₂ : Expr pqxdhOps Γ₂ (B 32)}
+    {z₁ : Expr pqxdhOps Γ₁ (B 32)} {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (hz : z₂.eval ρ₂ = z₁.eval ρ₁) :
+    (mkSecretPosC z₂).eval ρ₂ = (mkSecretPosC z₁).eval ρ₁ := by
+  unfold mkSecretPosC
+  refine step_letV hz fun _ => ?_
+  refine step_bindV (step_gPrim (step_qIsCanonical (by simp only [v_zero_eval]))) fun _ => ?_
+  simp only [Comp.eval, Expr.eval, v_cons_eval, v_zero_eval]
+
+private theorem mkPairPosC_congr {Γ₂ Γ₁ : List PT}
+    {pk1₂ pk2₂ : Expr pqxdhOps Γ₂ (B 32)} {pk1₁ pk2₁ : Expr pqxdhOps Γ₁ (B 32)}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (h1 : pk1₂.eval ρ₂ = pk1₁.eval ρ₁) (h2 : pk2₂.eval ρ₂ = pk2₁.eval ρ₁) :
+    (mkPairPosC pk1₂ pk2₂).eval ρ₂ = (mkPairPosC pk1₁ pk2₁).eval ρ₁ := by
+  unfold mkPairPosC
+  refine step_letV (by simp only [Expr.eval, h1, h2]) fun _ => ?_
+  refine step_bindV (step_gPrim (step_qPow8 (by simp only [Expr.eval, v_zero_eval]))) fun _ => ?_
+  refine step_bindV (step_gPrim (step_qPow8 (by simp only [Expr.eval, v_cons_eval, v_zero_eval]))) fun _ => ?_
+  simp only [Comp.eval, Expr.eval, v_cons_eval, v_zero_eval]
+
+private theorem computePosC_congr {Γ₂ Γ₁ : List PT}
+    {sk1₂ sk2₂ pk1₂ pk2₂ : Expr pqxdhOps Γ₂ (B 32)}
+    {sk1₁ sk2₁ pk1₁ pk2₁ : Expr pqxdhOps Γ₁ (B 32)}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (hs1 : sk1₂.eval ρ₂ = sk1₁.eval ρ₁) (hs2 : sk2₂.eval ρ₂ = sk2₁.eval ρ₁)
+    (hp1 : pk1₂.eval ρ₂ = pk1₁.eval ρ₁) (hp2 : pk2₂.eval ρ₂ = pk2₁.eval ρ₁) :
+    (computePosC sk1₂ sk2₂ pk1₂ pk2₂).eval ρ₂ = (computePosC sk1₁ sk2₁ pk1₁ pk2₁).eval ρ₁ := by
+  unfold computePosC
+  refine step_ite (by
+    dsimp only [natEq, Expr.eval]
+    exact congrArg (fun n => !decide (n = 0)) (step_lenB hs1)) ?_ ?_
+  · refine step_bindV (step_gPrim (step_qX25519 (by simp only [Expr.eval, hs1, hp2]))) fun _ =>
+      mkSecretPosC_congr (by simp only [v_zero_eval])
+  · refine step_ite (by
+      dsimp only [natEq, Expr.eval]
+      exact congrArg (fun n => !decide (n = 0)) (step_lenB hs2)) ?_ (mkPairPosC_congr hp1 hp2)
+    refine step_bindV (step_gPrim (step_qX25519 (by simp only [Expr.eval, hs2, hp1]))) fun _ =>
+      mkSecretPosC_congr (by simp only [v_zero_eval])
+
+private theorem computeOptPosInitC_congr {Γ₂ Γ₁ : List PT}
+    {sk1₂ pk1₂ : Expr pqxdhOps Γ₂ (B 32)} {opk₂ : Expr pqxdhOps Γ₂ (.opt (.prod U32 (B 32)))}
+    {sk1₁ pk1₁ : Expr pqxdhOps Γ₁ (B 32)} {opk₁ : Expr pqxdhOps Γ₁ (.opt (.prod U32 (B 32)))}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (hs : sk1₂.eval ρ₂ = sk1₁.eval ρ₁) (hp : pk1₂.eval ρ₂ = pk1₁.eval ρ₁)
+    (ho : opk₂.eval ρ₂ = opk₁.eval ρ₁) :
+    (computeOptPosInitC sk1₂ pk1₂ opk₂).eval ρ₂ = (computeOptPosInitC sk1₁ pk1₁ opk₁).eval ρ₁ := by
+  unfold computeOptPosInitC
+  refine step_letV (by simp only [Expr.eval, hs, hp, ho]) fun _ => ?_
+  refine step_caseOptV (by simp only [Expr.eval, v_zero_eval]) rfl fun _ => ?_
+  refine step_bindV (computePosC_congr
+    (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+    rfl
+    (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+    (by simp only [Expr.eval, v_zero_eval])) fun _ => rfl
+
+private theorem ddhEqC_congr {Γ₂ Γ₁ : List PT}
+    {p1₂ p2₂ : Expr pqxdhOps Γ₂ fgPosTy} {p1₁ p2₁ : Expr pqxdhOps Γ₁ fgPosTy}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (h1 : p1₂.eval ρ₂ = p1₁.eval ρ₁) (h2 : p2₂.eval ρ₂ = p2₁.eval ρ₁) :
+    (ddhEqC p1₂ p2₂).eval ρ₂ = (ddhEqC p1₁ p2₁).eval ρ₁ := by
+  unfold ddhEqC
+  refine step_letV (by simp only [Expr.eval, h1, h2]) fun _ => ?_
+  refine step_caseSumV (by simp only [Expr.eval, v_zero_eval]) (fun _ => ?_) (fun _ => ?_)
+  · refine step_caseSumV (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+      (fun _ => by simp only [Comp.eval, eqB, Expr.eval, v_cons_eval, v_zero_eval]) (fun _ => ?_)
+    refine step_ite (by simp only [Expr.eval, v_cons_eval, v_zero_eval]) ?_ rfl
+    exact step_ddhQ (by simp only [Expr.eval, v_zero_eval])
+      (by simp only [Expr.eval, v_zero_eval]) (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+  · refine step_caseSumV (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+      (fun _ => ?_) (fun _ => by simp only [Comp.eval, orE, eqB, Expr.eval, v_cons_eval, v_zero_eval]; rfl)
+    refine step_ite (by simp only [Expr.eval, v_zero_eval]) ?_ rfl
+    exact step_ddhQ (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+      (by simp only [Expr.eval, v_cons_eval, v_zero_eval]) (by simp only [Expr.eval, v_zero_eval])
+
+private theorem ddhEqOptC_congr {Γ₂ Γ₁ : List PT}
+    {p1₂ p2₂ : Expr pqxdhOps Γ₂ (.opt fgPosTy)} {p1₁ p2₁ : Expr pqxdhOps Γ₁ (.opt fgPosTy)}
+    {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (h1 : p1₂.eval ρ₂ = p1₁.eval ρ₁) (h2 : p2₂.eval ρ₂ = p2₁.eval ρ₁) :
+    (ddhEqOptC p1₂ p2₂).eval ρ₂ = (ddhEqOptC p1₁ p2₁).eval ρ₁ := by
+  unfold ddhEqOptC
+  refine step_letV (by simp only [Expr.eval, h1, h2]) fun _ => ?_
+  refine step_caseOptV (by simp only [Expr.eval, v_zero_eval])
+    (step_caseOptV (by simp only [Expr.eval, v_zero_eval]) rfl fun _ => rfl) fun _ => ?_
+  refine step_caseOptV (by simp only [Expr.eval, v_cons_eval, v_zero_eval])
+    rfl fun _ => ddhEqC_congr
+      (by simp only [v_cons_eval, v_zero_eval])
+      (by simp only [v_zero_eval])
+
+private theorem fgPatchC_congr (K : Nat)
+    {Γ₁₂ Γ₂₂ Γ₃₂ Γ₄₂ Γ₅₂ Δ₂ Γ₁₁ Γ₂₁ Γ₃₁ Γ₄₁ Γ₅₁ Δ₁ : List PT}
+    [Ext Γ₁₂ Δ₂] [Ext Γ₂₂ Δ₂] [Ext Γ₃₂ Δ₂] [Ext Γ₄₂ Δ₂] [Ext Γ₅₂ Δ₂]
+    [Ext Γ₁₁ Δ₁] [Ext Γ₂₁ Δ₁] [Ext Γ₃₁ Δ₁] [Ext Γ₄₁ Δ₁] [Ext Γ₅₁ Δ₁]
+    {p1₂ : Var Γ₁₂ fgPosTy} {p2₂ : Var Γ₂₂ fgPosTy} {p3₂ : Var Γ₃₂ fgPosTy}
+    {p4₂ : Var Γ₄₂ (.opt fgPosTy)} {ss₂ : Var Γ₅₂ (B 32)} {fgL₂ : Expr pqxdhOps Δ₂ (.list fgPatchEntryTy)}
+    {p1₁ : Var Γ₁₁ fgPosTy} {p2₁ : Var Γ₂₁ fgPosTy} {p3₁ : Var Γ₃₁ fgPosTy}
+    {p4₁ : Var Γ₄₁ (.opt fgPosTy)} {ss₁ : Var Γ₅₁ (B 32)} {fgL₁ : Expr pqxdhOps Δ₁ (.list fgPatchEntryTy)}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hp1 : (v p1₂ (Δ := Δ₂)).eval ρ₂ = (v p1₁ (Δ := Δ₁)).eval ρ₁)
+    (hp2 : (v p2₂ (Δ := Δ₂)).eval ρ₂ = (v p2₁ (Δ := Δ₁)).eval ρ₁)
+    (hp3 : (v p3₂ (Δ := Δ₂)).eval ρ₂ = (v p3₁ (Δ := Δ₁)).eval ρ₁)
+    (hp4 : (v p4₂ (Δ := Δ₂)).eval ρ₂ = (v p4₁ (Δ := Δ₁)).eval ρ₁)
+    (hss : (v ss₂ (Δ := Δ₂)).eval ρ₂ = (v ss₁ (Δ := Δ₁)).eval ρ₁)
+    (hfg : fgL₂.eval ρ₂ = fgL₁.eval ρ₁) :
+    (fgPatchC K p1₂ p2₂ p3₂ p4₂ ss₂ fgL₂).eval ρ₂ = (fgPatchC K p1₁ p2₁ p3₁ p4₁ ss₁ fgL₁).eval ρ₁ := by
+  unfold fgPatchC
+  refine step_letV hfg fun _ => ?_
+  refine step_bindV (step_findMV (by simp only [v_zero_eval]) fun _ => ?_) fun _ => ?_
+  · unfold entryMatchesC
+    refine step_ite (by simp only [eqB, feSs, Expr.eval, v_cons_eval, v_zero_eval, hss]) rfl ?_
+    refine step_bindV (ddhEqC_congr
+      (by simp only [v_cons_eval, hp1])
+      (by simp only [fePos1, Expr.eval, v_zero_eval])) fun _ => ?_
+    refine step_bindV (ddhEqC_congr
+      (by simp only [v_cons_eval, hp2])
+      (by simp only [fePos2, Expr.eval, v_cons_eval, v_zero_eval])) fun _ => ?_
+    refine step_bindV (ddhEqC_congr
+      (by simp only [v_cons_eval, hp3])
+      (by simp only [fePos3, Expr.eval, v_cons_eval, v_zero_eval])) fun _ => ?_
+    refine step_bindV (ddhEqOptC_congr
+      (by simp only [v_cons_eval, hp4])
+      (by simp only [fePos4, Expr.eval, v_cons_eval, v_zero_eval])) fun _ => ?_
+    simp only [Comp.eval, Expr.eval, v_cons_eval, v_zero_eval]
+  · refine step_caseOptV (by simp only [v_zero_eval]) ?_
+      (fun _ => by simp only [Comp.eval, feDk, Expr.eval, v_cons_eval, v_zero_eval])
+    refine step_bindV rfl fun _ => ?_
+    simp only [Comp.eval, feMk, Expr.eval, v_cons_eval, v_zero_eval, hp1, hp2, hp3, hp4, hss]
+
+private theorem findHonestC_congr (S : Setup) (K : Nat)
+    {Γ₂ Δ₂ Γ₁ Δ₁ : List PT} [Ext Γ₂ Δ₂] [Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₂ keyIndStateTy} {ik₂ : Expr pqxdhOps Δ₂ (B 32)}
+    {st₁ : Var Γ₁ keyIndStateTy} {ik₁ : Expr pqxdhOps Δ₁ (B 32)}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hst : (v st₂ (Δ := Δ₂)).eval ρ₂ = (v st₁ (Δ := Δ₁)).eval ρ₁)
+    (hik : ik₂.eval ρ₂ = ik₁.eval ρ₁) :
+    (findHonestC S K st₂ ik₂).eval ρ₂ = (findHonestC S K st₁ ik₁).eval ρ₁ := by
+  unfold findHonestC
+  refine step_letV hik fun _ => ?_
+  refine step_findMV (by simp only [Expr.eval, v_cons_eval, hst]) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [v_cons_eval, v_zero_eval])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, v_cons_eval, v_zero_eval])) fun _ => ?_
+  simp only [Comp.eval, eqB, Expr.eval, v_cons_eval, v_zero_eval]
+
+private theorem partnerC_congr
+    {Γ₁₂ Γ₂₂ Δ₂ Γ₁₁ Γ₂₁ Δ₁ : List PT} [Ext Γ₁₂ Δ₂] [Ext Γ₂₂ Δ₂] [Ext Γ₁₁ Δ₁] [Ext Γ₂₁ Δ₁]
+    {s₂ : Var Γ₁₂ keyIndSessionEntryTy} {r₂ : Var Γ₂₂ keyIndRespEntryTy}
+    {s₁ : Var Γ₁₁ keyIndSessionEntryTy} {r₁ : Var Γ₂₁ keyIndRespEntryTy}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hs : (v s₂ (Δ := Δ₂)).eval ρ₂ = (v s₁ (Δ := Δ₁)).eval ρ₁)
+    (hr : (v r₂ (Δ := Δ₂)).eval ρ₂ = (v r₁ (Δ := Δ₁)).eval ρ₁) :
+    (partnerC s₂ r₂ (Δ := Δ₂)).eval ρ₂ = (partnerC s₁ r₁ (Δ := Δ₁)).eval ρ₁ := by
+  unfold partnerC
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, hs])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, v_cons_eval, hr])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, v_cons_eval, hs])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, v_cons_eval, hr])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, v_cons_eval, hs])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [Expr.eval, v_cons_eval, hr])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [getDBytes, eCaseOpt, litB, Expr.eval, v_cons_eval, v_zero_eval, hs])) fun _ => ?_
+  refine step_bindV (step_qPow8 (by simp only [getDBytes, eCaseOpt, litB, Expr.eval, v_cons_eval, v_zero_eval, hr])) fun _ => ?_
+  dsimp only [Comp.eval]
+  refine congrArg pure ?_
+  simp only [eqB, optBytesEq, eLet2, eLet, eCaseOpt, Expr.eval, v_cons_eval, v_zero_eval, hs, hr]
+
+private theorem chooseRespRandC_congr (S : Setup) (K : Nat)
+    {Γ₂ Δ₂ Γ₁ Δ₁ : List PT} [Ext Γ₂ Δ₂] [Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₂ keyIndStateTy} {r₂ : Var Δ₂ keyIndRespEntryTy}
+    {st₁ : Var Γ₁ keyIndStateTy} {r₁ : Var Δ₁ keyIndRespEntryTy}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hst : (v st₂ (Δ := Δ₂)).eval ρ₂ = (v st₁ (Δ := Δ₁)).eval ρ₁)
+    (hr : (v r₂ (Δ := Δ₂)).eval ρ₂ = (v r₁ (Δ := Δ₁)).eval ρ₁) :
+    (chooseRespRandC S K st₂ r₂).eval ρ₂ = (chooseRespRandC S K st₁ r₁).eval ρ₁ := by
+  unfold chooseRespRandC
+  refine step_bindV (step_gPrim (step_findMV (by simp only [Expr.eval, hst]) fun _ =>
+    partnerC_congr (by simp only [v_zero_eval]) (by simp only [v_cons_eval, hr]))) fun _ => ?_
+  refine step_caseOptV (by simp only [v_zero_eval]) rfl fun _ => ?_
+  simp only [Comp.eval, Expr.eval, v_zero_eval]
+
+private theorem chooseInitRandC_congr (S : Setup) (K : Nat)
+    {Γ₂ Δ₂ Γ₁ Δ₁ : List PT} [Ext Γ₂ Δ₂] [Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₂ keyIndStateTy} {s₂ : Var Δ₂ keyIndSessionEntryTy}
+    {st₁ : Var Γ₁ keyIndStateTy} {s₁ : Var Δ₁ keyIndSessionEntryTy}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hst : (v st₂ (Δ := Δ₂)).eval ρ₂ = (v st₁ (Δ := Δ₁)).eval ρ₁)
+    (hs : (v s₂ (Δ := Δ₂)).eval ρ₂ = (v s₁ (Δ := Δ₁)).eval ρ₁) :
+    (chooseInitRandC S K st₂ s₂).eval ρ₂ = (chooseInitRandC S K st₁ s₁).eval ρ₁ := by
+  unfold chooseInitRandC
+  refine step_bindV (step_gPrim (step_findMV (by simp only [Expr.eval, hst]) fun _ =>
+    partnerC_congr (by simp only [v_cons_eval, hs]) (by simp only [v_zero_eval]))) fun _ => ?_
+  refine step_caseOptV (by simp only [v_zero_eval]) rfl fun _ => ?_
+  simp only [Comp.eval, Expr.eval, v_zero_eval]
+
+private theorem finishAcceptGdhC_congr (S : Setup) (K : Nat) (hasOpk : Bool)
+    {Γ₂₂ Γ₃₂ Γ₄₂ Γ₅₂ Γ₆₂ Γ₇₂ Δ₂ Γ₂₁ Γ₃₁ Γ₄₁ Γ₅₁ Γ₆₁ Γ₇₁ Δ₁ : List PT}
+    [Ext Γ₂₂ Δ₂] [Ext Γ₃₂ Δ₂] [Ext Γ₄₂ Δ₂] [Ext Γ₅₂ Δ₂] [Ext Γ₆₂ Δ₂] [Ext Γ₇₂ Δ₂]
+    [Ext Γ₂₁ Δ₁] [Ext Γ₃₁ Δ₁] [Ext Γ₄₁ Δ₁] [Ext Γ₅₁ Δ₁] [Ext Γ₆₁ Δ₁] [Ext Γ₇₁ Δ₁]
+    {sm₂ : Var Γ₂₂ simTy} {bSt₂ : Var Γ₃₂ keyIndStateTy} {x₂ : Var Γ₄₂ accQTy}
+    {ke₂ : Var Γ₅₂ (.prod .nat principalEntryTy)} {be₂ : Var Γ₆₂ (.prod (.prod .nat .nat) spkBundleEntryTy)}
+    {opkPk₂ : Expr pqxdhOps Δ₂ (.opt (B 32))}
+    {opks₂ : Expr pqxdhOps Δ₂ (.list (.prod (.prod .nat (.prod .nat .nat)) opkEntryTy))}
+    {usedO₂ usedN₂ : Expr pqxdhOps Δ₂ (.list (.prod .nat (.prod .nat .nat)))}
+    {kyb₂ : Expr pqxdhOps Δ₂ (.list (.prod .nat (.prod U32 (.prod U32 (B 32)))))}
+    {patchR₂ : Var Γ₇₂ (.prod drKeyTy (.list fgPatchEntryTy))}
+    {sm₁ : Var Γ₂₁ simTy} {bSt₁ : Var Γ₃₁ keyIndStateTy} {x₁ : Var Γ₄₁ accQTy}
+    {ke₁ : Var Γ₅₁ (.prod .nat principalEntryTy)} {be₁ : Var Γ₆₁ (.prod (.prod .nat .nat) spkBundleEntryTy)}
+    {opkPk₁ : Expr pqxdhOps Δ₁ (.opt (B 32))}
+    {opks₁ : Expr pqxdhOps Δ₁ (.list (.prod (.prod .nat (.prod .nat .nat)) opkEntryTy))}
+    {usedO₁ usedN₁ : Expr pqxdhOps Δ₁ (.list (.prod .nat (.prod .nat .nat)))}
+    {kyb₁ : Expr pqxdhOps Δ₁ (.list (.prod .nat (.prod U32 (.prod U32 (B 32)))))}
+    {patchR₁ : Var Γ₇₁ (.prod drKeyTy (.list fgPatchEntryTy))}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hsm : (v sm₂ (Δ := Δ₂)).eval ρ₂ = (v sm₁ (Δ := Δ₁)).eval ρ₁)
+    (hbst : (v bSt₂ (Δ := Δ₂)).eval ρ₂ = (v bSt₁ (Δ := Δ₁)).eval ρ₁)
+    (hx : (v x₂ (Δ := Δ₂)).eval ρ₂ = (v x₁ (Δ := Δ₁)).eval ρ₁)
+    (hke : (v ke₂ (Δ := Δ₂)).eval ρ₂ = (v ke₁ (Δ := Δ₁)).eval ρ₁)
+    (hbe : (v be₂ (Δ := Δ₂)).eval ρ₂ = (v be₁ (Δ := Δ₁)).eval ρ₁)
+    (hopkPk : opkPk₂.eval ρ₂ = opkPk₁.eval ρ₁)
+    (hopks : opks₂.eval ρ₂ = opks₁.eval ρ₁)
+    (husedO : usedO₂.eval ρ₂ = usedO₁.eval ρ₁)
+    (husedN : usedN₂.eval ρ₂ = usedN₁.eval ρ₁)
+    (hkyb : kyb₂.eval ρ₂ = kyb₁.eval ρ₁)
+    (hpatch : (v patchR₂ (Δ := Δ₂)).eval ρ₂ = (v patchR₁ (Δ := Δ₁)).eval ρ₁) :
+    (finishAcceptGdhC S K sm₂ bSt₂ hasOpk x₂ ke₂ be₂ opkPk₂ opks₂ usedO₂ usedN₂ kyb₂ patchR₂).eval ρ₂ =
+      (finishAcceptGdhC S K sm₁ bSt₁ hasOpk x₁ ke₁ be₁ opkPk₁ opks₁ usedO₁ usedN₁ kyb₁ patchR₁).eval ρ₁ := by
+  unfold finishAcceptGdhC
+  refine step_letV (by simp only [Expr.eval, hopkPk, hopks, husedO, husedN, hkyb]) fun _ => ?_
+  refine step_letV (by simp only [Expr.eval, v_cons_eval, hpatch]) fun _ => ?_
+  refine step_letV (by simp only [Expr.eval, v_cons_eval, hpatch]) fun _ => ?_
+  refine step_bindV (step_gPrim (findHonestC_congr S K
+    (by simp only [v_cons_eval, hbst])
+    (by simp only [qHdr, Expr.eval, v_cons_eval, hx]))) fun _ => ?_
+  refine step_letV (by
+    cases hasOpk <;> simp only [qKJO, qK, qJ, qO, qHdr, isSomeE, ↓reduceIte, Bool.false_eq_true,
+      Expr.eval, v_cons_eval, v_zero_eval, hx, hke, hbe]) fun _ => ?_
+  refine step_bindV (chooseRespRandC_congr S K
+    (by simp only [v_cons_eval, hbst])
+    (by simp only [v_zero_eval])) fun _ => ?_
+  refine step_letV (by
+    simp only [smUpd, smMk, smRaw, smLog, smPows, Expr.eval, v_cons_eval, v_zero_eval, hsm, hbst]) fun _ => ?_
+  simp only [Comp.eval, eCaseOpt, rDrKey, rAccFresh, Expr.eval, v_cons_eval, v_zero_eval]
+
+private theorem roRawFallbackC_congr (K : Nat)
+    {Γ₁₂ Γ₂₂ Δ₂ Γ₁₁ Γ₂₁ Δ₁ : List PT} [Ext Γ₁₂ Δ₂] [Ext Γ₂₂ Δ₂] [Ext Γ₁₁ Δ₁] [Ext Γ₂₁ Δ₁]
+    {sm₂ : Var Γ₁₂ simTy} {sec₂ : Var Γ₂₂ (B 192)}
+    {sm₁ : Var Γ₁₁ simTy} {sec₁ : Var Γ₂₁ (B 192)}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hsm : (v sm₂ (Δ := Δ₂)).eval ρ₂ = (v sm₁ (Δ := Δ₁)).eval ρ₁)
+    (hsec : (v sec₂ (Δ := Δ₂)).eval ρ₂ = (v sec₁ (Δ := Δ₁)).eval ρ₁) :
+    (roRawFallbackC K sm₂ sec₂).eval ρ₂ = (roRawFallbackC K sm₁ sec₁).eval ρ₁ := by
+  unfold roRawFallbackC
+  refine step_caseOptV (by
+    simp only [eFind, smRaw, eqB, Expr.eval, v_cons_eval, v_zero_eval, hsm, hsec]) ?_ (fun _ => by
+      simp only [Comp.eval, rDrKey, smUpd, smMk, smBase, smFgL, smRaw, smLog, smPows,
+        Expr.eval, v_cons_eval, v_zero_eval, hsm, hsec])
+  refine step_bindV rfl fun _ => ?_
+  simp only [Comp.eval, rDrKey, smUpd, smMk, smBase, smFgL, smRaw, smLog, smPows,
+    Expr.eval, v_cons_eval, v_zero_eval, hsm, hsec]
+
+private theorem slice32_congr (off : Nat) {Γ₂ Γ₁ : List PT}
+    {e₂ : Expr pqxdhOps Γ₂ (B 192)} {e₁ : Expr pqxdhOps Γ₁ (B 192)} {ρ₂ : Env Γ₂} {ρ₁ : Env Γ₁}
+    (he : e₂.eval ρ₂ = e₁.eval ρ₁) :
+    (slice32 off e₂).eval ρ₂ = (slice32 off e₁).eval ρ₁ :=
+  step_op _ (step_op _ (by dsimp only [Expr.eval]; exact congrArg (off, ·) he))
+
+private theorem roParsedC_congr (K : Nat)
+    {Γ₁₂ Γ₂₂ Δ₂ Γ₁₁ Γ₂₁ Δ₁ : List PT} [Ext Γ₁₂ Δ₂] [Ext Γ₂₂ Δ₂] [Ext Γ₁₁ Δ₁] [Ext Γ₂₁ Δ₁]
+    {sm₂ : Var Γ₁₂ simTy} {sec₂ : Var Γ₂₂ (B 192)}
+    {sm₁ : Var Γ₁₁ simTy} {sec₁ : Var Γ₂₁ (B 192)}
+    {ρ₂ : Env Δ₂} {ρ₁ : Env Δ₁}
+    (hsm : (v sm₂ (Δ := Δ₂)).eval ρ₂ = (v sm₁ (Δ := Δ₁)).eval ρ₁)
+    (hsec : (v sec₂ (Δ := Δ₂)).eval ρ₂ = (v sec₁ (Δ := Δ₁)).eval ρ₁) :
+    (roParsedC K sm₂ sec₂).eval ρ₂ = (roParsedC K sm₁ sec₁).eval ρ₁ := by
+  unfold roParsedC
+  refine step_ite (by
+    dsimp only [Expr.eval]
+    exact congrArg (!·) (step_op _ (by dsimp only [Expr.eval]; exact congrArg (·, _) (step_op _ hsec))))
+    (roRawFallbackC_congr K hsm hsec) ?_
+  refine step_ite (by
+    dsimp only [natEq, Expr.eval]
+    exact congrArg (fun n => decide (n = 160)) (step_lenB hsec)) ?_ ?_
+  · refine step_bindV (mkSecretPosC_congr (slice32_congr 32 hsec)) fun _ => ?_
+    refine step_bindV (mkSecretPosC_congr (slice32_congr 64 (by simp only [v_cons_eval, hsec]))) fun _ => ?_
+    refine step_bindV (mkSecretPosC_congr (slice32_congr 96 (by simp only [v_cons_eval, hsec]))) fun _ => ?_
+    refine step_letV rfl fun _ => ?_
+    refine step_letV (slice32_congr 128 (by simp only [v_cons_eval, hsec])) fun _ => ?_
+    refine step_bindV (fgPatchC_congr K (by simp only [v_cons_eval, v_zero_eval])
+      (by simp only [v_cons_eval, v_zero_eval]) (by simp only [v_cons_eval, v_zero_eval])
+      (by simp only [v_cons_eval, v_zero_eval]) (by simp only [v_zero_eval])
+      (by simp only [smFgL, Expr.eval, v_cons_eval, hsm])) fun _ => ?_
+    simp only [Comp.eval, rDrKey, smUpd, smMk, smBase, smRaw, smLog, smPows,
+      Expr.eval, v_cons_eval, v_zero_eval, hsm, hsec]
+  · refine step_ite (by
+      dsimp only [natEq, Expr.eval]
+      exact congrArg (fun n => decide (n = 192)) (step_lenB hsec)) ?_
+      (roRawFallbackC_congr K hsm hsec)
+    refine step_bindV (mkSecretPosC_congr (slice32_congr 32 hsec)) fun _ => ?_
+    refine step_bindV (mkSecretPosC_congr (slice32_congr 64 (by simp only [v_cons_eval, hsec]))) fun _ => ?_
+    refine step_bindV (mkSecretPosC_congr (slice32_congr 96 (by simp only [v_cons_eval, hsec]))) fun _ => ?_
+    refine step_bindV (mkSecretPosC_congr (slice32_congr 128 (by simp only [v_cons_eval, hsec]))) fun _ => ?_
+    refine step_letV (by simp only [Expr.eval, v_zero_eval]) fun _ => ?_
+    refine step_letV (slice32_congr 160 (by simp only [v_cons_eval, hsec])) fun _ => ?_
+    refine step_bindV (fgPatchC_congr K (by simp only [v_cons_eval, v_zero_eval])
+      (by simp only [v_cons_eval, v_zero_eval]) (by simp only [v_cons_eval, v_zero_eval])
+      (by simp only [v_cons_eval, v_zero_eval]) (by simp only [v_zero_eval])
+      (by simp only [smFgL, Expr.eval, v_cons_eval, hsm])) fun _ => ?_
+    simp only [Comp.eval, rDrKey, smUpd, smMk, smBase, smRaw, smLog, smPows,
+      Expr.eval, v_cons_eval, v_zero_eval, hsm, hsec]
+
 set_option maxHeartbeats 600000 in
 /-- `gdhHandle2` agrees identically (`=`) in `OracleComp` (modulo `params2ToFlat S`) with `gdhHandle`
     on every valid `KeyIndQuery S` whenever `InBoundsParams2 S pa2` holds. -/
@@ -1883,9 +2307,21 @@ theorem gdhHandle2_eval_map_eq (S : Setup) (K : Nat) (pa2 : params2Ty.denote) (h
     step_swaps
     refine step_letV ?_ fun _ => by
       step_swaps
-      refine step_letV ?_ fun _ => eval_swap
-      rcases pa2 with ⟨_, _, _, _, _, _, _, _, _, _⟩
-      simp only [pa2U, paU, Expr.eval, Env.get_zero', Env.get_succ', params2ToFlat]
+      refine step_letV ?_ fun _ => ?_
+      · rcases pa2 with ⟨_, _, _, _, _, _, _, _, _, _⟩
+        simp only [pa2U, paU, Expr.eval, Env.get_zero', Env.get_succ', params2ToFlat]
+      · refine step_bindV eval_swap fun _ => ?_
+        refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_bindV (computeOptPosInitC_congr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV (fgPatchC_congr K eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_letV eval_swap_expr fun _ => step_letV eval_swap_expr fun _ => step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV eval_swap fun _ => step_bindV eval_swap fun _ => step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV (chooseInitRandC_congr S K eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV (step_gPrim (findHonestC_congr S K eval_swap_expr eval_swap_expr)) fun _ => eval_swap
     simp only [ephSidMatchesE, eCaseOpt, eCaseSum, pa2DhFlag, pa2EphTarget, paDhFlag, paEphIdx, initSlotIdxE,
       mulRight, nat2Eq, natEq, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk']
     exact Eq.trans (by cases h : pa2.2.2.2.2.2.1 with | none => rfl | some t =>
@@ -1899,9 +2335,21 @@ theorem gdhHandle2_eval_map_eq (S : Setup) (K : Nat) (pa2 : params2Ty.denote) (h
     step_swaps
     refine step_letV ?_ fun _ => by
       step_swaps
-      refine step_letV ?_ fun _ => eval_swap
-      rcases pa2 with ⟨_, _, _, _, _, _, _, _, _, _⟩
-      simp only [pa2U, paU, Expr.eval, Env.get_zero', Env.get_succ', params2ToFlat]
+      refine step_letV ?_ fun _ => ?_
+      · rcases pa2 with ⟨_, _, _, _, _, _, _, _, _, _⟩
+        simp only [pa2U, paU, Expr.eval, Env.get_zero', Env.get_succ', params2ToFlat]
+      · refine step_bindV eval_swap fun _ => ?_
+        refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_bindV (computeOptPosInitC_congr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV (fgPatchC_congr K eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_letV eval_swap_expr fun _ => step_letV eval_swap_expr fun _ => step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV eval_swap fun _ => step_bindV eval_swap fun _ => step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV (chooseInitRandC_congr S K eval_swap_expr eval_swap_expr) fun _ => ?_
+        refine step_letV eval_swap_expr fun _ => ?_
+        refine step_bindV (step_gPrim (findHonestC_congr S K eval_swap_expr eval_swap_expr)) fun _ => eval_swap
     simp only [ephSidMatchesE, eCaseOpt, eCaseSum, pa2DhFlag, pa2EphTarget, paDhFlag, paEphIdx, initSlotIdxE,
       mulRight, nat2Eq, natEq, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk']
     exact Eq.trans (by cases h : pa2.2.2.2.2.2.1 with | none => rfl | some t =>
@@ -1909,13 +2357,47 @@ theorem gdhHandle2_eval_map_eq (S : Setup) (K : Nat) (pa2 : params2Ty.denote) (h
   · refine wrapSim2_map_eq S _ _ _ _ _ _ pa2 ?_
     unfold acceptOpkGdh2B acceptOpkGdhB
     step_swaps
-    refine step_ite ?_ eval_swap eval_swap
-    rcases pa2 with ⟨_, _, _, _, _, _, _, _, _, _⟩
-    simp only [pa2OpkMode, paOpkMode, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk',
-      params2ToFlat]
-  · exact wrapSim2_map_eq S _ _ _ _ _ _ pa2 eval_swap
+    refine step_ite ?_ ?_ ?_
+    · rcases pa2 with ⟨_, _, _, _, _, _, _, _, _, _⟩
+      simp only [pa2OpkMode, paOpkMode, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk',
+        params2ToFlat]
+    · refine step_bindV eval_swap fun _ => step_ite eval_swap_expr eval_swap (step_caseOptV eval_swap_expr eval_swap fun _ => ?_)
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_letV eval_swap_expr fun _ => ?_
+      refine step_bindV (fgPatchC_congr K eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      exact finishAcceptGdhC_congr S K true eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr
+        eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr
+    · refine step_bindV eval_swap fun _ => step_bindV eval_swap fun _ =>
+        step_ite eval_swap_expr eval_swap (step_caseOptV eval_swap_expr eval_swap fun _ => ?_)
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      refine step_bindV (mkSecretPosC_congr eval_swap_expr) fun _ => ?_
+      refine step_letV eval_swap_expr fun _ => ?_
+      refine step_bindV (fgPatchC_congr K eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+      exact finishAcceptGdhC_congr S K true eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr
+        eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr
+  · refine wrapSim2_map_eq S _ _ _ _ _ _ pa2 ?_
+    unfold acceptNoOpkGdhB
+    refine step_ite eval_swap_expr eval_swap (step_ite eval_swap_expr eval_swap ?_)
+    refine step_bindV eval_swap fun _ => step_ite eval_swap_expr eval_swap ?_
+    refine step_caseOptV eval_swap_expr eval_swap fun _ => ?_
+    refine step_caseOptV eval_swap_expr eval_swap fun _ => ?_
+    refine step_letV eval_swap_expr fun _ => step_bindV eval_swap fun _ => step_bindV eval_swap fun _ =>
+      step_bindV eval_swap fun _ => step_bindV eval_swap fun _ =>
+      step_ite eval_swap_expr eval_swap (step_caseOptV eval_swap_expr eval_swap fun _ => ?_)
+    refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+    refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+    refine step_bindV (computePosC_congr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+    refine step_letV eval_swap_expr fun _ => ?_
+    refine step_bindV (fgPatchC_congr K eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr) fun _ => ?_
+    exact finishAcceptGdhC_congr S K false eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr
+      eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr eval_swap_expr
   · exact wrapBase2_map_eq S _ _ _ _ _ _ _ _ pa2 sm eval_swap
-  · exact wrapSim2_map_eq S _ _ _ _ _ _ pa2 eval_swap
+  · exact wrapSim2_map_eq S _ _ _ _ _ _ pa2 (roParsedC_congr K eval_swap_expr eval_swap_expr)
   · simp only [rNone, map_pure, support_pure, Set.mem_singleton_iff]
     exact ⟨rfl, fun _ hr => by subst hr; rfl⟩
   · exact wrapBase2_map_eq S _ _ _ _ _ _ _ _ pa2 sm eval_swap

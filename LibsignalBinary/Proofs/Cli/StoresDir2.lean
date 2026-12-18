@@ -113,6 +113,7 @@ attribute [local simp]
 abbrev dirPutStringAtom :=
   rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putNtNtCshlmZ2E5RoO1_5alloc6string6StringEB7Atom
 abbrev dirGetAtom := rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom
+#derive_code_word_tree dirGetAtom
 
 theorem reaches_finish_tail_dealloc_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx P R : SepProp} [SepPersistent ctx] (A : CliAllocIface onExit pl ctx)

@@ -52,6 +52,8 @@ open VerifiedLibraries.MuslRust.StaticInitTlsInternal (ofNat64_succ_sub_one ofNa
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (tlsLibcSetup tlsLibcOut initTpTidSpec
   staticInitTlsTidSpec)
 
+private #derive_code_word_tree init_tlsAtom
+
 /-! ## 0. `__init_tp` Proof Persisting `td->tid` -/
 
 theorem tp_sub_0xa8_eq_td_add_0x20 (td : BitVec 64) : (td + 0xc8#64) - 0xa8#64 = td + 0x20#64 := by

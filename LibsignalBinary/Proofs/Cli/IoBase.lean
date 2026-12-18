@@ -99,6 +99,7 @@ abbrev ioReadStdinAtom := rNvCs4gLz47EVBAN_16libsignal_cli_io10read_stdinAtom
 abbrev ioWriteFileAtom := rNvCs4gLz47EVBAN_16libsignal_cli_io10write_fileAtom
 abbrev ioWriteStdoutAtom := rNvCs4gLz47EVBAN_16libsignal_cli_io12write_stdoutAtom
 abbrev ioReadFileAtom := rNvCs4gLz47EVBAN_16libsignal_cli_io9read_fileAtom
+#derive_code_word_tree ioReadFileAtom
 abbrev ioFinishGrowAtom :=
   rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4gLz47EVBAN_16libsignal_cli_ioAtom
 

@@ -163,22 +163,54 @@ private def uInv37s6 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXA
 set_option maxRecDepth 8192 in
 private def uInv37s7 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xb230 0x2b4
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+set_option maxRecDepth 32768 in
+private def winUInv37 : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x9f28 0x15bc
+
+private theorem winUInv37_eq :
+    winUInv37 = (decapsulateNeonAtom.bytes.drop 0x9f28).take 0x15bc :=
+  fast_slice_eq rfl rfl
+
+private theorem uInv37_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x9f28 ≤ start := by decide)
+    (hbnd : start - 0x9f28 + len ≤ 0x15bc := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x9f28) winUInv37)).isSome = true := by rfl) :
+    sub = (decapsulateNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := winUInv37) (start := start - 0x9f28) (len := len) hlen hm
+  rw [winUInv37_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x9f28 + (start - 0x9f28) = start by omega] at hsub
+  exact hsub
+
 private theorem cal_uInv37s0 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 620 uInv37s0) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x9f28#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 620) (start := 0x9f28) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 620) (start := 0x9f28) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s1 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 621 uInv37s1) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa1e0#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 621) (start := 0xa1e0) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 621) (start := 0xa1e0) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s2 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 622 uInv37s2) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa498#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 622) (start := 0xa498) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 622) (start := 0xa498) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s3 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 623 uInv37s3) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa750#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 623) (start := 0xa750) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 623) (start := 0xa750) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s4 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 624 uInv37s4) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xaa08#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 624) (start := 0xaa08) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 624) (start := 0xaa08) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s5 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 625 uInv37s5) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xacc0#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 625) (start := 0xacc0) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 625) (start := 0xacc0) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s6 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 626 uInv37s6) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xaf78#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 626) (start := 0xaf78) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 626) (start := 0xaf78) (len := 0x2b8) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_uInv37s7 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 627 uInv37s7) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb230#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 627) (start := 0xb230) (len := 0x2b4) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 627) (start := 0xb230) (len := 0x2b4) uInv37_slice_eq (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 
 attribute [local irreducible] Decaps768LoadedCtx zetaTableAt
 

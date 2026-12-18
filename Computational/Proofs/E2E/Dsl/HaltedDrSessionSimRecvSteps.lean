@@ -420,7 +420,10 @@ theorem haltedDrRecvTailC_cost_le (q qep : ℕ) {Γ : List (Ty ASig)}
     (.fst (.fst .v2) : Expr AOps (DlArgT :: r3A :: tTopA :: Γ) _) (.snd (.fst .v2)) .v0
   have hcr := haltedDrCrArmC_cost_le I hsmp q
     (.fst (.fst .v2) : Expr AOps (.bool :: r3A :: tTopA :: Γ) _) (.snd (.fst .v2)) .v0
-  dsimp only [haltedDrRecvTailC, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hdl hij hcr ⊢
+  dsimp only [haltedDrRecvTailC, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, tTopA, r3A] at hdl hij hcr ⊢
+  generalize (haltedDrDlArmC I hsmp q _ _ _).cost = cDl at hdl ⊢
+  generalize (haltedDrIjArmC I hsmp q qep _ _ _).cost = cIj at hij ⊢
+  generalize (haltedDrCrArmC I hsmp q _ _ _).cost = cCr at hcr ⊢
   omega
 
 theorem haltedDrRecvTailC_size_le (q qep : ℕ) {Γ : List (Ty ASig)}

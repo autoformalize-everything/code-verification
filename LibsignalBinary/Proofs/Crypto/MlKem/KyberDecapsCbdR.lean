@@ -142,9 +142,22 @@ private theorem ctx_code_and_zeta (pl : LinkPlacement) :
   conv_lhs => rw [pers_dup (Kyber1024LoadedCtx pl)]
   exact sepConj_mono (ctx_decapsNeon pl) (ctx_zeta pl)
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private def cbdRWin : List (BitVec 8) := kyber_slice_bytes% kyberDecapsNeonAtom 0x7688 0x01b4
 private theorem cbdRWin_eq :
-    cbdRWin = (kyberDecapsNeonAtom.bytes.drop 0x7688).take 0x01b4 := by decide +kernel
+    cbdRWin = (kyberDecapsNeonAtom.bytes.drop 0x7688).take 0x01b4 :=
+  fast_slice_eq rfl rfl
 
 private theorem cbdR_slice_eq {start sub len : Nat} {bs : List (BitVec 8)}
     (hstart : 0x7688 + sub = start) (hbnd : sub + len ≤ 0x01b4)
@@ -683,7 +696,7 @@ private theorem step_decaps_rhat_loop {onExit : ProcessOutcome → Prop} {pl : L
         ptsTo (spF + 0x7870#64) .full prf2 ∗ ptsTo (spF + 0x78f0#64) .full prf3 ∗
         ptsToUninit (spF + 0x87e8#64) 8 ∗ R) post := by
   refine reaches_dupl_br_subAtom decRhatBrAtom rfl (brOff := 0x9070)
-    kyberDecapsNeonAtom_bytes_len (by decide +kernel) fun plBr hlinkBr => ?_
+    kyberDecapsNeonAtom_bytes_len (fast_slice_eq rfl rfl) fun plBr hlinkBr => ?_
   refine Reaches.mono_pre (by sep_frame; exact .rfl)
     (step_rhat_iter_ok rbG0 (inPtr := spF + 0x7770#64) (outPtr := spF + 0x6750#64) (k := 0)
       hsp_al (by decide) hp0_len hcst0 hsp0 hx1_0 (hx8_0.trans (by rw [BitVec.add_assoc]; rfl))

@@ -515,6 +515,60 @@ theorem lane16_nttLayer2VecPair {k : Nat} (hk : k + 3 < 128) (vLo vHi : BitVec 1
 
 /-! ## 3. Stage & Full Polynomial Soundness (`neonPolyNtt16` & `neonPolyNttBinomial16`) -/
 
+private theorem mod3329_of_mul_65536 {a b : Int}
+    (h : (a * 65536) % 3329 = (b * 65536) % 3329) :
+    a % 3329 = b % 3329 := by
+  have hmul : ∀ x : Int, ((x * 65536) % 3329 * 169) % 3329 = x % 3329 := fun x => by
+    calc
+      ((x * 65536) % 3329 * 169) % 3329
+        = ((x * 65536) % 3329 % 3329 * (169 % 3329)) % 3329 := Int.mul_emod _ _ _
+      _ = ((x * 65536) % 3329 * (169 % 3329)) % 3329 := by rw [Int.emod_emod]
+      _ = (x * 65536 * 169) % 3329 := (Int.mul_emod _ _ _).symm
+      _ = (x * (65536 * 169)) % 3329 := by rw [Int.mul_assoc]
+      _ = (x % 3329 * ((65536 * 169) % 3329)) % 3329 := Int.mul_emod _ _ _
+      _ = (x % 3329 * 1) % 3329 := by rw [show ((65536 : Int) * 169) % 3329 = 1 from rfl]
+      _ = x % 3329 := by rw [Int.mul_one, Int.emod_emod]
+  rw [← hmul a, ← hmul b, h]
+
+private theorem ntt_bounds_add_ok {a t B : Int}
+    (hBmax : B ≤ 27000) (ha : -B ≤ a ∧ a ≤ B) (ht : -2496 ≤ t ∧ t ≤ 2496) :
+    (-32768 ≤ a + t ∧ a + t < 32768) ∧ (-(B + 2496) ≤ a + t ∧ a + t ≤ B + 2496) := by
+  omega
+
+private theorem ntt_bounds_sub_ok {a t B : Int}
+    (hBmax : B ≤ 27000) (ha : -B ≤ a ∧ a ≤ B) (ht : -2496 ≤ t ∧ t ≤ 2496) :
+    (-32768 ≤ a - t ∧ a - t < 32768) ∧ (-(B + 2496) ≤ a - t ∧ a - t ≤ B + 2496) := by
+  omega
+
+private theorem ntt_bounds_lift {a t B : Int}
+    (hBmax : B ≤ 27000) (ha : -B ≤ a ∧ a ≤ B) (ht : -2496 ≤ t ∧ t ≤ 2496) :
+    (-27000 ≤ a ∧ a ≤ 27000) ∧ (-4800 ≤ t ∧ t ≤ 4800) := by
+  omega
+
+private theorem ntt_binom_bounds_add_ok {a b : Int}
+    (ha : -3 ≤ a ∧ a ≤ 3) (hb : -3 ≤ b ∧ b ≤ 3) :
+    (-32768 ≤ b * -1600 ∧ b * -1600 < 32768) ∧
+    (-32768 ≤ a + b * -1600 ∧ a + b * -1600 < 32768) ∧
+    (-4803 ≤ a + b * -1600 ∧ a + b * -1600 ≤ 4803) := by
+  omega
+
+private theorem ntt_binom_bounds_sub_ok {a b : Int}
+    (ha : -3 ≤ a ∧ a ≤ 3) (hb : -3 ≤ b ∧ b ≤ 3) :
+    (-32768 ≤ b * -1600 ∧ b * -1600 < 32768) ∧
+    (-32768 ≤ a - b * -1600 ∧ a - b * -1600 < 32768) ∧
+    (-4803 ≤ a - b * -1600 ∧ a - b * -1600 ≤ 4803) := by
+  omega
+
+private theorem ntt_binom_bounds_lift {a b : Int}
+    (ha : -3 ≤ a ∧ a ≤ 3) (hb : -3 ≤ b ∧ b ≤ 3) :
+    (-27000 ≤ a ∧ a ≤ 27000) ∧ (-4800 ≤ b * -1600 ∧ b * -1600 ≤ 4800) := by
+  omega
+
+private theorem mul_neg1600_mod3329 (x : Int) :
+    (x * (-1600)) % 3329 = ((1729 : Int) * x) % 3329 := by
+  rw [Int.mul_emod, show (-1600 : Int) % 3329 = (1729 : Int) % 3329 from rfl,
+    ← Int.mul_emod, Int.mul_comm]
+
 /-- `neonMontgomeryMul16` by `zetasTimesMontgomeryR[k]` cancels `2^16` modulo `3329`. -/
 theorem neonMontgomeryMul16_zeta_spec {k : Nat} (hk : k < 128) (v : BitVec 16) :
     let z := zetasTimesMontgomeryR.getD k 0#16
@@ -529,20 +583,9 @@ theorem neonMontgomeryMul16_zeta_spec {k : Nat} (hk : k < 128) (v : BitVec 16) :
   have hzm := zetasTimesMontgomeryR_mod_3329 hk
   obtain ⟨hm, hb⟩ := neonMontgomeryMul16_spec v z hne
   obtain ⟨hlo, hhi⟩ := hb hzb
-  refine ⟨?_, hlo, hhi⟩
-  let fz : Int := fipsZetas.getD k 0
-  have hrhs : (v.toInt * z.toInt) % 3329 = ((v.toInt * fz) * 65536) % 3329 := by
-    rw [Int.mul_emod v.toInt z.toInt, hzm, ← Int.mul_emod]
-    exact congrArg (· % 3329) (Int.mul_assoc v.toInt fz 65536).symm
-  let d := (neonMontgomeryMul16 v z).toInt - v.toInt * fz
-  have hd64 : (d * 65536) % 3329 = 0 := by
-    dsimp [d]
-    rw [Int.sub_mul, Int.sub_emod, hm, hrhs, Int.sub_self, Int.zero_emod]
-  have hd1 : d % 3329 = 0 := by
-    have : ((d * 65536) * 169) % 3329 = 0 := by rw [Int.mul_emod, hd64]; simp
-    have h169 : (d * 65536) * 169 = d + d * 3327 * 3329 := by omega
-    rw [h169] at this; omega
-  dsimp [d, fz] at hd1; omega
+  refine ⟨mod3329_of_mul_65536 ?_, hlo, hhi⟩
+  rw [hm, Int.mul_emod v.toInt z.toInt, hzm, ← Int.mul_emod]
+  exact congrArg (· % 3329) (Int.mul_assoc v.toInt (fipsZetas.getD k 0 : Int) 65536).symm
 
 /-- Pointwise `neonBarrettReduce16` bounds a polynomial to `[-1664, 1664]` while preserving `PolyRepresents`. -/
 theorem neonBarrettReducePoly16_spec {p : Poly16} {f : Poly} (hrep : PolyRepresents p f) :
@@ -604,6 +647,48 @@ private theorem neonNttStage16_eq_butterfly (len kInit : Nat) (p : Poly16) :
         cur)
     (· + 1) (kInit + ·) kInit (Nat.add_zero kInit) (fun b => (Nat.add_assoc kInit b 1).symm) p
 
+private theorem ntt_butterfly_mod_int {a t : Int} {fj prod : Nat}
+    (ha_mod : a % 3329 = (fj : Int) % 3329)
+    (ht_mod : t % 3329 = (prod : Int) % 3329) :
+    (a + t) % 3329 = (((fj + prod % 3329) % 3329 : Nat) : Int) % 3329 ∧
+    (a - t) % 3329 = (((fj + 3329 - prod % 3329) % 3329 : Nat) : Int) % 3329 := by
+  have hcast : ((prod % 3329 : Nat) : Int) = (prod : Int) % 3329 := Int.natCast_emod prod 3329
+  have h1 : (a + t) % 3329 = ((fj : Int) + ((prod % 3329 : Nat) : Int)) % 3329 := by
+    calc (a + t) % 3329
+        = (a % 3329 + t % 3329) % 3329 := Int.add_emod _ _ _
+      _ = ((fj : Int) % 3329 + ((prod % 3329 : Nat) : Int) % 3329) % 3329 := by
+            rw [ha_mod, ht_mod, hcast, Int.emod_emod]
+      _ = ((fj : Int) + ((prod % 3329 : Nat) : Int)) % 3329 := (Int.add_emod _ _ _).symm
+  have h2 : (a - t) % 3329 = ((fj : Int) + 3329 - ((prod % 3329 : Nat) : Int)) % 3329 := by
+    calc (a - t) % 3329
+        = (a % 3329 - t % 3329) % 3329 := Int.sub_emod _ _ _
+      _ = ((fj : Int) % 3329 - (prod : Int) % 3329) % 3329 := by rw [ha_mod, ht_mod]
+      _ = (((fj : Int) + 3329) % 3329 - ((prod % 3329 : Nat) : Int) % 3329) % 3329 := by
+            rw [Int.add_emod_right, hcast, Int.emod_emod]
+      _ = ((fj : Int) + 3329 - ((prod % 3329 : Nat) : Int)) % 3329 := (Int.sub_emod _ _ _).symm
+  have hlt : prod % 3329 ≤ fj + 3329 := by
+    have := Nat.mod_lt prod (by decide : 0 < 3329)
+    omega
+  have hq : ((3329 : Nat) : Int) = 3329 := rfl
+  refine ⟨?_, ?_⟩
+  · rw [h1, Int.natCast_emod (fj + prod % 3329) 3329, hq, Int.natCast_add, Int.emod_emod]
+  · rw [h2, Int.natCast_emod (fj + 3329 - prod % 3329) 3329, hq, Int.natCast_sub hlt,
+      Int.natCast_add, hq, Int.emod_emod]
+
+private theorem ntt_idx_add_len_lt {idx len : Nat}
+    (hdiv : 2 * len ∣ 256) (hidx : idx < 256) (hhalf : idx % (2 * len) < len) :
+    idx + len < 256 := by
+  have hq_lt : idx / (2 * len) < 256 / (2 * len) :=
+    Nat.div_lt_of_lt_mul (by rw [Nat.mul_div_cancel' hdiv]; exact hidx)
+  have hq_le : (idx / (2 * len) + 1) * (2 * len) ≤ 256 := by
+    calc (idx / (2 * len) + 1) * (2 * len)
+        ≤ (256 / (2 * len)) * (2 * len) := Nat.mul_le_mul_right _ hq_lt
+      _ = 256 := by rw [Nat.mul_comm]; exact Nat.mul_div_cancel' hdiv
+  have hsucc : (idx / (2 * len) + 1) * (2 * len) = (2 * len) * (idx / (2 * len)) + 2 * len := by
+    rw [Nat.succ_mul, Nat.mul_comm]
+  have hd := Nat.div_add_mod idx (2 * len)
+  omega
+
 private theorem ntt_butterfly_mod {a t : BitVec 16} {fj z fjl : Nat}
     (ha_mod : a.toInt % 3329 = (fj : Int) % 3329)
     (ht_mod : t.toInt % 3329 = ((z : Int) * (fjl : Int)) % 3329)
@@ -613,11 +698,9 @@ private theorem ntt_butterfly_mod {a t : BitVec 16} {fj z fjl : Nat}
     (a - t).toInt % 3329 = (((fj + mlkemQ - (z * fjl) % mlkemQ) % mlkemQ : Nat) : Int) % 3329 := by
   have hadd_int : (a + t).toInt = a.toInt + t.toInt := toInt_add_of_bounds (by omega) (by omega)
   have hsub_int : (a - t).toInt = a.toInt - t.toInt := toInt_sub_of_bounds (by omega) (by omega)
-  set prod : Nat := z * fjl
-  have hprod_cast : (prod : Int) = (z : Int) * (fjl : Int) := Int.natCast_mul z fjl
-  rw [← hprod_cast] at ht_mod
-  dsimp only [mlkemQ]
-  exact ⟨by omega, by omega⟩
+  rw [hadd_int, hsub_int]
+  rw [← Int.natCast_mul z fjl] at ht_mod
+  exact ntt_butterfly_mod_int ha_mod ht_mod
 
 /-- Soundness & `B + 2496` bound growth for one forward Montgomery `neonNttStage16`. -/
 theorem neonNttStage16_spec {B : Int} (len kInit : Nat) {p : Poly16} {f : Poly}
@@ -629,6 +712,7 @@ theorem neonNttStage16_spec {B : Int} (len kInit : Nat) {p : Poly16} {f : Poly}
     (nttStage len kInit f).1.size = 256 ∧
     PolyBounded16 (B + 2496) (neonNttStage16 len kInit p).1 ∧
     PolyRepresents (neonNttStage16 len kInit p).1 (nttStage len kInit f).1 := by
+  have _ := hB0
   rw [neonNttStage16_eq_butterfly, nttStage_eq_butterfly]
   dsimp only
   let pairP : Nat → BitVec 16 → BitVec 16 → BitVec 16 × BitVec 16 := fun blk a b =>
@@ -643,44 +727,32 @@ theorem neonNttStage16_spec {B : Int} (len kInit : Nat) {p : Poly16} {f : Poly}
   · rw [butterflyStage_getD pairP 0#16 hbnd.1 hlen hdiv hidx]
     dsimp only [pairP]
     have hblk : kInit + idx / (2 * len) < 128 := by
-      have : idx / (2 * len) < 256 / (2 * len) :=
+      have hq : idx / (2 * len) < 256 / (2 * len) :=
         Nat.div_lt_of_lt_mul (by rw [Nat.mul_div_cancel' hdiv]; exact hidx)
-      omega
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hq kInit) hk
     by_cases hhalf : idx % (2 * len) < len
     · simp only [hhalf, ↓reduceIte]
       have ha := hbnd.2 idx hidx
       have ht := neonMontgomeryMul16_zeta_spec hblk (p.getD (idx + len) 0#16)
-      have hadd := toInt_add_of_bounds (a := p.getD idx 0#16)
-        (b := neonMontgomeryMul16 (p.getD (idx + len) 0#16) (zetasTimesMontgomeryR.getD (kInit + idx / (2 * len)) 0#16))
-        (by omega) (by omega)
-      omega
+      have hb := ntt_bounds_add_ok hBmax ha ht.2
+      rw [toInt_add_of_bounds hb.1.1 hb.1.2]
+      exact hb.2
     · simp only [hhalf, ↓reduceIte]
-      have ha := hbnd.2 (idx - len) (by omega)
+      have ha := hbnd.2 (idx - len) (Nat.lt_of_le_of_lt (Nat.sub_le idx len) hidx)
       have ht := neonMontgomeryMul16_zeta_spec hblk (p.getD idx 0#16)
-      have hsub := toInt_sub_of_bounds (a := p.getD (idx - len) 0#16)
-        (b := neonMontgomeryMul16 (p.getD idx 0#16) (zetasTimesMontgomeryR.getD (kInit + idx / (2 * len)) 0#16))
-        (by omega) (by omega)
-      omega
+      have hb := ntt_bounds_sub_ok hBmax ha ht.2
+      rw [toInt_sub_of_bounds hb.1.1 hb.1.2]
+      exact hb.2
   · rw [butterflyStage_getD pairP 0#16 hbnd.1 hlen hdiv hidx,
       butterflyStage_getD pairF 0 hf hlen hdiv hidx]
     dsimp only [pairP, pairF]
-    have hblk : kInit + idx / (2 * len) < 128 := by
-      have : idx / (2 * len) < 256 / (2 * len) :=
-        Nat.div_lt_of_lt_mul (by rw [Nat.mul_div_cancel' hdiv]; exact hidx)
-      omega
+    have hq_lt : idx / (2 * len) < 256 / (2 * len) :=
+      Nat.div_lt_of_lt_mul (by rw [Nat.mul_div_cancel' hdiv]; exact hidx)
+    have hblk : kInit + idx / (2 * len) < 128 :=
+      Nat.lt_of_lt_of_le (Nat.add_lt_add_left hq_lt kInit) hk
     by_cases hhalf : idx % (2 * len) < len
     · simp only [hhalf, ↓reduceIte]
-      have hjl : idx + len < 256 := by
-        have hq_lt : idx / (2 * len) < 256 / (2 * len) :=
-          Nat.div_lt_of_lt_mul (by rw [Nat.mul_div_cancel' hdiv]; exact hidx)
-        have hq_le : (idx / (2 * len) + 1) * (2 * len) ≤ 256 := by
-          calc (idx / (2 * len) + 1) * (2 * len)
-              ≤ (256 / (2 * len)) * (2 * len) := Nat.mul_le_mul_right _ hq_lt
-            _ = 256 := by rw [Nat.mul_comm]; exact Nat.mul_div_cancel' hdiv
-        have hsucc : (idx / (2 * len) + 1) * (2 * len) = (2 * len) * (idx / (2 * len)) + 2 * len := by
-          rw [Nat.succ_mul, Nat.mul_comm]
-        have hd := Nat.div_add_mod idx (2 * len)
-        omega
+      have hjl : idx + len < 256 := ntt_idx_add_len_lt hdiv hidx hhalf
       have ha_b := hbnd.2 idx hidx
       have ha_m := hrep.2 idx hidx
       have hb_m := hrep.2 (idx + len) hjl
@@ -689,9 +761,10 @@ theorem neonNttStage16_spec {B : Int} (len kInit : Nat) {p : Poly16} {f : Poly}
           (zetasTimesMontgomeryR.getD (kInit + idx / (2 * len)) 0#16)).toInt % 3329 =
           ((fipsZetas.getD (kInit + idx / (2 * len)) 0 : Int) * (f.getD (idx + len) 0 : Int)) % 3329 := by
         rw [ht.1, Int.mul_emod, hb_m, ← Int.mul_emod, Int.mul_comm (f.getD (idx + len) 0 : Int)]
-      exact (ntt_butterfly_mod ha_m ht_mod ⟨by omega, by omega⟩ ⟨by omega, by omega⟩).1
+      have hl := ntt_bounds_lift hBmax ha_b ht.2
+      exact (ntt_butterfly_mod ha_m ht_mod hl.1 hl.2).1
     · simp only [hhalf, ↓reduceIte]
-      have hij : idx - len < 256 := by omega
+      have hij : idx - len < 256 := Nat.lt_of_le_of_lt (Nat.sub_le idx len) hidx
       have ha_b := hbnd.2 (idx - len) hij
       have ha_m := hrep.2 (idx - len) hij
       have hb_m := hrep.2 idx hidx
@@ -700,7 +773,8 @@ theorem neonNttStage16_spec {B : Int} (len kInit : Nat) {p : Poly16} {f : Poly}
           (zetasTimesMontgomeryR.getD (kInit + idx / (2 * len)) 0#16)).toInt % 3329 =
           ((fipsZetas.getD (kInit + idx / (2 * len)) 0 : Int) * (f.getD idx 0 : Int)) % 3329 := by
         rw [ht.1, Int.mul_emod, hb_m, ← Int.mul_emod, Int.mul_comm (f.getD idx 0 : Int)]
-      exact (ntt_butterfly_mod ha_m ht_mod ⟨by omega, by omega⟩ ⟨by omega, by omega⟩).2
+      have hl := ntt_bounds_lift hBmax ha_b ht.2
+      exact (ntt_butterfly_mod ha_m ht_mod hl.1 hl.2).2
 
 /-- Soundness & `4803` bound of binomial layer 7 (`mul · 0xf9c0#16`, `B ≤ 3`). -/
 theorem neonNttBinomialLayer7_16_spec {p : Poly16} {f : Poly}
@@ -721,42 +795,48 @@ theorem neonNttBinomialLayer7_16_spec {p : Poly16} {f : Poly}
   rw [heq_b, nttStage_eq_butterfly]
   dsimp only
   have hdiv : 2 * 128 ∣ 256 := by decide
-  have hsz_p := butterflyStage_size pairB 0#16 hbnd.1 (by omega) hdiv
-  have hsz_f := butterflyStage_size pairF 0 hf (by omega) hdiv
+  have h128pos : 0 < 128 := by decide
+  have hsz_p := butterflyStage_size pairB 0#16 hbnd.1 h128pos hdiv
+  have hsz_f := butterflyStage_size pairF 0 hf h128pos hdiv
   have hz1 : fipsZetas.getD 1 0 = 1729 :=
     (fipsZetas_getD (by decide : 1 < 128)).trans (by decide +kernel : fipsZetaAt 1 = 1729)
   have hm1600 : (0xf9c0#16 : BitVec 16).toInt = -1600 := rfl
   have hmul_b : ∀ b : BitVec 16, -3 ≤ b.toInt → b.toInt ≤ 3 →
       (b * 0xf9c0#16).toInt = b.toInt * (-1600) := by
     intro b h1 h2
-    apply toInt_eq_of_emod_65536 (by omega) (by omega)
+    have hrg := (ntt_binom_bounds_add_ok ⟨h1, h2⟩ ⟨h1, h2⟩).1
+    apply toInt_eq_of_emod_65536 hrg.1 hrg.2
     rw [toInt_mul_emod_65536, hm1600]
   refine ⟨by decide, hsz_f, ⟨hsz_p, fun idx hidx => ?_⟩, ⟨hsz_p, fun idx hidx => ?_⟩⟩
-  · rw [butterflyStage_getD pairB 0#16 hbnd.1 (by omega) hdiv hidx]
+  · rw [butterflyStage_getD pairB 0#16 hbnd.1 h128pos hdiv hidx]
     dsimp only [pairB]
     by_cases hhalf : idx % (2 * 128) < 128
     · simp only [hhalf, ↓reduceIte]
+      have hidx_lt128 : idx < 128 := by rw [Nat.mod_eq_of_lt hidx] at hhalf; exact hhalf
+      have hjl : idx + 128 < 256 := Nat.add_lt_add_right hidx_lt128 128
       have ha := hbnd.2 idx hidx
-      have hb := hbnd.2 (idx + 128) (by omega)
+      have hb := hbnd.2 (idx + 128) hjl
       have ht := hmul_b (p.getD (idx + 128) 0#16) hb.1 hb.2
-      have hadd := toInt_add_of_bounds (a := p.getD idx 0#16)
-        (b := p.getD (idx + 128) 0#16 * 0xf9c0#16) (by omega) (by omega)
-      omega
+      have hrg := ntt_binom_bounds_add_ok ha hb
+      rw [toInt_add_of_bounds (ht ▸ hrg.2.1.1) (ht ▸ hrg.2.1.2), ht]
+      exact hrg.2.2
     · simp only [hhalf, ↓reduceIte]
-      have ha := hbnd.2 (idx - 128) (by omega)
+      have hij : idx - 128 < 256 := Nat.lt_of_le_of_lt (Nat.sub_le idx 128) hidx
+      have ha := hbnd.2 (idx - 128) hij
       have hb := hbnd.2 idx hidx
       have ht := hmul_b (p.getD idx 0#16) hb.1 hb.2
-      have hsub := toInt_sub_of_bounds (a := p.getD (idx - 128) 0#16)
-        (b := p.getD idx 0#16 * 0xf9c0#16) (by omega) (by omega)
-      omega
-  · rw [butterflyStage_getD pairB 0#16 hbnd.1 (by omega) hdiv hidx,
-      butterflyStage_getD pairF 0 hf (by omega) hdiv hidx]
+      have hrg := ntt_binom_bounds_sub_ok ha hb
+      rw [toInt_sub_of_bounds (ht ▸ hrg.2.1.1) (ht ▸ hrg.2.1.2), ht]
+      exact hrg.2.2
+  · rw [butterflyStage_getD pairB 0#16 hbnd.1 h128pos hdiv hidx,
+      butterflyStage_getD pairF 0 hf h128pos hdiv hidx]
     dsimp only [pairB, pairF]
-    have hblk0 : idx / (2 * 128) = 0 := by omega
+    have hblk0 : idx / (2 * 128) = 0 := Nat.div_eq_of_lt hidx
     rw [hblk0, Nat.add_zero, hz1]
     by_cases hhalf : idx % (2 * 128) < 128
     · simp only [hhalf, ↓reduceIte]
-      have hjl : idx + 128 < 256 := by omega
+      have hidx_lt128 : idx < 128 := by rw [Nat.mod_eq_of_lt hidx] at hhalf; exact hhalf
+      have hjl : idx + 128 < 256 := Nat.add_lt_add_right hidx_lt128 128
       have ha_b := hbnd.2 idx hidx
       have hb_b := hbnd.2 (idx + 128) hjl
       have ha_m := hrep.2 idx hidx
@@ -764,12 +844,11 @@ theorem neonNttBinomialLayer7_16_spec {p : Poly16} {f : Poly}
       have ht := hmul_b (p.getD (idx + 128) 0#16) hb_b.1 hb_b.2
       have ht_mod : (p.getD (idx + 128) 0#16 * 0xf9c0#16).toInt % 3329 =
           ((1729 : Int) * (f.getD (idx + 128) 0 : Int)) % 3329 := by
-        have hmod1729 : ((p.getD (idx + 128) 0#16).toInt * (-1600)) % 3329 =
-            ((1729 : Int) * (p.getD (idx + 128) 0#16).toInt) % 3329 := by omega
-        rw [ht, hmod1729, Int.mul_emod, hb_m, ← Int.mul_emod]
-      exact (ntt_butterfly_mod ha_m ht_mod ⟨by omega, by omega⟩ ⟨by omega, by omega⟩).1
+        rw [ht, mul_neg1600_mod3329, Int.mul_emod, hb_m, ← Int.mul_emod]
+      have hl := ntt_binom_bounds_lift ha_b hb_b
+      exact (ntt_butterfly_mod ha_m ht_mod hl.1 (ht ▸ hl.2)).1
     · simp only [hhalf, ↓reduceIte]
-      have hij : idx - 128 < 256 := by omega
+      have hij : idx - 128 < 256 := Nat.lt_of_le_of_lt (Nat.sub_le idx 128) hidx
       have ha_b := hbnd.2 (idx - 128) hij
       have hb_b := hbnd.2 idx hidx
       have ha_m := hrep.2 (idx - 128) hij
@@ -777,10 +856,9 @@ theorem neonNttBinomialLayer7_16_spec {p : Poly16} {f : Poly}
       have ht := hmul_b (p.getD idx 0#16) hb_b.1 hb_b.2
       have ht_mod : (p.getD idx 0#16 * 0xf9c0#16).toInt % 3329 =
           ((1729 : Int) * (f.getD idx 0 : Int)) % 3329 := by
-        have hmod1729 : ((p.getD idx 0#16).toInt * (-1600)) % 3329 =
-            ((1729 : Int) * (p.getD idx 0#16).toInt) % 3329 := by omega
-        rw [ht, hmod1729, Int.mul_emod, hb_m, ← Int.mul_emod]
-      exact (ntt_butterfly_mod ha_m ht_mod ⟨by omega, by omega⟩ ⟨by omega, by omega⟩).2
+        rw [ht, mul_neg1600_mod3329, Int.mul_emod, hb_m, ← Int.mul_emod]
+      have hl := ntt_binom_bounds_lift ha_b hb_b
+      exact (ntt_butterfly_mod ha_m ht_mod hl.1 (ht ▸ hl.2)).2
 
 /-- Full general 7-stage Montgomery NEON `NTT` (`PolyBounded16 3328` input → `PolyBounded16 1664` output). -/
 theorem neonPolyNtt16_spec {p : Poly16} {f : Poly}

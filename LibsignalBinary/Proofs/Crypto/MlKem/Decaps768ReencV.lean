@@ -131,6 +131,50 @@ private theorem merge_mPoly_slots (sp : BitVec 64) (v : Fin 32 → BitVec 128) :
   rw [ha1, ha2, ha3, ha4]
   simp [AtomSep.sepConj_assoc]
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winReencV : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdaf8 0x01f4
+
+private theorem winReencV_eq :
+    winReencV = (decapsulateNeonAtom.bytes.drop 0xdaf8).take 0x01f4 :=
+  fast_slice_eq rfl rfl
+
+private theorem reencV_slice_eq (sub : List (BitVec 8)) {off len : Nat}
+    (hbound : off + len ≤ 0x01f4)
+    (hsub : sub = (winReencV.drop off).take len) :
+    sub = (decapsulateNeonAtom.bytes.drop (0xdaf8 + off)).take len := by
+  rw [hsub, winReencV_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega)]
+
+private theorem reencV_word32_eq {off : Nat} {w : BitVec 32}
+    (hbound : off + 4 ≤ 0x01f4)
+    (hw : Arm64.word32OfBytesLE winReencV off = w) :
+    Arm64.word32OfBytesLE decapsulateNeonAtom.bytes (0xdaf8 + off) = w := by
+  have htake : (decapsulateNeonAtom.bytes.drop (0xdaf8 + off)).take 4 =
+      (winReencV.drop off).take 4 := by
+    rw [winReencV_eq, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+  have hget : ∀ k, k < 4 →
+      decapsulateNeonAtom.bytes.getD (0xdaf8 + off + k) 0#8 = winReencV.getD (off + k) 0#8 := by
+    intro k hk
+    have h1 := congrArg (fun l => l.getD k 0#8) htake
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hk] using h1
+  have h0 : decapsulateNeonAtom.bytes.getD (0xdaf8 + off) 0#8 = winReencV.getD off 0#8 := by
+    simpa only [Nat.add_zero] using hget 0 (by decide)
+  rw [← hw]
+  unfold Arm64.word32OfBytesLE
+  simp only [h0, hget 1 (by decide), hget 2 (by decide), hget 3 (by decide)]
+
 private def addSetupBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdafc 0x0034
 
@@ -140,7 +184,9 @@ private theorem addSetup_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded addSetupAtom
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xdafc)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0034) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x0034)
+    (reencV_slice_eq addSetupBytes (off := 0x0004) (len := 0x0034) (by decide) (by decide))
+    (by decide) (by decide) (by decide)
     (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 private def ser4SetupBytes : List (BitVec 8) :=
@@ -155,7 +201,8 @@ private theorem ser4Setup_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded ser4SetupSubAtom (shiftPlSub pl (subRelId 607) decapsulateNeonAtom.id 0xdbbc) :=
   codeAtomLoaded_subslice (idx := 607) (start := 0xdbbc) (len := 0x0048)
-    rfl rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega)
+    (reencV_slice_eq ser4SetupBytes (off := 0x00c4) (len := 0x0048) (by decide) (by decide))
+    rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega)
     (by decide) (by decide) (by decide) (by decide)
 
 private def ct2CopyPrepBytes : List (BitVec 8) :=
@@ -167,7 +214,9 @@ private theorem ct2CopyPrep_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded ct2CopyPrepAtom
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xdcd4)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0014) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x0014)
+    (reencV_slice_eq ct2CopyPrepBytes (off := 0x01dc) (len := 0x0014) (by decide) (by decide))
+    (by decide) (by decide) (by decide)
     (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 private theorem cst5d0_word :
@@ -179,9 +228,9 @@ private theorem cp1_hrel :
       some { offset := 0xdaf8, kind := .call26, target := .sym "memcpy" false, addend := 0 } := by
   decide
 
-set_option maxHeartbeats 800000 in
 private theorem cp1_hw :
     Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0xdaf8 &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [reencV_word32_eq (off := 0) (w := Arm64.word32OfBytesLE winReencV 0) (by decide) rfl]
   decide
 
 private theorem cp2_hrel :
@@ -189,9 +238,9 @@ private theorem cp2_hrel :
       some { offset := 0xdce8, kind := .call26, target := .sym "memcpy" false, addend := 0 } := by
   decide
 
-set_option maxHeartbeats 800000 in
 private theorem cp2_hw :
     Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0xdce8 &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [reencV_word32_eq (off := 0x01f0) (w := Arm64.word32OfBytesLE winReencV 0x01f0) (by decide) rfl]
   decide
 
 private theorem rodata16_facts {pl : LinkPlacement} (hpl : Decaps768Placement pl) (id : AtomId)

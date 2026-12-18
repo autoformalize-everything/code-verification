@@ -107,6 +107,7 @@ abbrev encapsulate1Atom : CodeAtom :=
 
 abbrev encapsulate1SerializedAtom : CodeAtom :=
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom
+#derive_code_word_tree encapsulate1SerializedAtom
 
 abbrev encapsStateToBytesAtom : CodeAtom :=
   rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom

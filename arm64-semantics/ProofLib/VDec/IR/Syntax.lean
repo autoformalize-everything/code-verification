@@ -349,6 +349,683 @@ structure IRFn where
 deriving instance DecidableEq for Ty, Val, PureOp, Op, Cond, Term, BasicBlock, IRFn
 end
 
+/-! ## Fast Structural `BEq` & `LawfulBEq` for `LowIR` AST Types
+
+Avoids `instBEqOfDecidableEq`, `LinearOrderPackage.toBEq`, and `List.brecOn` during
+kernel reduction (`decide +kernel`) of per-block `liftFnBlockFast ... == some ir` checks. -/
+
+/-- Fast kernel-reducible `Bool` equality (avoids `instBEqOfDecidableEq`). -/
+@[expose, inline] def boolBeq : Bool → Bool → Bool
+  | true, true => true
+  | false, false => true
+  | _, _ => false
+
+/-- Fast kernel-reducible `BitVec` equality via primitive `Nat.beq`. -/
+@[expose, inline] def bvBeq {w : Nat} (a b : BitVec w) : Bool :=
+  Nat.beq a.toFin.val b.toFin.val
+
+/-- Fast kernel-reducible `Int` equality via primitive `Nat.beq`. -/
+@[expose, inline] def intBeq : Int → Int → Bool
+  | .ofNat m, .ofNat n => Nat.beq m n
+  | .negSucc m, .negSucc n => Nat.beq m n
+  | _, _ => false
+
+/-- Fast kernel-reducible `List Nat` equality via structural recursion (zero `Decidable`). -/
+@[expose] def listNatBeq : List Nat → List Nat → Bool
+  | [], [] => true
+  | x :: xs, y :: ys =>
+      match Nat.beq x y with
+      | true => listNatBeq xs ys
+      | false => false
+  | _, _ => false
+
+/-- Fast kernel-reducible generic `List` equality via structural recursion. -/
+@[expose] def listBeq {α : Type _} (eq : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | x :: xs, y :: ys =>
+      match eq x y with
+      | true => listBeq eq xs ys
+      | false => false
+  | _, _ => false
+
+private theorem boolBeq_refl (a : Bool) : boolBeq a a = true := by cases a <;> rfl
+private theorem eq_of_boolBeq {a b : Bool} (h : boolBeq a b = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
+private theorem bvBeq_refl {w : Nat} (a : BitVec w) : bvBeq a a = true := Nat.beq_refl _
+private theorem eq_of_bvBeq {w : Nat} {a b : BitVec w} (h : bvBeq a b = true) : a = b :=
+  BitVec.eq_of_toFin_eq (Fin.ext (Nat.eq_of_beq_eq_true h))
+
+private theorem intBeq_refl (a : Int) : intBeq a a = true := by
+  cases a <;> exact Nat.beq_refl _
+private theorem eq_of_intBeq {a b : Int} (h : intBeq a b = true) : a = b := by
+  cases a <;> cases b
+  · exact congrArg Int.ofNat (Nat.eq_of_beq_eq_true h)
+  · cases h
+  · cases h
+  · exact congrArg Int.negSucc (Nat.eq_of_beq_eq_true h)
+
+private theorem listNatBeq_refl : ∀ xs : List Nat, listNatBeq xs xs = true
+  | [] => rfl
+  | x :: xs => by
+      simp [listNatBeq, Nat.beq_refl, listNatBeq_refl xs]
+
+private theorem eq_of_listNatBeq : ∀ {xs ys : List Nat}, listNatBeq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | x :: xs, y :: ys, h => by
+      unfold listNatBeq at h
+      cases hxy : Nat.beq x y
+      · simp [hxy] at h
+      · simp [hxy] at h
+        rw [Nat.eq_of_beq_eq_true hxy, eq_of_listNatBeq h]
+
+private theorem listBeq_refl {α : Type _} {eq : α → α → Bool}
+    (hrefl : ∀ a, eq a a = true) : ∀ xs : List α, listBeq eq xs xs = true
+  | [] => rfl
+  | x :: xs => by
+      simp [listBeq, hrefl x, listBeq_refl hrefl xs]
+
+private theorem eq_of_listBeq {α : Type _} {eq : α → α → Bool}
+    (heq : ∀ {a b}, eq a b = true → a = b) :
+    ∀ {xs ys : List α}, listBeq eq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+  | x :: xs, y :: ys, h => by
+      unfold listBeq at h
+      cases hxy : eq x y
+      · simp [hxy] at h
+      · simp [hxy] at h
+        rw [heq hxy, eq_of_listBeq heq h]
+
+private theorem memWidth_eq_of_ctorIdx {a b : MemWidth} (h : Nat.beq a.ctorIdx b.ctorIdx = true) :
+    a = b := by
+  have := Nat.eq_of_beq_eq_true h
+  cases a <;> cases b <;> first | rfl | cases this
+
+private theorem condCode_eq_of_ctorIdx {a b : CondCode} (h : Nat.beq a.ctorIdx b.ctorIdx = true) :
+    a = b := by
+  have := Nat.eq_of_beq_eq_true h
+  cases a <;> cases b <;> first | rfl | cases this
+
+private theorem atomicOp_eq_of_ctorIdx {a b : AtomicRmwOp} (h : Nat.beq a.ctorIdx b.ctorIdx = true) :
+    a = b := by
+  have := Nat.eq_of_beq_eq_true h
+  cases a <;> cases b <;> first | rfl | cases this
+
+@[expose, inline] def Ty.beq (a b : Ty) : Bool :=
+  Nat.beq a.ctorIdx b.ctorIdx
+
+instance instBEqTy : BEq Ty := ⟨Ty.beq⟩
+
+instance instLawfulBEqTy : LawfulBEq Ty where
+  rfl {a} := Nat.beq_refl a.ctorIdx
+  eq_of_beq {a b} h := by
+    have := Nat.eq_of_beq_eq_true h
+    cases a <;> cases b <;> first | rfl | cases this
+
+@[expose] def Val.beq : Val → Val → Bool
+  | .i32 a, .i32 b => bvBeq a b
+  | .i64 a, .i64 b => bvBeq a b
+  | .v128 a, .v128 b => bvBeq a b
+  | .flags a, .flags b =>
+      boolBeq a.n b.n && boolBeq a.z b.z && boolBeq a.c b.c && boolBeq a.v b.v
+  | _, _ => false
+
+instance instBEqVal : BEq Val := ⟨Val.beq⟩
+
+instance instLawfulBEqVal : LawfulBEq Val where
+  rfl {a} := by
+    cases a with
+    | i32 v | i64 v | v128 v => exact bvBeq_refl v
+    | flags ps =>
+        simp [BEq.beq, Val.beq, boolBeq_refl]
+  eq_of_beq {a b} h := by
+    cases a <;> cases b <;> simp only [BEq.beq, Val.beq] at h
+    all_goals try cases h
+    · exact congrArg Val.i32 (eq_of_bvBeq h)
+    · exact congrArg Val.i64 (eq_of_bvBeq h)
+    · exact congrArg Val.v128 (eq_of_bvBeq h)
+    · rename_i pa pb
+      cases pa; cases pb
+      simp only [Bool.and_eq_true] at h
+      rcases h with ⟨⟨⟨hn, hz⟩, hc⟩, hv⟩
+      rw [eq_of_boolBeq hn, eq_of_boolBeq hz, eq_of_boolBeq hc, eq_of_boolBeq hv]
+
+/-! Closed-branch per-constructor payload comparators for `PureOp.beq`.
+    Keeping `b` out of scope of the outer `PureOp.casesOn` avoids substituting `b`
+    across all ~165 branches on every kernel `PureOp.beq` reduction. -/
+namespace PureOpBeqAux
+
+@[expose] def eqConst32 (x : BitVec 32) : PureOp → Bool | .const32 y => bvBeq x y | _ => false
+@[expose] def eqConst64 (x : BitVec 64) : PureOp → Bool | .const64 y => bvBeq x y | _ => false
+@[expose] def eqConst128 (x : BitVec 128) : PureOp → Bool | .const128 y => bvBeq x y | _ => false
+@[expose] def eqSymAddr (s1 : SymId) (o1 : Int) : PureOp → Bool
+  | .symAddr s2 o2 => Nat.beq s1 s2 && intBeq o1 o2 | _ => false
+@[expose] def eqAllocaAddr (s1 : AllocaId) (o1 : Int) : PureOp → Bool
+  | .allocaAddr s2 o2 => Nat.beq s1 s2 && intBeq o1 o2 | _ => false
+@[expose] def eqShl64Imm (n1 : Nat) : PureOp → Bool | .shl64Imm n2 => Nat.beq n1 n2 | _ => false
+@[expose] def eqLsr64Imm (n1 : Nat) : PureOp → Bool | .lsr64Imm n2 => Nat.beq n1 n2 | _ => false
+@[expose] def eqAsr64Imm (n1 : Nat) : PureOp → Bool | .asr64Imm n2 => Nat.beq n1 n2 | _ => false
+@[expose] def eqShl32Imm (n1 : Nat) : PureOp → Bool | .shl32Imm n2 => Nat.beq n1 n2 | _ => false
+@[expose] def eqLsr32Imm (n1 : Nat) : PureOp → Bool | .lsr32Imm n2 => Nat.beq n1 n2 | _ => false
+@[expose] def eqAsr32Imm (n1 : Nat) : PureOp → Bool | .asr32Imm n2 => Nat.beq n1 n2 | _ => false
+@[expose] def eqUbfm64 (r1 s1 : Nat) : PureOp → Bool | .ubfm64 r2 s2 => Nat.beq r1 r2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqUbfm32 (r1 s1 : Nat) : PureOp → Bool | .ubfm32 r2 s2 => Nat.beq r1 r2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqSbfm64 (r1 s1 : Nat) : PureOp → Bool | .sbfm64 r2 s2 => Nat.beq r1 r2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqSbfm32 (r1 s1 : Nat) : PureOp → Bool | .sbfm32 r2 s2 => Nat.beq r1 r2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqBfm64 (r1 s1 : Nat) : PureOp → Bool | .bfm64 r2 s2 => Nat.beq r1 r2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqBfm32 (r1 s1 : Nat) : PureOp → Bool | .bfm32 r2 s2 => Nat.beq r1 r2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqExtr64 (l1 : Nat) : PureOp → Bool | .extr64 l2 => Nat.beq l1 l2 | _ => false
+@[expose] def eqExtr32 (l1 : Nat) : PureOp → Bool | .extr32 l2 => Nat.beq l1 l2 | _ => false
+@[expose] def eqCsel64 (c1 : CondCode) : PureOp → Bool | .csel64 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsel32 (c1 : CondCode) : PureOp → Bool | .csel32 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsinc64 (c1 : CondCode) : PureOp → Bool | .csinc64 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsinc32 (c1 : CondCode) : PureOp → Bool | .csinc32 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsinv64 (c1 : CondCode) : PureOp → Bool | .csinv64 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsinv32 (c1 : CondCode) : PureOp → Bool | .csinv32 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsneg64 (c1 : CondCode) : PureOp → Bool | .csneg64 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCsneg32 (c1 : CondCode) : PureOp → Bool | .csneg32 c2 => Nat.beq c1.ctorIdx c2.ctorIdx | _ => false
+@[expose] def eqCcmp64 (c1 : CondCode) (f1 : BitVec 4) : PureOp → Bool
+  | .ccmp64 c2 f2 => Nat.beq c1.ctorIdx c2.ctorIdx && bvBeq f1 f2 | _ => false
+@[expose] def eqCcmp32 (c1 : CondCode) (f1 : BitVec 4) : PureOp → Bool
+  | .ccmp32 c2 f2 => Nat.beq c1.ctorIdx c2.ctorIdx && bvBeq f1 f2 | _ => false
+@[expose] def eqCcmn64 (c1 : CondCode) (f1 : BitVec 4) : PureOp → Bool
+  | .ccmn64 c2 f2 => Nat.beq c1.ctorIdx c2.ctorIdx && bvBeq f1 f2 | _ => false
+@[expose] def eqCcmn32 (c1 : CondCode) (f1 : BitVec 4) : PureOp → Bool
+  | .ccmn32 c2 f2 => Nat.beq c1.ctorIdx c2.ctorIdx && bvBeq f1 f2 | _ => false
+@[expose] def eqSimdThreeSame (q1 u1 : Bool) (s1 : BitVec 2) (o1 : BitVec 5) : PureOp → Bool
+  | .simdThreeSame q2 u2 s2 o2 => boolBeq q1 q2 && boolBeq u1 u2 && bvBeq s1 s2 && bvBeq o1 o2 | _ => false
+@[expose] def eqSimdTwoRegMisc (q1 u1 : Bool) (s1 : BitVec 2) (o1 : BitVec 5) : PureOp → Bool
+  | .simdTwoRegMisc q2 u2 s2 o2 => boolBeq q1 q2 && boolBeq u1 u2 && bvBeq s1 s2 && bvBeq o1 o2 | _ => false
+@[expose] def eqSimdImmShift (q1 op1 : Bool) (h1 : BitVec 4) (b1 : BitVec 3) (o1 : BitVec 5) : PureOp → Bool
+  | .simdImmShift q2 op2 h2 b2 o2 =>
+      boolBeq q1 q2 && boolBeq op1 op2 && bvBeq h1 h2 && bvBeq b1 b2 && bvBeq o1 o2
+  | _ => false
+@[expose] def eqSimdModImmRmw (q1 op1 : Bool) (b1 : BitVec 3) (o1 r1 : BitVec 5) : PureOp → Bool
+  | .simdModImmRmw q2 op2 b2 o2 r2 =>
+      boolBeq q1 q2 && boolBeq op1 op2 && bvBeq b1 b2 && bvBeq o1 o2 && bvBeq r1 r2
+  | _ => false
+@[expose] def eqSimdInsDup (q1 op1 : Bool) (i51 : BitVec 5) (i41 : BitVec 4) : PureOp → Bool
+  | .simdInsDup q2 op2 i52 i42 =>
+      boolBeq q1 q2 && boolBeq op1 op2 && bvBeq i51 i52 && bvBeq i41 i42
+  | _ => false
+@[expose] def eqSimdAcrossLanes (q1 u1 : Bool) (s1 : BitVec 2) (o1 : BitVec 5) : PureOp → Bool
+  | .simdAcrossLanes q2 u2 s2 o2 => boolBeq q1 q2 && boolBeq u1 u2 && bvBeq s1 s2 && bvBeq o1 o2 | _ => false
+@[expose] def eqSimdPermute (q1 : Bool) (s1 : BitVec 2) (o1 : BitVec 3) : PureOp → Bool
+  | .simdPermute q2 s2 o2 => boolBeq q1 q2 && bvBeq s1 s2 && bvBeq o1 o2 | _ => false
+@[expose] def eqSimdExt (q1 : Bool) (i1 : BitVec 4) : PureOp → Bool
+  | .simdExt q2 i2 => boolBeq q1 q2 && bvBeq i1 i2 | _ => false
+@[expose] def eqSimdTbl (q1 : Bool) (l1 : BitVec 2) (t1 : Bool) : PureOp → Bool
+  | .simdTbl q2 l2 t2 => boolBeq q1 q2 && bvBeq l1 l2 && boolBeq t1 t2 | _ => false
+@[expose] def eqSimdThreeDiff (q1 u1 : Bool) (s1 : BitVec 2) (o1 : BitVec 4) : PureOp → Bool
+  | .simdThreeDiff q2 u2 s2 o2 => boolBeq q1 q2 && boolBeq u1 u2 && bvBeq s1 s2 && bvBeq o1 o2 | _ => false
+@[expose] def eqSimdDupScalar (i1 : BitVec 5) : PureOp → Bool | .simdDupScalar i2 => bvBeq i1 i2 | _ => false
+@[expose] def eqSimdShlScalar (s1 : BitVec 6) : PureOp → Bool | .simdShlScalar s2 => bvBeq s1 s2 | _ => false
+@[expose] def eqSimdPmull (q1 f1 : Bool) : PureOp → Bool
+  | .simdPmull q2 f2 => boolBeq q1 q2 && boolBeq f1 f2 | _ => false
+@[expose] def eqSimdReplicate (q1 : Bool) (w1 : MemWidth) : PureOp → Bool
+  | .simdReplicate q2 w2 => boolBeq q1 q2 && Nat.beq w1.ctorIdx w2.ctorIdx | _ => false
+@[expose] def eqSimdSetLane (e1 i1 : Nat) : PureOp → Bool
+  | .simdSetLane e2 i2 => Nat.beq e1 e2 && Nat.beq i1 i2 | _ => false
+@[expose] def eqSimdGetLane (e1 i1 : Nat) : PureOp → Bool
+  | .simdGetLane e2 i2 => Nat.beq e1 e2 && Nat.beq i1 i2 | _ => false
+@[expose] def eqSimdDeinterleave (q1 : Bool) (s1 : BitVec 2) (e1 i1 : Nat) : PureOp → Bool
+  | .simdDeinterleave q2 s2 e2 i2 => boolBeq q1 q2 && bvBeq s1 s2 && Nat.beq e1 e2 && Nat.beq i1 i2 | _ => false
+@[expose] def eqSimdInterleave (q1 : Bool) (s1 : BitVec 2) (e1 k1 : Nat) : PureOp → Bool
+  | .simdInterleave q2 s2 e2 k2 => boolBeq q1 q2 && bvBeq s1 s2 && Nat.beq e1 e2 && Nat.beq k1 k2 | _ => false
+@[expose] def eqSimdLd4rLane (q1 : Bool) (s1 : BitVec 2) (i1 : Nat) : PureOp → Bool
+  | .simdLd4rLane q2 s2 i2 => boolBeq q1 q2 && bvBeq s1 s2 && Nat.beq i1 i2 | _ => false
+@[expose] def eqSimdPackSingle (w1 : MemWidth) (i1 : Nat) : PureOp → Bool
+  | .simdPackSingle w2 i2 => Nat.beq w1.ctorIdx w2.ctorIdx && Nat.beq i1 i2 | _ => false
+@[expose] def eqSimdSetLaneFromChunk (w1 : MemWidth) (i1 s1 : Nat) : PureOp → Bool
+  | .simdSetLaneFromChunk w2 i2 s2 => Nat.beq w1.ctorIdx w2.ctorIdx && Nat.beq i1 i2 && Nat.beq s1 s2 | _ => false
+@[expose] def eqSsePshufd (i1 : BitVec 8) : PureOp → Bool | .ssePshufd i2 => bvBeq i1 i2 | _ => false
+@[expose] def eqSseBitwise128 (o1 : BitVec 2) : PureOp → Bool | .sseBitwise128 o2 => bvBeq o1 o2 | _ => false
+@[expose] def eqTrue : PureOp → Bool := fun _ => true
+
+@[expose] def beqSame : PureOp → PureOp → Bool
+  | .const32 x => eqConst32 x
+  | .const64 x => eqConst64 x
+  | .const128 x => eqConst128 x
+  | .symAddr s o => eqSymAddr s o
+  | .allocaAddr s o => eqAllocaAddr s o
+  | .shl64Imm n => eqShl64Imm n
+  | .lsr64Imm n => eqLsr64Imm n
+  | .asr64Imm n => eqAsr64Imm n
+  | .shl32Imm n => eqShl32Imm n
+  | .lsr32Imm n => eqLsr32Imm n
+  | .asr32Imm n => eqAsr32Imm n
+  | .ubfm64 r s => eqUbfm64 r s
+  | .ubfm32 r s => eqUbfm32 r s
+  | .sbfm64 r s => eqSbfm64 r s
+  | .sbfm32 r s => eqSbfm32 r s
+  | .bfm64 r s => eqBfm64 r s
+  | .bfm32 r s => eqBfm32 r s
+  | .extr64 l => eqExtr64 l
+  | .extr32 l => eqExtr32 l
+  | .csel64 c => eqCsel64 c
+  | .csel32 c => eqCsel32 c
+  | .csinc64 c => eqCsinc64 c
+  | .csinc32 c => eqCsinc32 c
+  | .csinv64 c => eqCsinv64 c
+  | .csinv32 c => eqCsinv32 c
+  | .csneg64 c => eqCsneg64 c
+  | .csneg32 c => eqCsneg32 c
+  | .ccmp64 c f => eqCcmp64 c f
+  | .ccmp32 c f => eqCcmp32 c f
+  | .ccmn64 c f => eqCcmn64 c f
+  | .ccmn32 c f => eqCcmn32 c f
+  | .simdThreeSame q u s o => eqSimdThreeSame q u s o
+  | .simdTwoRegMisc q u s o => eqSimdTwoRegMisc q u s o
+  | .simdImmShift q op h b o => eqSimdImmShift q op h b o
+  | .simdModImmRmw q op b o r => eqSimdModImmRmw q op b o r
+  | .simdInsDup q op i5 i4 => eqSimdInsDup q op i5 i4
+  | .simdAcrossLanes q u s o => eqSimdAcrossLanes q u s o
+  | .simdPermute q s o => eqSimdPermute q s o
+  | .simdExt q i => eqSimdExt q i
+  | .simdTbl q l t => eqSimdTbl q l t
+  | .simdThreeDiff q u s o => eqSimdThreeDiff q u s o
+  | .simdDupScalar i => eqSimdDupScalar i
+  | .simdShlScalar s => eqSimdShlScalar s
+  | .simdPmull q f => eqSimdPmull q f
+  | .simdReplicate q w => eqSimdReplicate q w
+  | .simdSetLane e i => eqSimdSetLane e i
+  | .simdGetLane e i => eqSimdGetLane e i
+  | .simdDeinterleave q s e i => eqSimdDeinterleave q s e i
+  | .simdInterleave q s e k => eqSimdInterleave q s e k
+  | .simdLd4rLane q s i => eqSimdLd4rLane q s i
+  | .simdPackSingle w i => eqSimdPackSingle w i
+  | .simdSetLaneFromChunk w i s => eqSimdSetLaneFromChunk w i s
+  | .ssePshufd i => eqSsePshufd i
+  | .sseBitwise128 o => eqSseBitwise128 o
+  | _ => eqTrue
+
+end PureOpBeqAux
+
+@[expose] def PureOp.beq (a b : PureOp) : Bool :=
+  match Nat.beq a.ctorIdx b.ctorIdx with
+  | true => PureOpBeqAux.beqSame a b
+  | false => false
+
+private def PureOp.allNullary : List PureOp := [
+  .add64, .sub64, .mul64, .udiv64, .sdiv64,
+  .and64, .or64, .xor64, .bic64, .orn64, .eon64,
+  .shl64, .lsr64, .asr64, .ror64,
+  .rbit64, .clz64, .cls64, .neg64, .not64,
+  .rev64, .rev16_64, .rev32_64,
+  .add32, .sub32, .mul32, .udiv32, .sdiv32,
+  .and32, .or32, .xor32, .bic32, .orn32, .eon32,
+  .shl32, .lsr32, .asr32, .ror32,
+  .rbit32, .clz32, .cls32, .neg32, .not32,
+  .rev32, .rev16_32,
+  .madd64, .msub64, .madd32, .msub32,
+  .umaddl, .umsubl, .smaddl, .smsubl,
+  .umulh, .smulh,
+  .zext32to64, .sext32to64, .trunc64to32,
+  .zext8to32, .zext16to32, .sext8to32, .sext16to32,
+  .zext8to64, .zext16to64, .sext8to64, .sext16to64,
+  .subFlags64, .subFlags32, .addFlags64, .addFlags32, .andFlags64, .andFlags32,
+  .adc64, .adc32, .sbc64, .sbc32,
+  .adcFlags64, .adcFlags32, .sbcFlags64, .sbcFlags32,
+  .dup8b, .cmeq8b, .cmltZero8b, .umaxv8b,
+  .fmov64FromD, .fmov32FromS, .fmovDFrom64,
+  .fmovSFrom32, .fmov64FromHiD, .fmovHiDFrom64,
+  .simdAddpScalar,
+  .add8, .add16, .sub8, .sub16,
+  .subFlags8, .subFlags16, .addFlags8, .addFlags16, .andFlags8, .andFlags16,
+  .urem32, .urem64, .srem32, .srem64,
+  .rol32, .rol64,
+  .ctz32, .ctz64, .popcnt32, .popcnt64, .parity8,
+  .ssePcmpeqb, .ssePmovmskb
+]
+
+private def PureOp.byNullaryIdx (n : Nat) : Option PureOp :=
+  PureOp.allNullary.find? (fun c => Nat.beq c.ctorIdx n)
+
+private theorem PureOp.eq_of_byNullaryIdx (b x : PureOp)
+    (h : PureOp.byNullaryIdx b.ctorIdx = some x) : b = x := by
+  cases b <;> (simp only [PureOp.ctorIdx, PureOp.byNullaryIdx, PureOp.allNullary, List.find?] at h; try cases h)
+  all_goals rfl
+
+instance instBEqPureOp : BEq PureOp := ⟨PureOp.beq⟩
+
+instance instLawfulBEqPureOp : LawfulBEq PureOp where
+  rfl {a} := by
+    cases a <;>
+      simp [BEq.beq, PureOp.beq, PureOpBeqAux.beqSame,
+        PureOpBeqAux.eqConst32, PureOpBeqAux.eqConst64, PureOpBeqAux.eqConst128,
+        PureOpBeqAux.eqSymAddr, PureOpBeqAux.eqAllocaAddr,
+        PureOpBeqAux.eqShl64Imm, PureOpBeqAux.eqLsr64Imm, PureOpBeqAux.eqAsr64Imm,
+        PureOpBeqAux.eqShl32Imm, PureOpBeqAux.eqLsr32Imm, PureOpBeqAux.eqAsr32Imm,
+        PureOpBeqAux.eqUbfm64, PureOpBeqAux.eqUbfm32, PureOpBeqAux.eqSbfm64, PureOpBeqAux.eqSbfm32,
+        PureOpBeqAux.eqBfm64, PureOpBeqAux.eqBfm32, PureOpBeqAux.eqExtr64, PureOpBeqAux.eqExtr32,
+        PureOpBeqAux.eqCsel64, PureOpBeqAux.eqCsel32, PureOpBeqAux.eqCsinc64, PureOpBeqAux.eqCsinc32,
+        PureOpBeqAux.eqCsinv64, PureOpBeqAux.eqCsinv32, PureOpBeqAux.eqCsneg64, PureOpBeqAux.eqCsneg32,
+        PureOpBeqAux.eqCcmp64, PureOpBeqAux.eqCcmp32, PureOpBeqAux.eqCcmn64, PureOpBeqAux.eqCcmn32,
+        PureOpBeqAux.eqSimdThreeSame, PureOpBeqAux.eqSimdTwoRegMisc, PureOpBeqAux.eqSimdImmShift,
+        PureOpBeqAux.eqSimdModImmRmw, PureOpBeqAux.eqSimdInsDup, PureOpBeqAux.eqSimdAcrossLanes,
+        PureOpBeqAux.eqSimdPermute, PureOpBeqAux.eqSimdExt, PureOpBeqAux.eqSimdTbl,
+        PureOpBeqAux.eqSimdThreeDiff, PureOpBeqAux.eqSimdDupScalar, PureOpBeqAux.eqSimdShlScalar,
+        PureOpBeqAux.eqSimdPmull, PureOpBeqAux.eqSimdReplicate, PureOpBeqAux.eqSimdSetLane,
+        PureOpBeqAux.eqSimdGetLane, PureOpBeqAux.eqSimdDeinterleave, PureOpBeqAux.eqSimdInterleave,
+        PureOpBeqAux.eqSimdLd4rLane, PureOpBeqAux.eqSimdPackSingle, PureOpBeqAux.eqSimdSetLaneFromChunk,
+        PureOpBeqAux.eqSsePshufd, PureOpBeqAux.eqSseBitwise128, PureOpBeqAux.eqTrue,
+        Nat.beq_refl, bvBeq_refl, boolBeq_refl, intBeq_refl]
+  eq_of_beq {a b} h := by
+    change PureOp.beq a b = true at h
+    unfold PureOp.beq at h
+    split at h
+    · rename_i hidx
+      have hidxEq : a.ctorIdx = b.ctorIdx := Nat.eq_of_beq_eq_true hidx
+      cases a
+      all_goals
+        dsimp only [PureOpBeqAux.beqSame] at h
+        first
+        | (exact (PureOp.eq_of_byNullaryIdx b _ (by rw [← hidxEq]; rfl)).symm)
+        | (dsimp only [
+            PureOpBeqAux.eqConst32, PureOpBeqAux.eqConst64, PureOpBeqAux.eqConst128,
+            PureOpBeqAux.eqSymAddr, PureOpBeqAux.eqAllocaAddr,
+            PureOpBeqAux.eqShl64Imm, PureOpBeqAux.eqLsr64Imm, PureOpBeqAux.eqAsr64Imm,
+            PureOpBeqAux.eqShl32Imm, PureOpBeqAux.eqLsr32Imm, PureOpBeqAux.eqAsr32Imm,
+            PureOpBeqAux.eqUbfm64, PureOpBeqAux.eqUbfm32, PureOpBeqAux.eqSbfm64, PureOpBeqAux.eqSbfm32,
+            PureOpBeqAux.eqBfm64, PureOpBeqAux.eqBfm32, PureOpBeqAux.eqExtr64, PureOpBeqAux.eqExtr32,
+            PureOpBeqAux.eqCsel64, PureOpBeqAux.eqCsel32, PureOpBeqAux.eqCsinc64, PureOpBeqAux.eqCsinc32,
+            PureOpBeqAux.eqCsinv64, PureOpBeqAux.eqCsinv32, PureOpBeqAux.eqCsneg64, PureOpBeqAux.eqCsneg32,
+            PureOpBeqAux.eqCcmp64, PureOpBeqAux.eqCcmp32, PureOpBeqAux.eqCcmn64, PureOpBeqAux.eqCcmn32,
+            PureOpBeqAux.eqSimdThreeSame, PureOpBeqAux.eqSimdTwoRegMisc, PureOpBeqAux.eqSimdImmShift,
+            PureOpBeqAux.eqSimdModImmRmw, PureOpBeqAux.eqSimdInsDup, PureOpBeqAux.eqSimdAcrossLanes,
+            PureOpBeqAux.eqSimdPermute, PureOpBeqAux.eqSimdExt, PureOpBeqAux.eqSimdTbl,
+            PureOpBeqAux.eqSimdThreeDiff, PureOpBeqAux.eqSimdDupScalar, PureOpBeqAux.eqSimdShlScalar,
+            PureOpBeqAux.eqSimdPmull, PureOpBeqAux.eqSimdReplicate, PureOpBeqAux.eqSimdSetLane,
+            PureOpBeqAux.eqSimdGetLane, PureOpBeqAux.eqSimdDeinterleave, PureOpBeqAux.eqSimdInterleave,
+            PureOpBeqAux.eqSimdLd4rLane, PureOpBeqAux.eqSimdPackSingle, PureOpBeqAux.eqSimdSetLaneFromChunk,
+            PureOpBeqAux.eqSsePshufd, PureOpBeqAux.eqSseBitwise128] at h
+           split at h
+           · try simp only [Bool.and_eq_true] at h
+             try (rcases h with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩)
+             try (rcases h with ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩)
+             try (rcases h with ⟨⟨h1, h2⟩, h3⟩)
+             try (rcases h with ⟨h1, h2⟩)
+             congr 1 <;>
+               first
+               | exact Nat.eq_of_beq_eq_true ‹_›
+               | exact eq_of_bvBeq ‹_›
+               | exact eq_of_boolBeq ‹_›
+               | exact eq_of_intBeq ‹_›
+               | exact condCode_eq_of_ctorIdx ‹_›
+               | exact memWidth_eq_of_ctorIdx ‹_›
+           · cases h)
+    · cases h
+
+namespace OpBeqAux
+
+@[expose] def eqPure (op1 : PureOp) (args1 : List Nat) : Op → Bool
+  | .pure op2 args2 => PureOp.beq op1 op2 && listNatBeq args1 args2 | _ => false
+@[expose] def eqUndef64 : Op → Bool | .undef64 => true | _ => false
+@[expose] def eqLoad (w1 : MemWidth) (s1 o1 : Bool) (a1 : Nat) : Op → Bool
+  | .load w2 s2 o2 a2 => Nat.beq w1.ctorIdx w2.ctorIdx && boolBeq s1 s2 && boolBeq o1 o2 && Nat.beq a1 a2 | _ => false
+@[expose] def eqLoadPair64 (a1 : Nat) : Op → Bool | .loadPair64 a2 => Nat.beq a1 a2 | _ => false
+@[expose] def eqLoadD (a1 : Nat) : Op → Bool | .loadD a2 => Nat.beq a1 a2 | _ => false
+@[expose] def eqLoadQ (a1 : Nat) : Op → Bool | .loadQ a2 => Nat.beq a1 a2 | _ => false
+@[expose] def eqLoadPairQ (a1 : Nat) : Op → Bool | .loadPairQ a2 => Nat.beq a1 a2 | _ => false
+@[expose] def eqLoadVecN (q1 : Bool) (n1 a1 : Nat) : Op → Bool
+  | .loadVecN q2 n2 a2 => boolBeq q1 q2 && Nat.beq n1 n2 && Nat.beq a1 a2 | _ => false
+@[expose] def eqStore (w1 : MemWidth) (a1 v1 : Nat) : Op → Bool
+  | .store w2 a2 v2 => Nat.beq w1.ctorIdx w2.ctorIdx && Nat.beq a1 a2 && Nat.beq v1 v2 | _ => false
+@[expose] def eqStorePair64 (a1 v1 w1 : Nat) : Op → Bool
+  | .storePair64 a2 v2 w2 => Nat.beq a1 a2 && Nat.beq v1 v2 && Nat.beq w1 w2 | _ => false
+@[expose] def eqStoreD (a1 v1 : Nat) : Op → Bool | .storeD a2 v2 => Nat.beq a1 a2 && Nat.beq v1 v2 | _ => false
+@[expose] def eqStoreQ (a1 v1 : Nat) : Op → Bool | .storeQ a2 v2 => Nat.beq a1 a2 && Nat.beq v1 v2 | _ => false
+@[expose] def eqStorePairQ (a1 v1 w1 : Nat) : Op → Bool
+  | .storePairQ a2 v2 w2 => Nat.beq a1 a2 && Nat.beq v1 v2 && Nat.beq w1 w2 | _ => false
+@[expose] def eqStoreVecN (q1 : Bool) (a1 : Nat) (vs1 : List Nat) : Op → Bool
+  | .storeVecN q2 a2 vs2 => boolBeq q1 q2 && Nat.beq a1 a2 && listNatBeq vs1 vs2 | _ => false
+@[expose] def eqLoadAtomic (w1 : MemWidth) (o1 : Bool) (a1 : Nat) : Op → Bool
+  | .loadAtomic w2 o2 a2 => Nat.beq w1.ctorIdx w2.ctorIdx && boolBeq o1 o2 && Nat.beq a1 a2 | _ => false
+@[expose] def eqStoreAtomic (w1 : MemWidth) (a1 v1 : Nat) : Op → Bool
+  | .storeAtomic w2 a2 v2 => Nat.beq w1.ctorIdx w2.ctorIdx && Nat.beq a1 a2 && Nat.beq v1 v2 | _ => false
+@[expose] def eqAtomicRmw (op1 : AtomicRmwOp) (w1 : MemWidth) (o1 : Bool) (a1 v1 : Nat) : Op → Bool
+  | .atomicRmw op2 w2 o2 a2 v2 =>
+      Nat.beq op1.ctorIdx op2.ctorIdx && Nat.beq w1.ctorIdx w2.ctorIdx &&
+      boolBeq o1 o2 && Nat.beq a1 a2 && Nat.beq v1 v2
+  | _ => false
+@[expose] def eqCas (w1 : MemWidth) (o1 : Bool) (a1 c1 n1 : Nat) : Op → Bool
+  | .cas w2 o2 a2 c2 n2 =>
+      Nat.beq w1.ctorIdx w2.ctorIdx && boolBeq o1 o2 && Nat.beq a1 a2 && Nat.beq c1 c2 && Nat.beq n1 n2
+  | _ => false
+@[expose] def eqStxr (w1 : MemWidth) (a1 v1 : Nat) : Op → Bool
+  | .stxr w2 a2 v2 => Nat.beq w1.ctorIdx w2.ctorIdx && Nat.beq a1 a2 && Nat.beq v1 v2 | _ => false
+@[expose] def eqCall (s1 : SymId) (args1 : List Nat) (rc1 vrc1 : Nat) : Op → Bool
+  | .call s2 args2 rc2 vrc2 =>
+      Nat.beq s1 s2 && listNatBeq args1 args2 && Nat.beq rc1 rc2 && Nat.beq vrc1 vrc2
+  | _ => false
+@[expose] def eqCallIndirect (t1 : Nat) (args1 : List Nat) (rc1 : Nat) (sr1 : Bool) (vac1 vrc1 : Nat) : Op → Bool
+  | .callIndirect t2 args2 rc2 sr2 vac2 vrc2 =>
+      Nat.beq t1 t2 && listNatBeq args1 args2 && Nat.beq rc1 rc2 &&
+      boolBeq sr1 sr2 && Nat.beq vac1 vac2 && Nat.beq vrc1 vrc2
+  | _ => false
+
+end OpBeqAux
+
+@[expose] def Op.beq : Op → Op → Bool
+  | .pure op1 args1 => OpBeqAux.eqPure op1 args1
+  | .undef64 => OpBeqAux.eqUndef64
+  | .load w1 s1 o1 a1 => OpBeqAux.eqLoad w1 s1 o1 a1
+  | .loadPair64 a1 => OpBeqAux.eqLoadPair64 a1
+  | .loadD a1 => OpBeqAux.eqLoadD a1
+  | .loadQ a1 => OpBeqAux.eqLoadQ a1
+  | .loadPairQ a1 => OpBeqAux.eqLoadPairQ a1
+  | .loadVecN q1 n1 a1 => OpBeqAux.eqLoadVecN q1 n1 a1
+  | .store w1 a1 v1 => OpBeqAux.eqStore w1 a1 v1
+  | .storePair64 a1 v1 w1 => OpBeqAux.eqStorePair64 a1 v1 w1
+  | .storeD a1 v1 => OpBeqAux.eqStoreD a1 v1
+  | .storeQ a1 v1 => OpBeqAux.eqStoreQ a1 v1
+  | .storePairQ a1 v1 w1 => OpBeqAux.eqStorePairQ a1 v1 w1
+  | .storeVecN q1 a1 vs1 => OpBeqAux.eqStoreVecN q1 a1 vs1
+  | .loadAtomic w1 o1 a1 => OpBeqAux.eqLoadAtomic w1 o1 a1
+  | .storeAtomic w1 a1 v1 => OpBeqAux.eqStoreAtomic w1 a1 v1
+  | .atomicRmw op1 w1 o1 a1 v1 => OpBeqAux.eqAtomicRmw op1 w1 o1 a1 v1
+  | .cas w1 o1 a1 c1 n1 => OpBeqAux.eqCas w1 o1 a1 c1 n1
+  | .stxr w1 a1 v1 => OpBeqAux.eqStxr w1 a1 v1
+  | .call s1 args1 rc1 vrc1 => OpBeqAux.eqCall s1 args1 rc1 vrc1
+  | .callIndirect t1 args1 rc1 sr1 vac1 vrc1 => OpBeqAux.eqCallIndirect t1 args1 rc1 sr1 vac1 vrc1
+
+instance instBEqOp : BEq Op := ⟨Op.beq⟩
+
+instance instLawfulBEqOp : LawfulBEq Op where
+  rfl {a} := by
+    cases a <;>
+      simp [BEq.beq, Op.beq,
+        OpBeqAux.eqPure, OpBeqAux.eqUndef64, OpBeqAux.eqLoad, OpBeqAux.eqLoadPair64,
+        OpBeqAux.eqLoadD, OpBeqAux.eqLoadQ, OpBeqAux.eqLoadPairQ, OpBeqAux.eqLoadVecN,
+        OpBeqAux.eqStore, OpBeqAux.eqStorePair64, OpBeqAux.eqStoreD, OpBeqAux.eqStoreQ,
+        OpBeqAux.eqStorePairQ, OpBeqAux.eqStoreVecN, OpBeqAux.eqLoadAtomic, OpBeqAux.eqStoreAtomic,
+        OpBeqAux.eqAtomicRmw, OpBeqAux.eqCas, OpBeqAux.eqStxr, OpBeqAux.eqCall, OpBeqAux.eqCallIndirect,
+        Nat.beq_refl, boolBeq_refl, listNatBeq_refl,
+        show ∀ x : PureOp, PureOp.beq x x = true from fun x => beq_self_eq_true x]
+  eq_of_beq {a b} h := by
+    change Op.beq a b = true at h
+    cases a <;> cases b <;>
+      dsimp only [Op.beq,
+        OpBeqAux.eqPure, OpBeqAux.eqUndef64, OpBeqAux.eqLoad, OpBeqAux.eqLoadPair64,
+        OpBeqAux.eqLoadD, OpBeqAux.eqLoadQ, OpBeqAux.eqLoadPairQ, OpBeqAux.eqLoadVecN,
+        OpBeqAux.eqStore, OpBeqAux.eqStorePair64, OpBeqAux.eqStoreD, OpBeqAux.eqStoreQ,
+        OpBeqAux.eqStorePairQ, OpBeqAux.eqStoreVecN, OpBeqAux.eqLoadAtomic, OpBeqAux.eqStoreAtomic,
+        OpBeqAux.eqAtomicRmw, OpBeqAux.eqCas, OpBeqAux.eqStxr, OpBeqAux.eqCall, OpBeqAux.eqCallIndirect] at h
+    all_goals try cases h
+    all_goals try rfl
+    all_goals
+      try simp only [Bool.and_eq_true] at h
+      try (rcases h with ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩)
+      try (rcases h with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩)
+      try (rcases h with ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩)
+      try (rcases h with ⟨⟨h1, h2⟩, h3⟩)
+      try (rcases h with ⟨h1, h2⟩)
+      congr 1 <;>
+        first
+        | exact Nat.eq_of_beq_eq_true ‹_›
+        | exact eq_of_boolBeq ‹_›
+        | exact eq_of_listNatBeq ‹_›
+        | exact memWidth_eq_of_ctorIdx ‹_›
+        | exact atomicOp_eq_of_ctorIdx ‹_›
+        | exact eq_of_beq (α := PureOp) ‹_›
+
+@[expose] def Cond.beq (a b : Cond) : Bool :=
+  match a with
+  | .flags c1 f1 => match b with | .flags c2 f2 => Nat.beq c1.ctorIdx c2.ctorIdx && Nat.beq f1 f2 | _ => false
+  | .eqZero64 v1 => match b with | .eqZero64 v2 => Nat.beq v1 v2 | _ => false
+  | .neZero64 v1 => match b with | .neZero64 v2 => Nat.beq v1 v2 | _ => false
+  | .eqZero32 v1 => match b with | .eqZero32 v2 => Nat.beq v1 v2 | _ => false
+  | .neZero32 v1 => match b with | .neZero32 v2 => Nat.beq v1 v2 | _ => false
+  | .bitZero64 v1 k1 => match b with | .bitZero64 v2 k2 => Nat.beq v1 v2 && Nat.beq k1 k2 | _ => false
+  | .bitOne64 v1 k1 => match b with | .bitOne64 v2 k2 => Nat.beq v1 v2 && Nat.beq k1 k2 | _ => false
+  | .bitZero32 v1 k1 => match b with | .bitZero32 v2 k2 => Nat.beq v1 v2 && Nat.beq k1 k2 | _ => false
+  | .bitOne32 v1 k1 => match b with | .bitOne32 v2 k2 => Nat.beq v1 v2 && Nat.beq k1 k2 | _ => false
+
+instance instBEqCond : BEq Cond := ⟨Cond.beq⟩
+
+instance instLawfulBEqCond : LawfulBEq Cond where
+  rfl {a} := by cases a <;> simp [BEq.beq, Cond.beq, Nat.beq_refl]
+  eq_of_beq {a b} h := by
+    change Cond.beq a b = true at h
+    cases a <;> (dsimp only [Cond.beq] at h; split at h)
+    all_goals try cases h
+    all_goals
+      try simp only [Bool.and_eq_true] at h
+      try (rcases h with ⟨h1, h2⟩)
+      congr 1 <;>
+        first
+        | exact Nat.eq_of_beq_eq_true ‹_›
+        | exact condCode_eq_of_ctorIdx ‹_›
+
+@[expose] def switchCaseBeq (a b : BitVec 64 × BlockId × List Nat) : Bool :=
+  bvBeq a.1 b.1 && Nat.beq a.2.1 b.2.1 && listNatBeq a.2.2 b.2.2
+
+private theorem switchCaseBeq_refl (a : BitVec 64 × BlockId × List Nat) :
+    switchCaseBeq a a = true := by
+  simp [switchCaseBeq, bvBeq_refl, Nat.beq_refl, listNatBeq_refl]
+
+private theorem eq_of_switchCaseBeq {a b : BitVec 64 × BlockId × List Nat}
+    (h : switchCaseBeq a b = true) : a = b := by
+  rcases a with ⟨k1, t1, as1⟩
+  rcases b with ⟨k2, t2, as2⟩
+  simp only [switchCaseBeq, Bool.and_eq_true] at h
+  rcases h with ⟨⟨hk, ht⟩, has⟩
+  rw [eq_of_bvBeq hk, Nat.eq_of_beq_eq_true ht, eq_of_listNatBeq has]
+
+namespace TermBeqAux
+
+@[expose] def eqJump (t1 : BlockId) (as1 : List Nat) : Term → Bool
+  | .jump t2 as2 => Nat.beq t1 t2 && listNatBeq as1 as2 | _ => false
+@[expose] def eqCondBr (c1 : Cond) (t1 : BlockId) (ta1 : List Nat) (f1 : BlockId) (fa1 : List Nat) : Term → Bool
+  | .condBr c2 t2 ta2 f2 fa2 =>
+      Cond.beq c1 c2 && Nat.beq t1 t2 && listNatBeq ta1 ta2 && Nat.beq f1 f2 && listNatBeq fa1 fa2
+  | _ => false
+@[expose] def eqRet (vs1 : List Nat) : Term → Bool | .ret vs2 => listNatBeq vs1 vs2 | _ => false
+@[expose] def eqTailCall (s1 : SymId) (as1 : List Nat) : Term → Bool
+  | .tailCall s2 as2 => Nat.beq s1 s2 && listNatBeq as1 as2 | _ => false
+@[expose] def eqCallNoRet (s1 : SymId) (as1 : List Nat) : Term → Bool
+  | .callNoRet s2 as2 => Nat.beq s1 s2 && listNatBeq as1 as2 | _ => false
+@[expose] def eqTailCallIndirect (t1 : Nat) (as1 : List Nat) (vac1 vrc1 : Nat) : Term → Bool
+  | .tailCallIndirect t2 as2 vac2 vrc2 =>
+      Nat.beq t1 t2 && listNatBeq as1 as2 && Nat.beq vac1 vac2 && Nat.beq vrc1 vrc2
+  | _ => false
+@[expose] def eqSwitch (s1 : Nat) (cs1 : List (BitVec 64 × BlockId × List Nat)) : Term → Bool
+  | .switch s2 cs2 => Nat.beq s1 s2 && listBeq switchCaseBeq cs1 cs2 | _ => false
+@[expose] def eqUnreachable : Term → Bool | .unreachable => true | _ => false
+
+end TermBeqAux
+
+@[expose] def Term.beq : Term → Term → Bool
+  | .jump t1 as1 => TermBeqAux.eqJump t1 as1
+  | .condBr c1 t1 ta1 f1 fa1 => TermBeqAux.eqCondBr c1 t1 ta1 f1 fa1
+  | .ret vs1 => TermBeqAux.eqRet vs1
+  | .tailCall s1 as1 => TermBeqAux.eqTailCall s1 as1
+  | .callNoRet s1 as1 => TermBeqAux.eqCallNoRet s1 as1
+  | .tailCallIndirect t1 as1 vac1 vrc1 => TermBeqAux.eqTailCallIndirect t1 as1 vac1 vrc1
+  | .switch s1 cs1 => TermBeqAux.eqSwitch s1 cs1
+  | .unreachable => TermBeqAux.eqUnreachable
+
+instance instBEqTerm : BEq Term := ⟨Term.beq⟩
+
+instance instLawfulBEqTerm : LawfulBEq Term where
+  rfl {a} := by
+    cases a <;>
+      simp [BEq.beq, Term.beq,
+        TermBeqAux.eqJump, TermBeqAux.eqCondBr, TermBeqAux.eqRet, TermBeqAux.eqTailCall,
+        TermBeqAux.eqCallNoRet, TermBeqAux.eqTailCallIndirect, TermBeqAux.eqSwitch, TermBeqAux.eqUnreachable,
+        Nat.beq_refl, listNatBeq_refl,
+        listBeq_refl switchCaseBeq_refl,
+        show ∀ c : Cond, Cond.beq c c = true from fun c => beq_self_eq_true c]
+  eq_of_beq {a b} h := by
+    change Term.beq a b = true at h
+    cases a <;> cases b <;>
+      dsimp only [Term.beq,
+        TermBeqAux.eqJump, TermBeqAux.eqCondBr, TermBeqAux.eqRet, TermBeqAux.eqTailCall,
+        TermBeqAux.eqCallNoRet, TermBeqAux.eqTailCallIndirect, TermBeqAux.eqSwitch, TermBeqAux.eqUnreachable] at h
+    all_goals try cases h
+    all_goals try rfl
+    all_goals
+      try simp only [Bool.and_eq_true] at h
+      try (rcases h with ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩)
+      try (rcases h with ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩)
+      try (rcases h with ⟨h1, h2⟩)
+      congr 1 <;>
+        first
+        | exact Nat.eq_of_beq_eq_true ‹_›
+        | exact eq_of_listNatBeq ‹_›
+        | exact eq_of_listBeq eq_of_switchCaseBeq ‹_›
+        | exact eq_of_beq (α := Cond) ‹_›
+
+@[expose] def BasicBlock.beq (a b : BasicBlock) : Bool :=
+  listBeq Ty.beq a.params b.params &&
+  listBeq Op.beq a.ops b.ops &&
+  Term.beq a.term b.term
+
+instance instBEqBasicBlock : BEq BasicBlock := ⟨BasicBlock.beq⟩
+
+instance instLawfulBEqBasicBlock : LawfulBEq BasicBlock where
+  rfl {a} := by
+    simp [BEq.beq, BasicBlock.beq,
+      listBeq_refl (eq := Ty.beq) (fun t => beq_self_eq_true t),
+      listBeq_refl (eq := Op.beq) (fun o => beq_self_eq_true o),
+      show ∀ t : Term, Term.beq t t = true from fun t => beq_self_eq_true t]
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    simp only [BEq.beq, BasicBlock.beq, Bool.and_eq_true] at h
+    rcases h with ⟨⟨hp, ho⟩, ht⟩
+    rw [eq_of_listBeq (eq := Ty.beq) (fun h => eq_of_beq (α := Ty) h) hp,
+        eq_of_listBeq (eq := Op.beq) (fun h => eq_of_beq (α := Op) h) ho,
+        eq_of_beq (α := Term) ht]
+
+@[expose] def IRFn.beq (a b : IRFn) : Bool :=
+  (a.name == b.name) &&
+  Nat.beq a.entry b.entry &&
+  listBeq Ty.beq a.params b.params &&
+  listBeq Ty.beq a.retTys b.retTys &&
+  listNatBeq a.allocas b.allocas &&
+  listBeq BasicBlock.beq a.blocks b.blocks
+
+instance instBEqIRFn : BEq IRFn := ⟨IRFn.beq⟩
+
+instance instLawfulBEqIRFn : LawfulBEq IRFn where
+  rfl {a} := by
+    simp [BEq.beq, IRFn.beq, Nat.beq_refl, listNatBeq_refl,
+      listBeq_refl (eq := Ty.beq) (fun t => beq_self_eq_true t),
+      listBeq_refl (eq := BasicBlock.beq) (fun blk => beq_self_eq_true blk)]
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    simp only [BEq.beq, IRFn.beq, Bool.and_eq_true] at h
+    rcases h with ⟨⟨⟨⟨⟨hn, he⟩, hp⟩, hr⟩, ha⟩, hb⟩
+    rw [of_decide_eq_true hn, Nat.eq_of_beq_eq_true he,
+        eq_of_listBeq (eq := Ty.beq) (fun h => eq_of_beq (α := Ty) h) hp,
+        eq_of_listBeq (eq := Ty.beq) (fun h => eq_of_beq (α := Ty) h) hr,
+        eq_of_listNatBeq ha,
+        eq_of_listBeq (eq := BasicBlock.beq) (fun h => eq_of_beq (α := BasicBlock) h) hb]
+
 /-! ## Pure Evaluators for `PureOp`, `Cond`, & Memory Decoding/Encoding -/
 
 /-- Look up De Bruijn index `i` in `env` (structural recursion so `dsimp` reduces directly). -/

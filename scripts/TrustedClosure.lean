@@ -878,10 +878,6 @@ def perTier (files : Array (Name × Agg)) (mods : Std.HashMap Name ModInfo) (t :
     if (mods.getD m default).tier == t then acc.add a else acc
 
 def importClosure (env : Environment) (root : Name) : Array Name := Id.run do
-  let names := env.header.moduleNames
-  let mut idx : Std.HashMap Name Nat := {}
-  for h : i in [:names.size] do
-    idx := idx.insert names[i] i
   let mut seen : NameSet := {}
   let mut out := #[]
   let mut stack := #[root]
@@ -891,7 +887,7 @@ def importClosure (env : Environment) (root : Name) : Array Name := Id.run do
     if seen.contains m then continue
     seen := seen.insert m
     out := out.push m
-    if let some i := idx[m]? then
+    if let some i := env.getModuleIdx? m then
       for imp in env.header.moduleData[i]!.imports do
         unless seen.contains imp.module do stack := stack.push imp.module
   return out.qsort Name.lt
@@ -1071,14 +1067,14 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
     importClosures := importClosures.push (h, ms)
   -- Make sure every statement file is classified (some may be outside every closure).
   for m in statementMods.toArray do
-    if env.header.moduleNames.contains m then ensureCodeMask m
+    if (env.getModuleIdx? m).isSome then ensureCodeMask m
   let allThmDirs := (← theoremsModules root) ++ (← dirModules root symbolicTheoremsDir)
-  let thmMods := allThmDirs.filter env.header.moduleNames.contains
+  let thmMods := allThmDirs.filter fun m => (env.getModuleIdx? m).isSome
   for m in thmMods do ensureCodeMask m
   -- Transitive module import closure of the statement files.
   let mut stmtImports : NameSet := {}
   for m in statementMods.toArray do
-    if env.header.moduleNames.contains m then
+    if (env.getModuleIdx? m).isSome then
       for x in importClosure env m do
         unless stmtImports.contains x do
           stmtImports := stmtImports.insert x
@@ -1090,7 +1086,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       if thmStats.contains m then continue
       let mi := mods.getD m default
       unless mi.pkg == "crypto-verification" do continue
-      let some i := env.header.moduleNames.idxOf? m | continue
+      let some i := env.getModuleIdx? m | continue
       let mut rs : Array (Nat × Nat) := #[]
       let mut n := 0
       for c in env.header.moduleData[i]!.constNames do
@@ -1171,7 +1167,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   for (m, mi) in mods.toArray.qsort (fun a b => a.2.display < b.2.display) do
     unless mi.pkg == "crypto-verification" && (mi.tier == .statement || mi.tier == .repo) do
       continue
-    let some i := env.header.moduleNames.idxOf? m | continue
+    let some i := env.getModuleIdx? m | continue
     let mut defs : Array Name := #[]
     let mut insts : Array Name := #[]
     let mut thms := 0
@@ -1238,8 +1234,6 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       `CryptoVerification.LibsignalCli.Abstract.CliBinaryCorrectAndSecure
     let specProbeMod : Name :=
       `Computational.Specifications.LibsignalCli.HeadlineClean
-    let loadedModSet : Std.HashSet Name :=
-      env.header.moduleNames.foldl (fun s m => s.insert m) {}
     for (pDecl, pMod, pRel) in #[
       (cliProofProbeName, cliProofProbeMod, "LibsignalBinary/UntrustedSpecs/Cli/SpecDefs.lean"),
       (compProofProbeName, compProofProbeMod, "Computational/Proofs/LibsignalCli/MainOfLemmas.lean"),
@@ -1249,7 +1243,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
       if !(← pPath.pathExists) then
         pinnedStopErrors := pinnedStopErrors.push
           s!"SELF-TEST FAIL (Probe-File): `{pRel}` does not exist on disk!"
-      if loadedModSet.contains pMod && !env.contains pDecl then
+      if (env.getModuleIdx? pMod).isSome && !env.contains pDecl then
         pinnedStopErrors := pinnedStopErrors.push
           s!"SELF-TEST FAIL (Probe-Decl): `{pDecl}` missing from loaded module `{pMod}`!"
     let testMods : Std.HashMap Name ModInfo :=
@@ -1365,7 +1359,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   if cfg.checkTheorems then
     let hnames : NameSet := cfg.headlines.foldl (·.insert ·.name) {}
     for m in ← theoremsModules root do
-      match env.header.moduleNames.idxOf? m with
+      match env.getModuleIdx? m with
       | none =>
         unless cliElfTheoremsModules.contains m do
           r5 := r5.push s!"{m} is not imported by any headline module"
@@ -1417,7 +1411,7 @@ def run (cfg : Config) (root pkgRoot sysroot : String) : MetaM Nat := do
   ]
   for (m, mi) in mods.toArray.qsort (fun a b => a.2.display < b.2.display) do
     unless mi.pkg == "crypto-verification" do continue
-    let some i := env.header.moduleNames.idxOf? m | continue
+    let some i := env.getModuleIdx? m | continue
     for c in env.header.moduleData[i]!.constNames do
       let user := (privateToUserName? c).getD c
       if user.components.any (·.isInternalDetail) then continue

@@ -751,59 +751,80 @@ private theorem extractMode0C_congr_uv (S : Setup) (K : ℕ)
       (.zero : Var [paramsTy, gdhStateTy, .bool] paramsTy)
       (.zero : Var [simTy, paramsTy, gdhStateTy, .bool] simTy)).eval
         (.cons sm (.cons (u, vPk, rest2) (.cons ((u, vPk, rest2), sm) (.cons aOut .nil)))) := by
+  have hBind : ∀ {Γ : List PT} {α β : PT} (c : Comp pqxdhOps pqGapDhIface Γ α)
+      (k : Var (α :: Γ) α → Comp pqxdhOps pqGapDhIface (α :: Γ) β) (ρ : Env Γ),
+      (bindV c k).eval ρ = c.eval ρ >>= fun a => (k .zero).eval (.cons a ρ) := fun _ _ _ => rfl
+  have hCaseOpt : ∀ {Γ : List PT} {α β : PT} (e : Expr pqxdhOps Γ (.opt α))
+      (cN : Comp pqxdhOps pqGapDhIface Γ β)
+      (cS : Var (α :: Γ) α → Comp pqxdhOps pqGapDhIface (α :: Γ) β) (ρ : Env Γ),
+      (caseOptV e cN cS).eval ρ =
+        match e.eval ρ with | none => cN.eval ρ | some a => (cS .zero).eval (.cons a ρ) := by
+    intro Γ α β e cN cS ρ; dsimp only [caseOptV, Comp.eval]; cases e.eval ρ <;> rfl
+  have hLet : ∀ {Γ : List PT} {α β : PT} (e : Expr pqxdhOps Γ α)
+      (k : Var (α :: Γ) α → Comp pqxdhOps pqGapDhIface (α :: Γ) β) (ρ : Env Γ) (a : α.denote),
+      e.eval ρ = a → (letV e k).eval ρ = (k .zero).eval (.cons a ρ) := by
+    intro Γ α β e k ρ a he; simp only [letV, Comp.eval, he, pure_bind]
+  have hv0 : ∀ {Γ : List PT} {α : PT} (a : α.denote) (ρ : Env Γ),
+      (v (.zero : Var (α :: Γ) α)).eval (.cons a ρ) = a := fun _ _ => rfl
+  have hEqVia : ∀ {α : Type} {x y z : α}, x = z → y = z → x = y := fun h1 h2 => h1.trans h2.symm
   unfold extractMode0C
-  simp only [bindV, caseOptV, letV, findMV, eMap, Comp.eval, Expr.eval, pure_bind, smLog, v,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero',
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk']
+  rw [hBind, hBind]
   refine congrArg₂ Bind.bind ?_ (funext fun f1 => ?_)
-  · apply congrArg₂ _root_.ReductionDsl.findML
-    · funext z
-      simp only [ddhQ, paU, paV, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk',
-        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk',
-        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero',
-        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', Comp.eval, Expr.eval]
-    · rfl
-  cases f1 with
-  | some _ => rfl
-  | none =>
-    simp only [spkPowsC, mapMV, Comp.eval, Expr.eval, stSpks, smBase, v,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk',
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ']
-    refine congrArg₂ Bind.bind ?_ (funext fun spkPows => ?_)
-    · apply congrArg₂ _root_.ReductionDsl.mapML
-      · funext sb
-        simp only [bindV, gPrim, liftBase, qPow8,
-          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sbSpkPk, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sbSpkSk,
-          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero',
-          Comp.eval, Expr.eval]
-      · rfl
-    simp only [foldMV, Comp.eval, Expr.eval, smPows, stSess,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ']
-    refine congrArg₂ Bind.bind ?_ (funext fun f2 => ?_)
-    · apply congrArg (fun f => _root_.ReductionDsl.foldML f _ _)
-      funext s acc
-      exact findMapStepC_congr _ _ _ _ _
-        (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-        (by simp only [paU, v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-        (by simp only [paV, v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-        (initDh1CandC_congr S K _ _ _ _ _
-          (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-          (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-          (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero']))
-    cases f2 with
+  · dsimp only [findMV, Comp.eval]
+    refine congrArg₂ _root_.ReductionDsl.findML (funext fun z => ?_)
+      (by simp only [eMap, Expr.eval, smLog, v,
+            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk',
+            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero']
+          exact congrArg (List.take K) (congrArg (fun f => List.map f _)
+            (funext fun x => hEqVia (z := (slice32 32 (.var .zero)).eval (.cons x .nil)) rfl rfl)))
+    simp only [ddhQ, paU, paV, v, Comp.eval, Expr.eval,
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk',
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk',
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ',
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero']
+  · rw [hCaseOpt, hCaseOpt, hv0, hv0]
+    cases f1 with
     | some _ => rfl
     | none =>
-      refine congrArg₂ Bind.bind ?_ (funext fun f3 => ?_)
-      · apply congrArg (fun f => _root_.ReductionDsl.foldML f _ _)
-        funext r acc
-        exact findMapStepC_congr _ _ _ _ _
-          (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-          (by simp only [paU, v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-          (by simp only [paV, v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-          (respDh1CandC_congr S K _ _ _ _
-            (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.step_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_succ', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero'])
-            (by simp only [v, Expr.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk', _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero']))
-      cases f3 <;> rfl
+      rw [hBind, hBind]
+      refine congrArg₂ Bind.bind ?_ (funext fun spkPows => ?_)
+      · dsimp only [spkPowsC, mapMV, Comp.eval]
+        refine congrArg₂ _root_.ReductionDsl.mapML (funext fun sb => ?_)
+          (hEqVia (z := sm.1.2.2.1.take (min K S.N_dh)) rfl rfl)
+        rw [hBind, hBind]
+        refine congrArg₂ Bind.bind ?_ (funext fun _ => rfl)
+        simp only [gPrim, liftBase, qPow8, Comp.eval, Expr.eval, v,
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sbSpkPk,
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk',
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero']
+      · rw [hLet _ _ _ sm.2.2.2.2 rfl, hLet _ _ _ sm.2.2.2.2 rfl, hBind, hBind]
+        refine congrArg₂ Bind.bind ?_ (funext fun f2 => ?_)
+        · dsimp only [foldMV, Comp.eval]
+          refine congrArg₂ (fun f l => _root_.ReductionDsl.foldML f none l)
+            (funext fun s => funext fun acc =>
+              findMapStepC_congr _ _ _ _ _
+                (hEqVia (z := acc) rfl rfl) (hEqVia (z := u) rfl rfl) (hEqVia (z := vPk) rfl rfl)
+                (initDh1CandC_congr S K _ _ _ _ _
+                  (hEqVia (z := spkPows) rfl rfl) (hEqVia (z := sm.2.2.2.2) rfl rfl) (hEqVia (z := s) rfl rfl)))
+            (hEqVia (z := sm.1.2.2.2.2.1.take (min K S.N_dh)) rfl rfl)
+        · rw [hCaseOpt, hCaseOpt, hv0, hv0]
+          cases f2 with
+          | some _ => rfl
+          | none =>
+            rw [hLet _ _ _ sm.1.2.2.1 rfl, hLet _ _ _ sm.1.2.2.1 rfl, hBind, hBind]
+            refine congrArg₂ Bind.bind ?_ (funext fun f3 => ?_)
+            · dsimp only [foldMV, Comp.eval]
+              refine congrArg₂ (fun f l => _root_.ReductionDsl.foldML f none l)
+                (funext fun r => funext fun acc =>
+                  findMapStepC_congr _ _ _ _ _
+                    (hEqVia (z := acc) rfl rfl) (hEqVia (z := u) rfl rfl) (hEqVia (z := vPk) rfl rfl)
+                    (respDh1CandC_congr S K _ _ _ _
+                      (hEqVia (z := sm.1.2.2.1) rfl rfl) (hEqVia (z := r) rfl rfl)))
+                (hEqVia (z := sm.1.2.2.2.2.2.1.take (min K S.N_sess_tot)) rfl rfl)
+            · dsimp only [Comp.eval, eCaseOpt, Expr.eval, v,
+                _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext.refl_wk',
+                _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Env.get_zero']
+              cases f3 <;> rfl
 
 private theorem gdhFinish_fixParamsSentLeg_eq (S : Setup) (b : QueryBudget) (K : ℕ)
     (pa : paramsTy.denote) (sm : simTy.denote) (aOut : Bool) :

@@ -85,6 +85,9 @@ def mkWorkspaceGeneratedInputFacet : ModuleFacetDecl :=
     else
       (← Module.inputFacetConfig.run mod).mapM (sync := true) fun input => do
         let text ← try IO.FS.readFile input.path catch _ => pure ""
+        -- All three sidecar keywords (`snapshot%`, `elf_image%`, `file_bytes%`) contain `%`.
+        if !text.contains '%' then
+          return input
         let snapRels := extractSnapshotPaths text
         let elfRels := extractElfImagePaths text
         if snapRels.isEmpty && elfRels.isEmpty then

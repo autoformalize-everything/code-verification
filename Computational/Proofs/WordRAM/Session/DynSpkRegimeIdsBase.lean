@@ -481,6 +481,8 @@ theorem hybCodEqPoly
 variable [SampleableType MK] [SampleableType CK]
 
 local notation "FSigP" => CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M Ct
+local notation "HybE" => castOpsE (O₁ := hybOpsPoly ae₁ G) (O₂ := hybOpsPoly ae₂ G)
+  hybOpMap (hybDomEqPoly ae₁ ae₂ G) (hybCodEqPoly ae₁ ae₂ G)
 local notation "HybC" => castOpsC (O₁ := hybOpsPoly ae₁ G) (O₂ := hybOpsPoly ae₂ G)
   hybOpMap (hybDomEqPoly ae₁ ae₂ G) (hybCodEqPoly ae₁ ae₂ G)
 local notation "Hyb2R" => castOps2R (O₁ := hybOpsPoly ae₁ G) (O₂ := hybOpsPoly ae₂ G)
@@ -488,21 +490,255 @@ local notation "Hyb2R" => castOps2R (O₁ := hybOpsPoly ae₁ G) (O₂ := hybOps
 local notation "fsSt" => CryptoGames.FSAEAD.Thm5.Costed.stTy
 local notation "fsBt" => CryptoGames.FSAEAD.Costed.bt
 
+private theorem castOpsE_renameM_op {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)}
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (o : O.Op) {d₁ c₁ : Ty S}
+    (hd : d₁ = O.dom o) (hc : c₁ = O.cod o) (a : Expr O Γ d₁) :
+    (Eq.rec (motive := fun c _ => Expr O Γ c)
+      (@Expr.op S O Γ o (Eq.rec (motive := fun d _ => Expr O Γ d) a hd)) hc.symm).renameM ξ =
+    Eq.rec (motive := fun c _ => Expr O Δ c)
+      (@Expr.op S O Δ o (Eq.rec (motive := fun d _ => Expr O Δ d) (a.renameM ξ) hd)) hc.symm := by
+  cases hd; cases hc; rfl
+
+private theorem castOpsE_renameM {S : Sig} {O₁ O₂ : Ops S} (fOp : O₁.Op → O₂.Op)
+    (hDom : ∀ o, O₁.dom o = O₂.dom (fOp o)) (hCod : ∀ o, O₁.cod o = O₂.cod (fOp o))
+    {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) :
+    ∀ {t : Ty S} (e : Expr O₁ Γ t),
+      castOpsE fOp hDom hCod (e.renameM ξ) = (castOpsE fOp hDom hCod e).renameM ξ
+  | _, .var _ | _, .unit | _, .bool _ | _, .nat _ | _, .none | _, .nil => rfl
+  | _, .op o a => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ a, castOpsE_renameM_op (hd := hDom o) (hc := hCod o)]
+  | _, .mulK _ a | _, .divK _ a | _, .modK _ a | _, .not a | _, .fst a | _, .snd a
+  | _, .inl a | _, .inr a | _, .some a | _, .len a | _, .tconst a => by
+      dsimp only [Expr.renameM, castOpsE]; rw [castOpsE_renameM fOp hDom hCod ξ a]
+  | _, .add a b | _, .sub a b | _, .lt a b | _, .eqN a b | _, .and a b | _, .pair a b
+  | _, .cons a b | _, .take a b | _, .appendL _ a b | _, .tget a b => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ a, castOpsE_renameM fOp hDom hCod ξ b]
+  | _, .letE a b | _, .findB _ a b | _, .anyB _ a b | _, .mapB _ a b => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ a, castOpsE_renameM fOp hDom hCod (ReductionDsl.liftRen ξ) b]
+  | _, .ite c a b | _, .tset c a b => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ c, castOpsE_renameM fOp hDom hCod ξ a,
+        castOpsE_renameM fOp hDom hCod ξ b]
+  | _, .caseOpt c a b => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ c, castOpsE_renameM fOp hDom hCod ξ a,
+        castOpsE_renameM fOp hDom hCod (ReductionDsl.liftRen ξ) b]
+  | _, .caseSum c a b => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ c, castOpsE_renameM fOp hDom hCod (ReductionDsl.liftRen ξ) a,
+        castOpsE_renameM fOp hDom hCod (ReductionDsl.liftRen ξ) b]
+  | _, .foldrB _ c a b => by
+      dsimp only [Expr.renameM, castOpsE]
+      rw [castOpsE_renameM fOp hDom hCod ξ c, castOpsE_renameM fOp hDom hCod ξ a,
+        castOpsE_renameM fOp hDom hCod (ReductionDsl.liftRen (ReductionDsl.liftRen ξ)) b]
+
+private theorem castOpsE_exprWk1 {S : Sig} {O₁ O₂ : Ops S} (fOp : O₁.Op → O₂.Op)
+    (hDom : ∀ o, O₁.dom o = O₂.dom (fOp o)) (hCod : ∀ o, O₁.cod o = O₂.cod (fOp o))
+    {Γ : List (Ty S)} {a t : Ty S} (e : Expr O₁ Γ t) :
+    castOpsE fOp hDom hCod (exprWk1 (a := a) e) = exprWk1 (a := a) (castOpsE fOp hDom hCod e) :=
+  castOpsE_renameM fOp hDom hCod (fun _ v => .succ v) e
+
+private theorem mkTwoStageRed_eq {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
+    {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out σ π : Ty S}
+    {i₁ i₂ : Comp O I [rIn] (.prod aIn σ)}
+    {p₁ p₂ : Comp O I [σ, Cd.Q] (.sum (.prod Cd.R σ) (.prod ch (.prod π σ)))}
+    {cd₁ cd₂ : Comp O I [σ, aOut] ch}
+    {r₁ r₂ : Comp O I [σ, π, rIn2] (.prod Cd.R σ)}
+    {po₁ po₂ : Comp O I [σ, Cd.Q] (.prod Cd.R σ)}
+    {f₁ f₂ : Comp O I [σ, aOut, rIn2] out}
+    (hi : i₁ = i₂) (hp : p₁ = p₂) (hcd : cd₁ = cd₂) (hr : r₁ = r₂) (hpo : po₁ = po₂) (hf : f₁ = f₂) :
+    (TwoStageCostedReduction.mk (S := S) (O := O) (I := I) (G := G) (C := Cd)
+      (rIn := rIn) (aIn := aIn) (aOut := aOut) (ch := ch) (rIn2 := rIn2) (out := out)
+      σ π i₁ p₁ cd₁ r₁ po₁ f₁) =
+    TwoStageCostedReduction.mk σ π i₂ p₂ cd₂ r₂ po₂ f₂ := by
+  subst hi hp hcd hr hpo hf; rfl
+
+omit [SampleableType MK] [SampleableType CK] in
+private def OptFnCastEq {ι : Type} {T : OracleSpec ι} {I : Iface FSigP T} {t₁ t₂ : Ty FSigP}
+    (f₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ t₁ → Comp (hybOpsPoly ae₁ G) I Δ t₂))
+    (f₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ t₁ → Comp (hybOpsPoly ae₂ G) I Δ t₂)) : Prop :=
+  match f₁, f₂ with
+  | none, none => True
+  | some g₁, some g₂ => ∀ {Δ} e, HybC (g₁ (Δ := Δ) e) = g₂ (HybE e)
+  | _, _ => False
+
+private theorem castOpsC_genUpToC_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (maxSkip jPos : ℕ) (nE : Expr (hybOpsPoly ae₁ G) Γ .nat) (sE : Expr (hybOpsPoly ae₁ G) Γ fsSt) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.genUpToC (I₀ := I₀) ae₁ G 1 1 maxSkip jPos nE sE) =
+      CryptoGames.FSAEAD.Thm5.Costed.genUpToC (I₀ := I₀) ae₂ G 1 1 maxSkip jPos (HybE nE) (HybE sE) :=
+  Eq.refl _
+
+omit [SampleableType MK] [SampleableType CK] in
+private theorem castOpsC_encIdxBody_poly {ι : Type} {T : OracleSpec ι} {I : Iface FSigP T} {Γ}
+    (mSlot : ℕ)
+    (s₁ : ∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod .nat (fsBt .ad)) → Comp (hybOpsPoly ae₁ G) I Δ (fsBt .ct))
+    (s₂ : ∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod .nat (fsBt .ad)) → Comp (hybOpsPoly ae₂ G) I Δ (fsBt .ct))
+    (hs : ∀ {Δ} e, HybC (s₁ (Δ := Δ) e) = s₂ (HybE e))
+    (enc₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₁ G) I Δ (fsBt .ct)))
+    (enc₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₂ G) I Δ (fsBt .ct)))
+    (hEnc : OptFnCastEq ae₁ ae₂ G enc₁ enc₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.encIdxBody (I := I) (Γ := Γ) ae₁ G 1 1 mSlot s₁ enc₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.encIdxBody (I := I) (Γ := Γ) ae₂ G 1 1 mSlot s₂ enc₂ := by
+  cases enc₁ with
+  | none =>
+      cases enc₂ with
+      | none =>
+          dsimp only [CryptoGames.FSAEAD.Thm5.Costed.encIdxBody, castOpsC]
+          simp only [hs]; exact Eq.refl _
+      | some _ => exact False.elim hEnc
+  | some f₁ =>
+      cases enc₂ with
+      | none => exact False.elim hEnc
+      | some f₂ =>
+          dsimp only [OptFnCastEq] at hEnc
+          dsimp only [CryptoGames.FSAEAD.Thm5.Costed.encIdxBody, castOpsC]
+          erw [hs, hEnc]; exact Eq.refl _
+
+omit [SampleableType MK] [SampleableType CK] in
+private theorem castOpsC_decIdxBody_poly {ι : Type} {T : OracleSpec ι} {I : Iface FSigP T} {Γ}
+    (mSlot : ℕ)
+    (dec₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₁ G) I Δ (.opt (fsBt .msg))))
+    (dec₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₂ G) I Δ (.opt (fsBt .msg))))
+    (hDec : OptFnCastEq ae₁ ae₂ G dec₁ dec₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.decIdxBody (I := I) (Γ := Γ) ae₁ G 1 1 mSlot dec₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.decIdxBody (I := I) (Γ := Γ) ae₂ G 1 1 mSlot dec₂ := by
+  cases dec₁ with
+  | none =>
+      cases dec₂ with
+      | none => exact Eq.refl _
+      | some _ => exact False.elim hDec
+  | some f₁ =>
+      cases dec₂ with
+      | none => exact False.elim hDec
+      | some f₂ =>
+          dsimp only [OptFnCastEq] at hDec
+          dsimp only [CryptoGames.FSAEAD.Thm5.Costed.decIdxBody, castOpsC]
+          erw [hDec]; exact Eq.refl _
+
+private theorem castOpsC_transmitBody_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (maxSkip jPos mSlot : ℕ)
+    (s₁ : ∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod .nat (fsBt .ad)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct))
+    (s₂ : ∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod .nat (fsBt .ad)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct))
+    (hs : ∀ {Δ} e, HybC (s₁ (Δ := Δ) e) = s₂ (HybE e))
+    (enc₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct)))
+    (enc₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct)))
+    (hEnc : OptFnCastEq ae₁ ae₂ G enc₁ enc₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.transmitBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1 maxSkip jPos mSlot s₁ enc₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.transmitBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1 maxSkip jPos mSlot s₂ enc₂ := by
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.transmitBody, CryptoGames.FSAEAD.Thm5.Costed.callC, castOpsC]
+  erw [castOpsC_genUpToC_poly, castOpsC_encIdxBody_poly ae₁ ae₂ G mSlot s₁ s₂ hs enc₁ enc₂ hEnc]; exact Eq.refl _
+
+private theorem castOpsC_challengeBody_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (maxSkip jPos mSlot : ℕ)
+    (s₁ : ∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod .nat (fsBt .ad)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct))
+    (s₂ : ∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod .nat (fsBt .ad)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct))
+    (hs : ∀ {Δ} e, HybC (s₁ (Δ := Δ) e) = s₂ (HybE e))
+    (enc₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct)))
+    (enc₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct)))
+    (hEnc : OptFnCastEq ae₁ ae₂ G enc₁ enc₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.challengeBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1 maxSkip jPos mSlot s₁ enc₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.challengeBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1 maxSkip jPos mSlot s₂ enc₂ := by
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.challengeBody, CryptoGames.FSAEAD.Thm5.Costed.callC, castOpsC]
+  erw [castOpsC_genUpToC_poly, castOpsC_encIdxBody_poly ae₁ ae₂ G mSlot s₁ s₂ hs enc₁ enc₂ hEnc]; exact Eq.refl _
+
+private theorem castOpsC_receiveBody_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (maxSkip jPos mSlot : ℕ) (la : Bool)
+    (dec₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (dec₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (hDec : OptFnCastEq ae₁ ae₂ G dec₁ dec₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.receiveBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1 maxSkip jPos mSlot la dec₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.receiveBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1 maxSkip jPos mSlot la dec₂ := by
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.receiveBody, CryptoGames.FSAEAD.Thm5.Costed.callC, castOpsC]
+  erw [castOpsC_genUpToC_poly, castOpsC_decIdxBody_poly ae₁ ae₂ G mSlot dec₁ dec₂ hDec,
+    castOpsC_decIdxBody_poly ae₁ ae₂ G mSlot dec₁ dec₂ hDec]; exact Eq.refl _
+
+private theorem castOpsC_deliverBody_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (maxSkip qSim jPos mSlot : ℕ) (la : Bool)
+    (dec₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (dec₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (hDec : OptFnCastEq ae₁ ae₂ G dec₁ dec₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1 maxSkip qSim jPos mSlot la dec₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1 maxSkip qSim jPos mSlot la dec₂ := by
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.deliverBody, CryptoGames.FSAEAD.Thm5.Costed.callC, castOpsC]
+  erw [castOpsC_receiveBody_poly ae₁ ae₂ G maxSkip jPos mSlot la dec₁ dec₂ hDec]; exact Eq.refl _
+
+private theorem castOpsC_injectBody_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (maxSkip qSim jPos mSlot : ℕ) (la : Bool)
+    (dec₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (dec₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (hDec : OptFnCastEq ae₁ ae₂ G dec₁ dec₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1 maxSkip qSim jPos mSlot la dec₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1 maxSkip qSim jPos mSlot la dec₂ := by
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.injectBody, CryptoGames.FSAEAD.Thm5.Costed.callC, castOpsC]
+  erw [castOpsC_receiveBody_poly ae₁ ae₂ G maxSkip jPos mSlot la dec₁ dec₂ hDec]; exact Eq.refl _
+
+private theorem castOpsC_corruptSenderBody_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T} {Γ}
+    (qSim : ℕ) (la : Bool) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1 qSim la) =
+      CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1 qSim la :=
+  Eq.refl _
+
+private theorem castOpsC_hybResumeC_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T}
+    (maxSkip qSim : ℕ) (la : Bool) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.hybResumeC (I₀ := I₀) ae₁ G 1 1 maxSkip qSim la) =
+      CryptoGames.FSAEAD.Thm5.Costed.hybResumeC (I₀ := I₀) ae₂ G 1 1 maxSkip qSim la :=
+  Eq.refl _
+
+private theorem castOpsC_hybHandlePreC_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T}
+    (maxSkip qSim jPos mSlot : ℕ) (la : Bool)
+    (s₁ : ∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod .nat (fsBt .ad)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct))
+    (s₂ : ∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod .nat (fsBt .ad)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct))
+    (hs : ∀ {Δ} e, HybC (s₁ (Δ := Δ) e) = s₂ (HybE e))
+    (enc₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct)))
+    (enc₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .msg)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (fsBt .ct)))
+    (hEnc : OptFnCastEq ae₁ ae₂ G enc₁ enc₂)
+    (dec₁ : Option (∀ {Δ}, Expr (hybOpsPoly ae₁ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₁ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (dec₂ : Option (∀ {Δ}, Expr (hybOpsPoly ae₂ G) Δ (.prod (.prod .nat (fsBt .ad)) (fsBt .ct)) →
+      Comp (hybOpsPoly ae₂ G) (I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1))) Δ (.opt (fsBt .msg))))
+    (hDec : OptFnCastEq ae₁ ae₂ G dec₁ dec₂) :
+    HybC (CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC (I₀ := I₀) ae₁ G 1 1 maxSkip qSim jPos mSlot la s₁ enc₁ dec₁) =
+      CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC (I₀ := I₀) ae₂ G 1 1 maxSkip qSim jPos mSlot la s₂ enc₂ dec₂ := by
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC, CryptoGames.FSAEAD.Thm5.Costed.callC, castOpsC]
+  erw [castOpsC_transmitBody_poly ae₁ ae₂ G maxSkip jPos mSlot s₁ s₂ hs enc₁ enc₂ hEnc,
+    castOpsC_challengeBody_poly ae₁ ae₂ G maxSkip jPos mSlot s₁ s₂ hs enc₁ enc₂ hEnc,
+    castOpsC_corruptSenderBody_poly ae₁ ae₂ G qSim la,
+    castOpsC_deliverBody_poly ae₁ ae₂ G maxSkip qSim jPos mSlot la dec₁ dec₂ hDec,
+    castOpsC_injectBody_poly ae₁ ae₂ G maxSkip qSim jPos mSlot la dec₁ dec₂ hDec]
+  exact Eq.refl _
+
 theorem castOpsC_realCsSrc_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T}
     (qSim : ℕ) (la : Bool) :
     HybC (Comp.bind (Γ := [.unit, fsSt]) (.ret (.var (.succ .zero)))
         (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀) ae₁ G 1 1 qSim la)) =
       Comp.bind (.ret (.var (.succ .zero)))
-        (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀) ae₂ G 1 1 qSim la) :=
-  Eq.refl _
-
-private theorem castOpsC_realReceiveRetNone_poly {ι : Type} {T : OracleSpec ι}
-    {I₀ : Iface FSigP T} {Γ} (maxSkip jPos mSlot : ℕ) (la : Bool) :
-    HybC (CryptoGames.FSAEAD.Thm5.Costed.receiveBody (I₀ := I₀) (Γ := Γ) ae₁ G 1 1
-        maxSkip jPos mSlot la (some (fun _ => .ret .none))) =
-      CryptoGames.FSAEAD.Thm5.Costed.receiveBody (I₀ := I₀) (Γ := Γ) ae₂ G 1 1
-        maxSkip jPos mSlot la (some (fun _ => .ret .none)) :=
-  Eq.refl _
+        (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀) ae₂ G 1 1 qSim la) := by
+  dsimp only [castOpsC]; rw [castOpsC_corruptSenderBody_poly]; exact Eq.refl _
 
 theorem castOpsC_realDlSrc_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T}
     (maxSkip qSim jPos mSlot : ℕ) (la : Bool) :
@@ -513,8 +749,10 @@ theorem castOpsC_realDlSrc_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FS
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := I₀) ae₂ G 1 1
           maxSkip qSim jPos mSlot la (some (fun _ => .ret .none))) := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.deliverBody, castOpsC]
-  erw [castOpsC_realReceiveRetNone_poly]; exact Eq.refl _
+  dsimp only [castOpsC]
+  rw [castOpsC_deliverBody_poly ae₁ ae₂ G maxSkip qSim jPos mSlot la
+    (some (fun _ => .ret .none)) (some (fun _ => .ret .none)) (fun _ => Eq.refl _)]
+  exact Eq.refl _
 
 theorem castOpsC_realIjSrc_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FSigP T}
     (maxSkip qSim jPos mSlot : ℕ) (la : Bool) :
@@ -525,34 +763,42 @@ theorem castOpsC_realIjSrc_poly {ι : Type} {T : OracleSpec ι} {I₀ : Iface FS
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := I₀) ae₂ G 1 1
           maxSkip qSim jPos mSlot la (some (fun _ => .ret .none))) := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.injectBody, castOpsC]
-  erw [castOpsC_realReceiveRetNone_poly]; exact Eq.refl _
+  dsimp only [castOpsC]
+  rw [castOpsC_injectBody_poly ae₁ ae₂ G maxSkip qSim jPos mSlot la
+    (some (fun _ => .ret .none)) (some (fun _ => .ret .none)) (fun _ => Eq.refl _)]
+  exact Eq.refl _
 
 variable (ideal : ℕ × AD → ProbComp Ct)
 
 theorem castOps2R_prgRedZeroProg_poly (qR maxSkip j : ℕ) :
     Hyb2R (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg ae₁ G 1 1 ideal 1 qR maxSkip j) =
-      CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg ae₂ G 1 1 ideal 1 qR maxSkip j := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
-    CryptoGames.FSAEAD.Thm5.Costed.hybResumeC, castOps2R]; congr 1
+      CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg ae₂ G 1 1 ideal 1 qR maxSkip j :=
+  mkTwoStageRed_eq (Eq.refl _)
+    (castOpsC_hybHandlePreC_poly ae₁ ae₂ G maxSkip qR (j / 2) 0 _ _ _ (fun _ => Eq.refl _) none none trivial none none trivial)
+    (Eq.refl _) (castOpsC_hybResumeC_poly ae₁ ae₂ G maxSkip qR _) (Eq.refl _) (Eq.refl _)
 
 theorem castOps2R_prgRedAuthProg_poly (qR maxSkip j : ℕ) :
     Hyb2R (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg ae₁ G 1 1 ideal 1 qR maxSkip j) =
-      CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg ae₂ G 1 1 ideal 1 qR maxSkip j := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg,
-    CryptoGames.FSAEAD.Thm5.Costed.hybResumeC, castOps2R]; congr 1
+      CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg ae₂ G 1 1 ideal 1 qR maxSkip j :=
+  mkTwoStageRed_eq (Eq.refl _)
+    (castOpsC_hybHandlePreC_poly ae₁ ae₂ G maxSkip qR (j / 2) 0 _ _ _ (fun _ => Eq.refl _) none none trivial none none trivial)
+    (Eq.refl _) (castOpsC_hybResumeC_poly ae₁ ae₂ G maxSkip qR _) (Eq.refl _) (Eq.refl _)
 
 theorem castOps2R_multiRedProg_poly (qR maxSkip N : ℕ) (la : Bool) :
     Hyb2R (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg ae₁ G 1 1 ideal 1 qR maxSkip N la) =
-      CryptoGames.FSAEAD.Thm5.Costed.multiRedProg ae₂ G 1 1 ideal 1 qR maxSkip N la := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
-    CryptoGames.FSAEAD.Thm5.Costed.hybResumeC, castOps2R]; congr 1
+      CryptoGames.FSAEAD.Thm5.Costed.multiRedProg ae₂ G 1 1 ideal 1 qR maxSkip N la :=
+  mkTwoStageRed_eq (Eq.refl _)
+    (castOpsC_hybHandlePreC_poly ae₁ ae₂ G maxSkip qR N N la _ _ (fun _ => Eq.refl _)
+      (some _) (some _) (fun _ => Eq.refl _) (some _) (some _) (fun _ => Eq.refl _))
+    (Eq.refl _) (castOpsC_hybResumeC_poly ae₁ ae₂ G maxSkip qR la) (Eq.refl _) (Eq.refl _)
 
 theorem castOps2R_multiRedAuthProg_poly (qR maxSkip N : ℕ) (la : Bool) :
     Hyb2R (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg ae₁ G 1 1 ideal 1 qR maxSkip N la) =
-      CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg ae₂ G 1 1 ideal 1 qR maxSkip N la := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg,
-    CryptoGames.FSAEAD.Thm5.Costed.hybResumeC, castOps2R]; congr 1
+      CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg ae₂ G 1 1 ideal 1 qR maxSkip N la :=
+  mkTwoStageRed_eq (Eq.refl _)
+    (castOpsC_hybHandlePreC_poly ae₁ ae₂ G maxSkip qR N N la _ _ (fun _ => Eq.refl _)
+      (some _) (some _) (fun _ => Eq.refl _) (some _) (some _) (fun _ => Eq.refl _))
+    (Eq.refl _) (castOpsC_hybResumeC_poly ae₁ ae₂ G maxSkip qR la) (Eq.refl _) (Eq.refl _)
 
 theorem castOpsC_realTrSrc_poly (maxSkip jPos mSlot : ℕ) :
     let I₀ := Iface.withSamp (CryptoGames.PRG.Costed.prgIface FSigP)
@@ -569,8 +815,10 @@ theorem castOpsC_realTrSrc_poly (maxSkip jPos mSlot : ℕ) :
           maxSkip jPos mSlot s₁ (some (fun x => s₁ (.fst x))))) =
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.transmitBody ae₂ G 1 1
-          maxSkip jPos mSlot s₂ (some (fun x => s₂ (.fst x)))) :=
-  Eq.refl _
+          maxSkip jPos mSlot s₂ (some (fun x => s₂ (.fst x)))) := by
+  intro I₀ s₁ s₂; dsimp only [castOpsC]
+  erw [castOpsC_transmitBody_poly ae₁ ae₂ G maxSkip jPos mSlot s₁ s₂ (fun _ => Eq.refl _)
+    (some (fun x => s₁ (.fst x))) (some (fun x => s₂ (.fst x))) (fun _ => Eq.refl _)]; exact Eq.refl _
 
 theorem castOpsC_realChSrc_poly (maxSkip jPos mSlot : ℕ) :
     let I₀ := Iface.withSamp (CryptoGames.PRG.Costed.prgIface FSigP)
@@ -587,8 +835,10 @@ theorem castOpsC_realChSrc_poly (maxSkip jPos mSlot : ℕ) :
           maxSkip jPos mSlot s₁ (some (fun x => s₁ (.fst x))))) =
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.challengeBody ae₂ G 1 1
-          maxSkip jPos mSlot s₂ (some (fun x => s₂ (.fst x)))) :=
-  Eq.refl _
+          maxSkip jPos mSlot s₂ (some (fun x => s₂ (.fst x)))) := by
+  intro I₀ s₁ s₂; dsimp only [castOpsC]
+  erw [castOpsC_challengeBody_poly ae₁ ae₂ G maxSkip jPos mSlot s₁ s₂ (fun _ => Eq.refl _)
+    (some (fun x => s₁ (.fst x))) (some (fun x => s₂ (.fst x))) (fun _ => Eq.refl _)]; exact Eq.refl _
 
 theorem castOpsC_slotTrSrc_poly (maxSkip N : ℕ) :
     let I₀ := CryptoGames.OTCCA.Costed.otccaIface (S := FSigP)
@@ -611,8 +861,15 @@ theorem castOpsC_slotTrSrc_poly (maxSkip N : ℕ) :
         (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.transmitBody ae₁ G 1 1 maxSkip N N s₁ (some e₁))) =
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-        (CryptoGames.FSAEAD.Thm5.Costed.transmitBody ae₂ G 1 1 maxSkip N N s₂ (some e₂)) :=
-  Eq.refl _
+        (CryptoGames.FSAEAD.Thm5.Costed.transmitBody ae₂ G 1 1 maxSkip N N s₂ (some e₂)) := by
+  intro I₀ s₁ s₂ e₁ e₂; dsimp only [castOpsC]
+  erw [castOpsC_transmitBody_poly ae₁ ae₂ G maxSkip N N s₁ s₂ (fun _ => Eq.refl _)
+    (some e₁) (some e₂) (fun e => by
+      dsimp only [e₁, e₂, s₁, s₂, castOpsC, castOpsE]
+      exact congrArg (Comp.bind _) (congrArg (fun x => Comp.caseOpt _ (Comp.sample _ (Expr.fst x)) _)
+        (castOpsE_exprWk1 (O₁ := hybOpsPoly ae₁ G) (O₂ := hybOpsPoly ae₂ G)
+          hybOpMap (hybDomEqPoly ae₁ ae₂ G) (hybCodEqPoly ae₁ ae₂ G) e)))]
+  exact Eq.refl _
 
 theorem castOpsC_slotChSrc_poly (maxSkip N : ℕ) :
     let I₀ := CryptoGames.OTCCA.Costed.otccaIface (S := FSigP)
@@ -635,21 +892,15 @@ theorem castOpsC_slotChSrc_poly (maxSkip N : ℕ) :
         (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.challengeBody ae₁ G 1 1 maxSkip N N s₁ (some e₁))) =
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
-        (CryptoGames.FSAEAD.Thm5.Costed.challengeBody ae₂ G 1 1 maxSkip N N s₂ (some e₂)) :=
-  Eq.refl _
-
-private theorem castOpsC_slotReceiveDec_poly {Γ} (maxSkip N : ℕ) (la : Bool) :
-    let I₀ := CryptoGames.OTCCA.Costed.otccaIface (S := FSigP)
-      (.prod .nat (fsBt .ad)) (fsBt .msg) (fsBt .ct) ideal 1
-    let d₁ : ∀ {Δ}, Expr _ Δ _ → Comp _ _ Δ _ := fun iae =>
-      Comp.query (I := I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort
-        (fun _ => 1))) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
-    let d₂ : ∀ {Δ}, Expr _ Δ _ → Comp _ _ Δ _ := fun iae =>
-      Comp.query (I := I₀.withSamp (unifSamplers CryptoGames.FSAEAD.Costed.fsStateSampleSort
-        (fun _ => 1))) CryptoGames.OTCCA.Costed.OtccaTag.dec iae
-    HybC (CryptoGames.FSAEAD.Thm5.Costed.receiveBody (Γ := Γ) ae₁ G 1 1 maxSkip N N la (some d₁)) =
-      CryptoGames.FSAEAD.Thm5.Costed.receiveBody (Γ := Γ) ae₂ G 1 1 maxSkip N N la (some d₂) :=
-  Eq.refl _
+        (CryptoGames.FSAEAD.Thm5.Costed.challengeBody ae₂ G 1 1 maxSkip N N s₂ (some e₂)) := by
+  intro I₀ s₁ s₂ e₁ e₂; dsimp only [castOpsC]
+  erw [castOpsC_challengeBody_poly ae₁ ae₂ G maxSkip N N s₁ s₂ (fun _ => Eq.refl _)
+    (some e₁) (some e₂) (fun e => by
+      dsimp only [e₁, e₂, s₁, s₂, castOpsC, castOpsE]
+      exact congrArg (Comp.bind _) (congrArg (fun x => Comp.caseOpt _ (Comp.sample _ (Expr.fst x)) _)
+        (castOpsE_exprWk1 (O₁ := hybOpsPoly ae₁ G) (O₂ := hybOpsPoly ae₂ G)
+          hybOpMap (hybDomEqPoly ae₁ ae₂ G) (hybCodEqPoly ae₁ ae₂ G) e)))]
+  exact Eq.refl _
 
 theorem castOpsC_slotDlSrc_poly (maxSkip qSim N : ℕ) (la : Bool) :
     let I₀ := CryptoGames.OTCCA.Costed.otccaIface (S := FSigP)
@@ -665,8 +916,9 @@ theorem castOpsC_slotDlSrc_poly (maxSkip qSim N : ℕ) (la : Bool) :
         (CryptoGames.FSAEAD.Thm5.Costed.deliverBody ae₁ G 1 1 maxSkip qSim N N la (some d₁))) =
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.deliverBody ae₂ G 1 1 maxSkip qSim N N la (some d₂)) := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.deliverBody, castOpsC]
-  erw [castOpsC_slotReceiveDec_poly]; exact Eq.refl _
+  intro I₀ d₁ d₂; dsimp only [castOpsC]
+  rw [castOpsC_deliverBody_poly ae₁ ae₂ G maxSkip qSim N N la (some d₁) (some d₂) (fun _ => Eq.refl _)]
+  exact Eq.refl _
 
 theorem castOpsC_slotIjSrc_poly (maxSkip qSim N : ℕ) (la : Bool) :
     let I₀ := CryptoGames.OTCCA.Costed.otccaIface (S := FSigP)
@@ -682,8 +934,9 @@ theorem castOpsC_slotIjSrc_poly (maxSkip qSim N : ℕ) (la : Bool) :
         (CryptoGames.FSAEAD.Thm5.Costed.injectBody ae₁ G 1 1 maxSkip qSim N N la (some d₁))) =
       Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero))))
         (CryptoGames.FSAEAD.Thm5.Costed.injectBody ae₂ G 1 1 maxSkip qSim N N la (some d₂)) := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.injectBody, castOpsC]
-  erw [castOpsC_slotReceiveDec_poly]; exact Eq.refl _
+  intro I₀ d₁ d₂; dsimp only [castOpsC]
+  rw [castOpsC_injectBody_poly ae₁ ae₂ G maxSkip qSim N N la (some d₁) (some d₂) (fun _ => Eq.refl _)]
+  exact Eq.refl _
 
 end HybPolyCast
 
@@ -1247,10 +1500,100 @@ variable {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
   (hk : HooksC (CryptoGames.CKA.ckaOps ckaIA ckaIB ckaS ckaR pI pU fsIS₁ fsIR₁ fsS₁ fsR₁
     eqT eqI eqM eqE lam₀ dE) I' γvT svT ssvT rsvT hsT)
 
+private theorem castCkaE_cInTransitE {vpT : Ty SCKA} (L : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (p : Expr O₁ Γ' .bool)
+    (c : Expr O₁ Γ' (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)) :
+    CE₁₂ (CryptoGames.SM.Engine.cInTransitE L s p c) =
+      CryptoGames.SM.Engine.cInTransitE L (CE₁₂ s) (CE₁₂ p) (CE₁₂ c) := Eq.refl _
+
+private theorem castCkaE_cMustBeCorrectE {vpT : Ty SCKA} (L maxSkip : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (p : Expr O₁ Γ' .bool)
+    (r : Expr O₁ Γ' (@cRecTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)) :
+    CE₁₂ (CryptoGames.SM.Engine.cMustBeCorrectE L maxSkip s p r) =
+      CryptoGames.SM.Engine.cMustBeCorrectE L maxSkip (CE₁₂ s) (CE₁₂ p) (CE₁₂ r) := Eq.refl _
+
+private theorem castCkaE_cTrivialE {vpT : Ty SCKA} (L Δ : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
+    CE₁₂ (CryptoGames.SM.Engine.cTrivialE L Δ s pos) =
+      CryptoGames.SM.Engine.cTrivialE L Δ (CE₁₂ s) (CE₁₂ pos) := Eq.refl _
+
+private theorem castCkaE_cSafeInjE {vpT : Ty SCKA} (Δ : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) :
+    CE₁₂ (CryptoGames.SM.Engine.cSafeInjE Δ s) =
+      CryptoGames.SM.Engine.cSafeInjE Δ (CE₁₂ s) := Eq.refl _
+
+private theorem castCkaE_cSafeChE {vpT : Ty SCKA} (Δ : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (p : Expr O₁ Γ' .bool) :
+    CE₁₂ (CryptoGames.SM.Engine.cSafeChE Δ s p) =
+      CryptoGames.SM.Engine.cSafeChE Δ (CE₁₂ s) (CE₁₂ p) := Eq.refl _
+
+private theorem castCkaE_cChallContainsE {vpT : Ty SCKA} (L : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
+    CE₁₂ (CryptoGames.SM.Engine.cChallContainsE L s pos) =
+      CryptoGames.SM.Engine.cChallContainsE L (CE₁₂ s) (CE₁₂ pos) := Eq.refl _
+
+private theorem castCkaE_cAcceptE {vpT : Ty SCKA} (L : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (p : Expr O₁ Γ' .bool)
+    (st' : Expr O₁ Γ' vpT) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
+    CE₁₂ (CryptoGames.SM.Engine.cAcceptE L s p st' pos) =
+      CryptoGames.SM.Engine.cAcceptE L (CE₁₂ s) (CE₁₂ p) (CE₁₂ st') (CE₁₂ pos) := Eq.refl _
+
+private theorem castCkaE_cGsSetWin {vpT : Ty SCKA} {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (w : Expr O₁ Γ' .bool) :
+    CE₁₂ (CryptoGames.SM.Engine.cGsSetWin s w) =
+      CryptoGames.SM.Engine.cGsSetWin (CE₁₂ s) (CE₁₂ w) := Eq.refl _
+
+private theorem castCkaE_cGsSetStP {vpT : Ty SCKA} {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (p : Expr O₁ Γ' .bool) (st' : Expr O₁ Γ' vpT) :
+    CE₁₂ (CryptoGames.SM.Engine.cGsSetStP s p st') =
+      CryptoGames.SM.Engine.cGsSetStP (CE₁₂ s) (CE₁₂ p) (CE₁₂ st') := Eq.refl _
+
+private theorem castCkaE_cCompContainsE {vpT : Ty SCKA} (L : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
+    CE₁₂ (CryptoGames.SM.Engine.cCompContainsE L s pos) =
+      CryptoGames.SM.Engine.cCompContainsE L (CE₁₂ s) (CE₁₂ pos) := Eq.refl _
+
+private theorem castCkaE_cTrivialB1E {vpT : Ty SCKA} (L tStar : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
+    CE₁₂ (CryptoGames.SM.Engine.cTrivialB1E L tStar s pos) =
+      CryptoGames.SM.Engine.cTrivialB1E L tStar (CE₁₂ s) (CE₁₂ pos) := Eq.refl _
+
+private theorem castCkaE_hdrEqE {Γ'}
+    (h1 h2 : Expr O₁ Γ' (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)) :
+    CE₁₂ (CryptoGames.SM.Engine.hdrEqE h1 h2) =
+      CryptoGames.SM.Engine.hdrEqE (CE₁₂ h1) (CE₁₂ h2) := Eq.refl _
+
 theorem castCkaC_vSendC {Γ'} (h ctx p s m pair r) :
     CC₁₂ (vSendC hk (Γ' := Γ') h ctx p s m pair r) =
       vSendC (castHooksC hk) (CE₁₂ h) (CE₁₂ ctx) (CE₁₂ p) (CE₁₂ s)
         (CE₁₂ m) (CE₁₂ pair) (CE₁₂ r) := Eq.refl _
+
+private theorem castCkaC_vRecvC {Γ'} (h ctx p s c rec_) :
+    CC₁₂ (CryptoGames.SM.Engine.vRecvC hk (Γ' := Γ') h ctx p s c rec_) =
+      CryptoGames.SM.Engine.vRecvC (castHooksC hk) (CE₁₂ h) (CE₁₂ ctx) (CE₁₂ p) (CE₁₂ s)
+        (CE₁₂ c) (CE₁₂ rec_) := Eq.refl _
+
+private theorem castCkaC_commitEC (L : ℕ) {Γ'} (es s p old new pos) :
+    CC₁₂ (CryptoGames.SM.Engine.commitEC hk L (Γ' := Γ') es s p old new pos) =
+      CryptoGames.SM.Engine.commitEC (castHooksC hk) L (CE₁₂ es) (CE₁₂ s) (CE₁₂ p)
+        (CE₁₂ old) (CE₁₂ new) (CE₁₂ pos) := by
+  dsimp only [CryptoGames.SM.Engine.commitEC, castCkaC, castCkaE, CryptoGames.SM.Engine.esG,
+    CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esMk,
+    Expr.v0, Expr.v1, Expr.v2]
+  simp only [castCkaE_cAcceptE, castCkaE_cGsSetStP, castHooksC, castCkaE]
+
+attribute [local irreducible]
+  CryptoGames.SM.Engine.cEpMgmtE CryptoGames.SM.Engine.cRecordE
+  CryptoGames.SM.Engine.cCorrAllowedE CryptoGames.SM.Engine.cCorrAllowedPaperE
+  CryptoGames.SM.Engine.cAfterCorrE CryptoGames.SM.Engine.cAfterCorrShiftedE
+  CryptoGames.SM.Engine.cAuthOKE CryptoGames.SM.Engine.cInTransitE
+  CryptoGames.SM.Engine.cMustBeCorrectE CryptoGames.SM.Engine.cTrivialE
+  CryptoGames.SM.Engine.cSafeInjE CryptoGames.SM.Engine.cSafeChE
+  CryptoGames.SM.Engine.cChallContainsE CryptoGames.SM.Engine.cAcceptE
+  CryptoGames.SM.Engine.cGsSetWin CryptoGames.SM.Engine.cGsSetStP
+  CryptoGames.SM.Engine.cCompContainsE CryptoGames.SM.Engine.cTrivialB1E
+  CryptoGames.SM.Engine.hdrEqE
+  leakDoomE corrDoomE vSendC CryptoGames.SM.Engine.vRecvC CryptoGames.SM.Engine.commitEC
 
 section FstArms
 variable {remT : Ty (CryptoGames.CKA.ckaSig KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)}
@@ -1261,34 +1604,71 @@ variable {remT : Ty (CryptoGames.CKA.ckaSig KC Γ₀ CCoins T₀ I₀ KR RSt K�
 theorem castCkaC_transmitEC_fst (L Δ qep : ℕ) (π : Policy)
     (vArg : Var Γ' (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins))))) :
     CC₁₂ (transmitEC hk L Δ qep π (.fst (.var vP0)) (.var vArg)) =
-      transmitEC (castHooksC hk) L Δ qep π (.fst (.var vP0)) (.var vArg) :=
-  match π with | ⟨_, none, _⟩ => Eq.refl _ | ⟨_, some _, _⟩ => Eq.refl _
+      transmitEC (castHooksC hk) L Δ qep π (.fst (.var vP0)) (.var vArg) := by
+  dsimp only [transmitEC, castCkaC, castCkaE, CryptoGames.SM.orE, CryptoGames.SM.isSomeE,
+    CryptoGames.SM.pGet, CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH,
+    CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esSetAbort, CryptoGames.SM.Engine.esMk,
+    CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.Engine.cGsSt, CryptoGames.SM.Engine.cGsEpoch,
+    CryptoGames.SM.Engine.cGsIdx, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [castCkaE_cEpMgmtE, castCkaE_leakDoomE, castCkaC_vSendC, castCkaE_cRecordE, castCkaE]
 
 theorem castCkaC_challEC_fst (L Δ qep : ℕ) (cfg : ConfigEC O₁) (π : Policy)
     (vArg : Var Γ' (.prod .bool
       (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins)))))) :
     CC₁₂ (challEC hk L Δ qep cfg π (.fst (.var vP0)) (.var vArg)) =
-      challEC (castHooksC hk) L Δ qep (castConfigEC cfg) π (.fst (.var vP0)) (.var vArg) :=
-  match π with | ⟨_, none, _⟩ => Eq.refl _ | ⟨_, some _, _⟩ => Eq.refl _
+      challEC (castHooksC hk) L Δ qep (castConfigEC cfg) π (.fst (.var vP0)) (.var vArg) := by
+  dsimp only [challEC, castCkaC, castCkaE, castConfigEC, CryptoGames.SM.orE, CryptoGames.SM.isSomeE,
+    CryptoGames.SM.pGet, CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH,
+    CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esSetAbort, CryptoGames.SM.Engine.esMk,
+    CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.Engine.cGsSt, CryptoGames.SM.Engine.cGsEpoch,
+    CryptoGames.SM.Engine.cGsIdx, CryptoGames.SM.Engine.cGsB, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [castCkaE_cEpMgmtE, castCkaE_cSafeChE, castCkaE_leakDoomE, castCkaC_vSendC,
+    castCkaE_cRecordE, castCkaE]
 
 theorem castCkaC_deliverEC_fst (L maxSkip : ℕ) (cfg : ConfigEC O₁)
     (vArg : Var Γ' (.prod .bool (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀))) :
     CC₁₂ (deliverEC hk L maxSkip cfg (.fst (.var vP0)) (.var vArg)) =
-      deliverEC (castHooksC hk) L maxSkip (castConfigEC cfg) (.fst (.var vP0)) (.var vArg) :=
-  Eq.refl _
+      deliverEC (castHooksC hk) L maxSkip (castConfigEC cfg) (.fst (.var vP0)) (.var vArg) := by
+  dsimp only [deliverEC, castCkaC, castCkaE, castConfigEC, CryptoGames.SM.orE, CryptoGames.SM.otherE,
+    CryptoGames.SM.pGet, CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx,
+    CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort,
+    CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.esSetG,
+    CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.Engine.cGsSt, CryptoGames.SM.Engine.cRecPos,
+    CryptoGames.SM.Engine.cRecMsg, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+  simp only [castCkaE_cInTransitE, castCkaC_vRecvC, castCkaE_cMustBeCorrectE, castCkaE_cGsSetWin,
+    castCkaC_commitEC, castCkaE_cChallContainsE, castCkaE]
 
 theorem castCkaC_injectEC_fst (L Δ qep : ℕ) (cfg : ConfigEC O₁)
     (vArg : Var Γ' (.prod .bool (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀))) :
     CC₁₂ (injectEC hk L Δ qep cfg (.fst (.var vP0)) (.var vArg)) =
-      injectEC (castHooksC hk) L Δ qep (castConfigEC cfg) (.fst (.var vP0)) (.var vArg) :=
-  Eq.refl _
+      injectEC (castHooksC hk) L Δ qep (castConfigEC cfg) (.fst (.var vP0)) (.var vArg) := by
+  dsimp only [injectEC, castCkaC, castCkaE, castConfigEC, CryptoGames.SM.orE, CryptoGames.SM.isSomeE,
+    CryptoGames.SM.otherE, CryptoGames.SM.pGet, CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH,
+    CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esSetH,
+    CryptoGames.SM.Engine.esSetG, CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.Engine.cGsSt,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+  simp only [castCkaE_cInTransitE, castCkaE_cSafeInjE, castCkaC_vRecvC, castCkaE_cTrivialE,
+    castCkaC_commitEC, castCkaE_cGsSetWin, castCkaE]
 
 theorem castCkaC_injectECGen_fst (b1 : Bool) (L Δ qep tStar : ℕ) (cfg : ConfigEC O₁)
     (vArg : Var Γ' (.prod .bool (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀))) :
     CC₁₂ (injectECGen b1 hk L Δ qep tStar cfg (.fst (.var vP0)) (.var vArg)) =
       injectECGen b1 (castHooksC hk) L Δ qep tStar (castConfigEC cfg)
-        (.fst (.var vP0)) (.var vArg) :=
-  match b1 with | true => Eq.refl _ | false => Eq.refl _
+        (.fst (.var vP0)) (.var vArg) := by
+  cases b1 with
+  | false => exact castCkaC_injectEC_fst hk vP0 L Δ qep cfg vArg
+  | true =>
+      change CC₁₂ (CryptoGames.SM.Engine.injectECB1 hk L qep tStar cfg (.fst (.var vP0)) (.var vArg)) =
+        CryptoGames.SM.Engine.injectECB1 (castHooksC hk) L qep tStar (castConfigEC cfg)
+          (.fst (.var vP0)) (.var vArg)
+      dsimp only [CryptoGames.SM.Engine.injectECB1, castCkaC, castCkaE, castConfigEC,
+        CryptoGames.SM.orE, CryptoGames.SM.isSomeE, CryptoGames.SM.otherE, CryptoGames.SM.pGet,
+        CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort,
+        CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.esSetG,
+        CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.Engine.cGsSt,
+        Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+      simp only [castCkaE_cInTransitE, castCkaE_cSafeInjE, castCkaC_vRecvC,
+        castCkaE_cTrivialB1E, castCkaC_commitEC, castCkaE_cGsSetWin, castCkaE]
 
 theorem castCkaC_corrEC_fst (L : ℕ) (π : Policy) (vArg : Var Γ' .bool) :
     CC₁₂ (corrEC hk L π (.fst (.var vP0)) (.var vArg)) =
@@ -1315,17 +1695,41 @@ theorem castCkaC_deliverForgeEC_fst (L Δ qep : ℕ) (cfg : ConfigEC O₁)
     (vArg : Var Γ' (.prod .bool (.prod (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)
       (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))) :
     CC₁₂ (deliverForgeEC hk L Δ qep cfg (.fst (.var vP0)) (.var vArg)) =
-      deliverForgeEC (castHooksC hk) L Δ qep (castConfigEC cfg) (.fst (.var vP0)) (.var vArg) :=
-  Eq.refl _
+      deliverForgeEC (castHooksC hk) L Δ qep (castConfigEC cfg) (.fst (.var vP0)) (.var vArg) := by
+  dsimp only [deliverForgeEC, castCkaC, castCkaE, castConfigEC, CryptoGames.SM.orE,
+    CryptoGames.SM.isSomeE, CryptoGames.SM.otherE, CryptoGames.SM.pGet, CryptoGames.SM.posEpoch,
+    CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort,
+    CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.esSetG,
+    CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.Engine.cGsSt, CryptoGames.SM.Engine.cRecPos,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+  simp only [castCkaE_cInTransitE, castCkaE_cCompContainsE, castCkaE_hdrEqE, castCkaC_vRecvC,
+    castCkaE_cTrivialE, castCkaC_commitEC, castCkaE_cGsSetWin, castCkaE]
 
 theorem castCkaC_deliverForgeECGen_fst (b1 : Bool) (L Δ qep tStar : ℕ) (cfg : ConfigEC O₁)
     (vArg : Var Γ' (.prod .bool (.prod (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)
       (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))) :
     CC₁₂ (deliverForgeECGen b1 hk L Δ qep tStar cfg (.fst (.var vP0)) (.var vArg)) =
       deliverForgeECGen b1 (castHooksC hk) L Δ qep tStar (castConfigEC cfg)
-        (.fst (.var vP0)) (.var vArg) :=
-  match b1 with | true => Eq.refl _ | false => Eq.refl _
+        (.fst (.var vP0)) (.var vArg) := by
+  cases b1 with
+  | false => exact castCkaC_deliverForgeEC_fst hk vP0 L Δ qep cfg vArg
+  | true =>
+      change CC₁₂ (CryptoGames.SM.Engine.deliverForgeECB1 hk L qep tStar cfg (.fst (.var vP0)) (.var vArg)) =
+        CryptoGames.SM.Engine.deliverForgeECB1 (castHooksC hk) L qep tStar (castConfigEC cfg)
+          (.fst (.var vP0)) (.var vArg)
+      dsimp only [CryptoGames.SM.Engine.deliverForgeECB1, castCkaC, castCkaE,
+        castConfigEC, CryptoGames.SM.orE, CryptoGames.SM.isSomeE, CryptoGames.SM.otherE,
+        CryptoGames.SM.pGet, CryptoGames.SM.posEpoch, CryptoGames.SM.Engine.esG,
+        CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esMk,
+        CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.esSetG, CryptoGames.SM.Engine.cGsWin,
+        CryptoGames.SM.Engine.cGsSt, CryptoGames.SM.Engine.cRecPos, Expr.v0, Expr.v1, Expr.v2,
+        Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+      simp only [castCkaE_cInTransitE, castCkaE_cCompContainsE,
+        castCkaE_hdrEqE, castCkaC_vRecvC, castCkaE_cTrivialB1E, castCkaC_commitEC,
+        castCkaE_cGsSetWin, castCkaE]
 end FstArms
+
+attribute [local irreducible] deliverEC injectEC injectECGen deliverForgeEC deliverForgeECGen
 
 theorem castCkaC_implEC (L Δ qep maxSkip : ℕ) (cfg : ConfigEC O₁) (π : Policy) {Γ'}
     (es : Expr O₁ Γ' (esTy (VpTbl γvT svT ssvT rsvT) hsT))

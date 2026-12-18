@@ -668,7 +668,7 @@ private theorem dslRedWFit_substQueryRed_router {Q_in : (Fig8DFG Pt ℓ).Domain 
       | (cases opt <;> (simp [Prod.map]; done))
       | (rcases opt with _ | ⟨_, _⟩ <;> (simp [Prod.map]; done))
       | (rcases opt with _ | (_ | ⟨_, _ | ⟨_, _⟩⟩) <;>
-          (simp [Prod.map, fsRrEnc, fsRrDec, lpubV_lpubOfV]; done))
+          simp [Prod.map, fsRrEnc, fsRrDec, lpubV_lpubOfV])
   have hQBound : ∀ {Δ τ} (c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Δ τ) (ρ : Env Δ),
       (c.eval ρ).IsQueryBoundP (fun qy => qy.isRight = true) (c.queries (fun _ => 1) (fun _ => 0)) :=
     fun c ρ => Comp.queryBound_eval (I := I₁) (fun qy => qy.isRight = true) (fun _ => 1) (fun _ => 0)
@@ -799,6 +799,33 @@ local macro "m_pure" h:ident : tactic =>
 
 local macro "m_fail" h:ident hout:ident : tactic =>
   `(tactic| (rw [memWFRun_pure] at $h:ident; rw [$h:ident] at $hout:ident; cases $hout:ident))
+
+private theorem expr_eval_letE_m {S : Sig} {O : Ops S} {Γ t u} (e : Expr O Γ t)
+    (b : Expr O (t :: Γ) u) (ρ : Env Γ) :
+    (Expr.letE e b).eval ρ = b.eval (.cons (e.eval ρ) ρ) := rfl
+
+private theorem comp_eval_bind_ret_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t u} (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) (ρ : Env Γ) :
+    (Comp.bind (.ret e) k).eval ρ = k.eval (.cons (e.eval ρ) ρ) :=
+  pure_bind _ _
+
+private theorem comp_eval_bind_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t u} (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) (ρ : Env Γ) :
+    (Comp.bind c k).eval ρ = c.eval ρ >>= fun x => k.eval (.cons x ρ) := rfl
+
+private theorem comp_eval_caseSum_inl_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t₁ t₂ u} (e : Expr O Γ (.sum t₁ t₂))
+    (l : Comp O I (t₁ :: Γ) u) (r : Comp O I (t₂ :: Γ) u) (ρ : Env Γ)
+    {x : t₁.denote} (he : e.eval ρ = .inl x) :
+    (Comp.caseSum e l r).eval ρ = l.eval (.cons x ρ) := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem comp_eval_caseSum_inr_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t₁ t₂ u} (e : Expr O Γ (.sum t₁ t₂))
+    (l : Comp O I (t₁ :: Γ) u) (r : Comp O I (t₂ :: Γ) u) (ρ : Env Γ)
+    {y : t₂.denote} (he : e.eval ρ = .inr y) :
+    (Comp.caseSum e l r).eval ρ = r.eval (.cons y ρ) := by
+  dsimp only [Comp.eval]; rw [he]
 
 private def unliftRsEntry :
     Option (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) →
@@ -969,8 +996,15 @@ private theorem cAcceptE_preserves {n m : ℕ} (L : ℕ) {Γ}
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) (hst : MultiVPInv m (stE.eval ρ)) :
     MultiGsInv ℓ n m ((cAcceptE L sE pE stE posE).eval ρ) := by
   have hd := cDeleteE_preserves L sE posE ρ hg
-  dsimp only [cAcceptE, cGsMk, cGsSt, cGsTrans, pSet]; m_dsimp
-  have hvp := pSet_vpInv (b := pE.eval ρ) hd.stA hd.stB hst
+  dsimp only [cAcceptE]
+  rw [expr_eval_letE_m]
+  dsimp only [Expr.eval]
+  generalize (cDeleteE L sE posE).eval ρ = d at hd ⊢
+  generalize pE.eval ρ = pb
+  generalize stE.eval ρ = stv at hst ⊢
+  generalize posE.eval ρ = posv
+  dsimp only [cGsMk, cGsSt, cGsTrans, pSet]; m_dsimp
+  have hvp := pSet_vpInv (b := pb) hd.stA hd.stB hst
   exact ⟨hvp.1, hvp.2, hd.trans_ok⟩
 
 attribute [local irreducible] cAcceptE
@@ -1739,26 +1773,64 @@ private theorem implECDFBoth_wf {L l Δ qepE tStar : ℕ} (shifted b1 : Bool) (m
   rw [ite_bool_eq_true] at hmem
   cases shifted <;> (
     rcases t with (((((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;>
-    ( dsimp only [cond, implECDFPaper, implECPaper, implECDFShiftedPaperGen, implECShiftedPaperGen,
+    ( dsimp only [cond, implECDFPaper, implECDFShiftedPaperGen,
         mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
-      m_dsimp at hmem ⊢ )
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
-      exact transmitEC_wf hWin hℓ hq32 hW hPt hmq hOk mo.policy hp0 hes rfl (dfQueryFit_tr_msg_len_le ht)
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
+      rw [comp_eval_bind_ret_m] at hmem )
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
+      exact transmitEC_wf hWin hℓ hq32 hW hPt hmq hOk mo.policy hp1 hes rfl (dfQueryFit_tr_msg_len_le ht)
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
       obtain ⟨hm0, hm1⟩ := dfQueryFit_ch_msg_len_le ht
-      exact challEC_wf hWin hℓ hq32 hW hPt hmq hOk _ hCfgMsg mo.policy hp0 hes rfl rfl hm0 hm1
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
-      exact deliverEC_wf hWin hℓ hq32 hW hPt maxSkip hmq hOk _ hp0 hes (dfQueryFit_dl_ser_le ht)
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
+      exact challEC_wf hWin hℓ hq32 hW hPt hmq hOk _ hCfgMsg mo.policy hp1 hes rfl rfl hm0 hm1
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
+      exact deliverEC_wf hWin hℓ hq32 hW hPt maxSkip hmq hOk _ hp1 hes (dfQueryFit_dl_ser_le ht)
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
       first
-      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
+      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp1 hes
           (dfQueryFit_ij_ser_le ht)
-      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq b1 hOk _ hp0 hes (dfQueryFit_ij_ser_le ht)
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
+      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq b1 hOk _ hp1 hes (dfQueryFit_ij_ser_le ht)
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m, comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
       first
-      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) false (l := 0) hOk mo.policy hp0 hes P
-      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) true hOk mo.policy hp0 hes P
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind_pure_elim hmem
+      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) false (l := 0) hOk mo.policy hp1 hes P
+      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) true hOk mo.policy hp1 hes P
+    · rw [comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only at ⊢
       first
       | exact deliverForgeECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
           (dfQueryFit_df_ser_le ht)
@@ -1874,15 +1946,19 @@ private theorem fsMultiDFBucketFsSendC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1
 
 local macro "close_fsMultiRecv" hmem:ident rsvE:ident hdrE:ident eE:ident recE:ident ρ:ident
     hOut:ident q:ident m:ident C:ident ℓ:ident n:ident encT:ident idOf:ident
-    hrsReach:ident hser:ident hrec:ident : tactic =>
+    hrsReach:ident hser:ident hrec:ident hmq:ident hq32:ident : tactic =>
   `(tactic| (
     let B0' := ($q:term + 1) * (maxForwardJumps + 1)
-    have hmB0 : ($m:term + 1) * (maxForwardJumps + 1) ≤ B0' := by bound_solve [B0']
-    have hm60 : ($m:term + 1) * (maxForwardJumps + 1) < 2 ^ 60 := by bound_solve [maxForwardJumps]
-    m_dsimp at $hmem:ident; rw [pure_bind] at $hmem:ident; dsimp only at $hmem:ident
-    generalize hrsv : ($rsvE:term).eval $ρ:term = rsv0 at $hmem:ident
-    rcases rsv0 with rs | sIdx
-    · dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at $hmem:ident; try m_dsimp at $hmem:ident
+    have hmB0 : ($m:term + 1) * (maxForwardJumps + 1) ≤ B0' :=
+      Nat.mul_le_mul_right (maxForwardJumps + 1) (Nat.le_succ_of_le $hmq:term)
+    have hm60 : ($m:term + 1) * (maxForwardJumps + 1) < 2 ^ 60 := by
+      dsimp only [maxForwardJumps]; clear * - $hmq:ident $hq32:ident; omega
+    rw [comp_eval_bind_ret_m] at $hmem:ident
+    rcases hrsv : ($rsvE:term).eval $ρ:term with rs | sIdx
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp; exact hrsv)] at $hmem:ident
+      dsimp only [Comp.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
+        Expr.eval, Env.get_cons_zero, Env.get_cons_succ, mOps, fig8CkaOpsShallow,
+        ckaSchemeOps, ckaOps, prngOps] at $hmem:ident
       rcases hfr : (fsAtomicB $C:term $ℓ:term $encT:term $idOf:term B0').receive rs
           (($hdrE:term).eval $ρ:term) (($eE:term).eval $ρ:term) with
         _ | ⟨rs1, i1, pm1⟩
@@ -1895,7 +1971,8 @@ local macro "close_fsMultiRecv" hmem:ident rsvE:ident hdrE:ident eE:ident recE:i
         rcases Prod.mk.inj h2 with ⟨ha, h3⟩; rcases Prod.mk.inj h3 with ⟨hb, hc⟩; subst ha hb hc
         exact ⟨fun rs' hrs' => by cases hrs'; exact ⟨hrs1, rs, rfl, hsk⟩,
           lt_of_le_of_lt (le_trans (Nat.min_le_left _ _) hi) hm60, hmLen⟩
-    · m_dsimp at $hmem:ident
+    · rw [comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp; exact hrsv)] at $hmem:ident
+      m_dsimp at $hmem:ident
       try (rw [memWFRun_bind] at $hmem:ident; obtain ⟨_, _, $hmem:ident⟩ := $hmem:term)
       refine memWFRun_ite_elim $hmem:term (fun _ hmem => by m_fail hmem $hOut:ident) (fun _ hmem => ?_)
       rw [memWFRun_bind] at hmem; obtain ⟨resOpt, hQ, hmem⟩ := hmem
@@ -1942,7 +2019,7 @@ private theorem fsMultiFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
     idx < 2 ^ 60 ∧ (BitCodec.encode (some mOut)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
   cases la <;> (
     dsimp only [fsMultiFsRecvC, ite_true_eq_true, ite_false_eq_true] at hmem
-    close_fsMultiRecv hmem rsvE hdrE eE recE ρ hOut q m C ℓ n encT idOf hrsReach hser hrec)
+    close_fsMultiRecv hmem rsvE hdrE eE recE ρ hOut q m C ℓ n encT idOf hrsReach hser hrec hmq hq32)
 
 omit hWin hℓ hW hPt in
 private theorem fsMultiDFBucketPaperFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
@@ -1960,7 +2037,7 @@ private theorem fsMultiDFBucketPaperFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : 
       ∃ rs, rsvE.eval ρ = .inl rs ∧ rs'.skippedKeys.length ≤ rs.skippedKeys.length + maxForwardJumps) ∧
     idx < 2 ^ 60 ∧ (BitCodec.encode (some mOut)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
   dsimp only [fsMultiDFBucketPaperFsRecvC] at hmem
-  close_fsMultiRecv hmem rsvE hdrE eE recE ρ hOut q m C ℓ n encT idOf hrsReach hser hrec
+  close_fsMultiRecv hmem rsvE hdrE eE recE ρ hOut q m C ℓ n encT idOf hrsReach hser hrec hmq hq32
 
 local macro "close_reveal_ssH" hSs:ident vpE:ident ρ:ident hvp:ident : tactic =>
   `(tactic| (
@@ -2196,9 +2273,13 @@ private theorem bucketModeHandleDFPaperC_wf {Δcka Δbucket qepE : ℕ} (maxSkip
     ⟨sharedWF_df_default ℓ w n q t, hesNext⟩
   rcases t with (((((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;>
     ( dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
-      m_dsimp at hmem ⊢ )
+      rw [comp_eval_bind_ret_m] at hmem )
   · have hmSent := dfQueryFit_tr_msg_len_le ht
-    rw [pure_bind] at hmem; m_dsimp at hmem; rw [pure_bind] at hmem
+    rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_bind_ret_m] at hmem
+    m_dsimp at hmem ⊢
     refine memWFRun_ite_elim hmem (fun _ hmem => by m_pure hmem; exact hDflt) (fun _ hmem => ?_)
     split at hmem
     · m_pure hmem; exact hDflt
@@ -2212,13 +2293,24 @@ private theorem bucketModeHandleDFPaperC_wf {Δcka Δbucket qepE : ℕ} (maxSkip
         exact ⟨sharedWF_df_tr_of_len hWin hℓ hq32 hW hPt (P, pm, r) hdr hhdr60 ct hct60 hctLen,
           cRecordE_preserves (by m_dsimp; exact hs1.mono (Nat.le_succ m)) (by m_dsimp; exact hst')
             (by m_dsimp; exact hmSent)⟩
-  · rw [pure_bind] at hmem; m_pure hmem; exact hDflt
-  · rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨p0, hp0, hmem⟩ := hmem; m_pure hmem
+  · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp)] at hmem
+    m_dsimp at hmem ⊢; m_pure hmem; exact hDflt
+  · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+    obtain ⟨p0, hp0, hret⟩ := hmem; m_dsimp at hret; m_pure hret; dsimp only at ⊢
     exact deliverEC_wf hWin hℓ hq32 hW hPt maxSkip hmq hOk _ hp0 hes (dfQueryFit_dl_ser_le ht)
-  · rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨p0, hp0, hmem⟩ := hmem; m_pure hmem
+  · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+      comp_eval_bind_m, memWFRun_bind] at hmem
+    obtain ⟨p0, hp0, hret⟩ := hmem; m_dsimp at hret; m_pure hret; dsimp only at ⊢
     exact injectECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
       (dfQueryFit_ij_ser_le ht)
-  · rw [pure_bind] at hmem
+  · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+      comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp)] at hmem
+    m_dsimp at hmem ⊢
     refine memWFRun_ite_elim hmem (fun _ hmem => by m_pure hmem; exact hDflt) (fun _ hmem => ?_)
     rw [memWFRun_bind] at hmem; obtain ⟨revOut, hRev, hmem⟩ := hmem
     rcases hrevEq : revOut.1 with _ | ps
@@ -2226,7 +2318,8 @@ private theorem bucketModeHandleDFPaperC_wf {Δcka Δbucket qepE : ℕ} (maxSkip
     · have hCr := hOk.reveal_ok (Nat.lt_of_succ_le hmq) hRev (pGet_st_inv hes) ps P hrevEq
       rw [hrevEq] at hmem; dsimp only [esMk] at hmem; m_dsimp at hmem; m_pure hmem
       exact ⟨hCr, cAfterCorrE_preserves hesNext⟩
-  · rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨p0, hp0, hmem⟩ := hmem; m_pure hmem
+  · rw [comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+    obtain ⟨p0, hp0, hret⟩ := hmem; m_dsimp at hret; m_pure hret; dsimp only at ⊢
     exact deliverForgeECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
       (dfQueryFit_df_ser_le ht)
 

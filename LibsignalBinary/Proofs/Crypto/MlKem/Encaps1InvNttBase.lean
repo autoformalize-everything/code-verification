@@ -204,11 +204,25 @@ theorem step_atom_stpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx R : SepP
 @[expose] def p4PostBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x76a8 0x9c
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private def p4Lo12WindowBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x601c 0x78
 
 private theorem p4Lo12Window_eq :
-    (encapsulate1SerializedAtom.bytes.drop 0x601c).take 0x78 = p4Lo12WindowBytes := by decide
+    (encapsulate1SerializedAtom.bytes.drop 0x601c).take 0x78 = p4Lo12WindowBytes :=
+  (fast_slice_eq (xs := encapsulate1SerializedAtom.bytes) (sub := p4Lo12WindowBytes)
+    (start := 0x601c) (len := 0x78) rfl rfl).symm
 
 private theorem lo12_word32_eq {sub : Nat} (hsub : sub + 4 ≤ 0x78 := by decide) :
     word32OfBytesLE encapsulate1SerializedAtom.bytes (0x601c + sub) =
@@ -229,35 +243,35 @@ theorem ctx_p4L1Pre (pl : LinkPlacement) :
       (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6010#64)) :=
   (ctx_ser pl).trans <| Ntt768SimdBase.codeAtomLoaded_subslice_noRelocs
     (atom := encapsulate1SerializedAtom) (idx := 10) (bs := p4L1PreBytes) (start := 0x6010) (len := 0x0c)
-    rfl (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
+    (fast_slice_eq rfl rfl) (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
 
 theorem ctx_p4L1Body (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 11 p4L1BodyBytes)
       (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64)) :=
   (ctx_ser pl).trans <| Ntt768SimdBase.codeAtomLoaded_subslice_noRelocs
     (atom := encapsulate1SerializedAtom) (idx := 11) (bs := p4L1BodyBytes) (start := 0x6020) (len := 0x70)
-    rfl (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
+    (fast_slice_eq rfl rfl) (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
 
 theorem ctx_p4L2Body (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 12 p4L2BodyBytes)
       (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6094#64)) :=
   (ctx_ser pl).trans <| Ntt768SimdBase.codeAtomLoaded_subslice_noRelocs
     (atom := encapsulate1SerializedAtom) (idx := 12) (bs := p4L2BodyBytes) (start := 0x6094) (len := 0x54)
-    rfl (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
+    (fast_slice_eq rfl rfl) (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
 
 theorem ctx_p4Inv37 (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 13 p4Inv37Bytes)
       (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x60e8#64)) :=
   (ctx_ser pl).trans <| Ntt768SimdBase.codeAtomLoaded_subslice_noRelocs
     (atom := encapsulate1SerializedAtom) (idx := 13) (bs := p4Inv37Bytes) (start := 0x60e8) (len := 0x15c0)
-    rfl (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
+    (fast_slice_eq rfl rfl) (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
 
 theorem ctx_p4Post (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 14 p4PostBytes)
       (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x76a8#64)) :=
   (ctx_ser pl).trans <| Ntt768SimdBase.codeAtomLoaded_subslice_noRelocs
     (atom := encapsulate1SerializedAtom) (idx := 14) (bs := p4PostBytes) (start := 0x76a8) (len := 0x9c)
-    rfl (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
+    (fast_slice_eq rfl rfl) (by decide) (by decide) ser_align4 (Nat.le_trans (by decide) ser_bytes_len_ge) (by decide)
 
 @[expose] def cst1b0Val : BitVec 128 := 0x01000100050405040302030207060706#128
 @[expose] def cst1c0Val : BitVec 128 := 0x01000100010001000302030203020302#128

@@ -67,6 +67,7 @@ open LibsignalBinary.Generated.Spqr (
 
 abbrev statesRecvAtom :=
   rNvMNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6statesNtB2_6States4recvAtom
+#derive_code_word_tree statesRecvAtom
 abbrev spqrInitInnerAtom :=
   rNvCs9vWyNfiRYgx_4spqr10init_innerAtom
 abbrev spqrInitialStateAtom :=

@@ -199,6 +199,98 @@ private theorem iasMsgPlainWire_cost_eq {Γ : List PT}
     _ = (s.cost + 14) + 8192 := congrArg₂ HAdd.hAdd hP hOp
     _ = s.cost + 8206 := by omega
 
+private theorem bKeyEq_size_le {Γ : List PT} (x y : Expr pqxdhOps Γ bKeyTy) :
+    (bKeyEq x y).size ≤ x.size + y.size + 180 := by
+  simp only [bKeyEq, eLet, eCaseSum, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
+    bytesBeq, natEq, Expr.size, pqxdhOps_opSize_inl, v]; omega
+
+private theorem bKeyEq_litSize_eq {Γ : List PT} (x y : Expr pqxdhOps Γ bKeyTy) :
+    exprLitSize (bKeyEq x y) = exprLitSize x + exprLitSize y := by
+  simp only [bKeyEq, eLet, eCaseSum, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
+    bytesBeq, natEq, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem hkdfRoC_size_le (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (sec : Expr pqxdhOps Δ (B 192)) :
+    (hkdfRoC K st sec).size ≤ sec.size + 120 + bits K := by
+  simp only [hkdfRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    samplePrim, asRoCache, Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size]; omega
+
+private theorem hkdfRoC_litSize_eq (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (sec : Expr pqxdhOps Δ (B 192)) :
+    compLitSize (hkdfRoC K st sec) = exprLitSize sec := by
+  simp only [hkdfRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    samplePrim, asRoCache, compLitSize, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem rootRoC_size_le (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (rk dh : Expr pqxdhOps Δ (B 32)) :
+    (rootRoC K st rk dh).size ≤ rk.size + dh.size + 120 + bits K := by
+  simp only [rootRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq,
+    samplePrim, asRootRoCache, Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size]; omega
+
+private theorem rootRoC_litSize_eq (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (rk dh : Expr pqxdhOps Δ (B 32)) :
+    compLitSize (rootRoC K st rk dh) = exprLitSize rk + exprLitSize dh := by
+  simp only [rootRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq,
+    samplePrim, asRootRoCache, compLitSize, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem evalIdealRootCacheKC_size_le (K : ℕ) {Γ : List PT}
+    (irc : Expr pqxdhOps Γ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.idealRootCacheTy)
+    (sid : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionIdTy)
+    (dh : Expr pqxdhOps Γ (B 32)) :
+    (evalIdealRootCacheKC K irc sid dh).size ≤ irc.size + sid.size + dh.size + 200 + bits K := by
+  simp only [evalIdealRootCacheKC, letV, bindV, caseOptV, eFind, bytesBeq, natEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
+    eLet, eCaseSum, samplePrim, Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size]; omega
+
+private theorem evalIdealRootCacheKC_litSize_eq (K : ℕ) {Γ : List PT}
+    (irc : Expr pqxdhOps Γ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.idealRootCacheTy)
+    (sid : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionIdTy)
+    (dh : Expr pqxdhOps Γ (B 32)) :
+    compLitSize (evalIdealRootCacheKC K irc sid dh) = exprLitSize irc + exprLitSize sid + exprLitSize dh := by
+  simp only [evalIdealRootCacheKC, letV, bindV, caseOptV, eFind, bytesBeq, natEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
+    eLet, eCaseSum, samplePrim, compLitSize, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem iasMsgPlainWire_size_eq {Γ : List PT}
+    (s : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealAuthSessionTy) :
+    (iasMsgPlainWire s).size = s.size + 15 := by
+  change ((((((((((((((s.size + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1 + 0 = s.size + 15
+  omega
+
+private theorem iasMsgPlainWire_litSize_eq {Γ : List PT}
+    (s : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealAuthSessionTy) :
+    exprLitSize (iasMsgPlainWire s) = exprLitSize s := by
+  change exprLitSize s + 0 = exprLitSize s; exact Nat.add_zero _
+
+private theorem isTargetB2RootKeyE_litSize_eq {Γ : List PT}
+    (tk : Expr pqxdhOps Γ (.opt bKeyTy)) (rk : Expr pqxdhOps Γ (B 32)) :
+    exprLitSize (isTargetB2RootKeyE tk rk) = exprLitSize tk + exprLitSize rk := by
+  simp only [isTargetB2RootKeyE, eLet, eCaseOpt, eCaseSum, bytesBeq, exprLitSize, pqOpLitSize, v_litSize]; omega
+
 private theorem isTargetB2RootKeyAtomE_cost_le {Γ : List (Ty pqAtomicSig)}
     (tkE : Expr pqAtomicOps Γ (embedTy (.opt bKeyTy)))
     (rkE : Expr pqAtomicOps Γ (PB 32)) :
@@ -373,10 +465,11 @@ private theorem evalSlotRecvSchedPreKC_bounds (K_on K_ro : ℕ)
       asRoCache, asRootRoCache, m5Irc, m5Mkc,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
       v_cost, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val, List.length_nil, hB1]
-    repeat' first
-      | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-      | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
-    omega
+    clear * -
+    simp only [Nat.reduceAdd, Nat.reduceMul]
+    have hmax1L : ∀ n : ℕ, max 1 (n + 1) = n + 1 := fun n => Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le n))
+    simp only [hmax1L, add_max, max_add, max_le_iff]
+    and_intros <;> omega
   · simp [evalSlotRecvSchedPreKC, letV, bindV, caseOptV, queries_letC, Comp.queries,
       hkdfRoC_r64_eq, rootRoC_r64_eq, evalIdealRootCacheKC_r64_eq,
       samplePrim_r64_eq, queryPrim_r64_eq, r64W]
@@ -384,37 +477,37 @@ private theorem evalSlotRecvSchedPreKC_bounds (K_on K_ro : ℕ)
       hkdfRoC_prim_eq, rootRoC_prim_eq, evalIdealRootCacheKC_prim_eq,
       samplePrim_prim_eq, queryPrim_prim_eq]
     omega
-  · simp [evalSlotRecvSchedPreKC, optBKeyEqSomeE, isTargetB2RootKeyE, bKeyEq,
-      iasMsgPlainWire, iasMsgPlain, widenB, evalIdealRootCacheKC,
-      letV, bindV, caseOptV, eLet, eCaseOpt, eCaseSum, eFind, eAny, natEq,
+  · simp only [evalSlotRecvSchedPreKC, optBKeyEqSomeE, iasMsgPlainWire_size_eq,
+      letV, bindV, caseOptV, eLet, eCaseOpt, eAny, natEq,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
-      hkdfRoC, rootRoC, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq, bytesBeq,
-      sameSaltKeyE, saltBytesE, takeKB, catB, litB, samplePrim, queryPrim,
+      sameSaltKeyE, saltBytesE, takeKB, catB, litB, samplePrim, queryPrim, bytesBeq,
       ahsBase, pmrHstDec, pmrMatched?, pmrSecrets, pmrDhR, pmrAd, pmrMsg, pmrIsUncorr, pmrSameEph,
       pkmPqRatchetMsg, pkmAeadCt, iasSid, iasSpqrSalt?, iasDrKey, iasRk1, iasCk1_1, iasAd, iasAeadCt,
       asRoCache, asRootRoCache, m5Irc, m5Mkc,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      Comp.size, Expr.size, pqxdhOps_opSize_inl, v, hB1]
+      Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size, hB1]
+    have hTgt : ∀ {Γ : List PT} (tk : Expr pqxdhOps Γ (.opt bKeyTy)) (rk : Expr pqxdhOps Γ (B 32)),
+        (isTargetB2RootKeyE tk rk).size ≤ tk.size + rk.size + 30 :=
+      fun tk rk => (isTargetB2RootKeyE_size_le tk rk).1
+    repeat grw [bKeyEq_size_le]
+    repeat grw [hTgt]
+    repeat grw [hkdfRoC_size_le]
+    repeat grw [rootRoC_size_le]
+    repeat grw [evalIdealRootCacheKC_size_le]
+    simp only [Expr.size, v]
+    clear * -
     omega
-  · simp [evalSlotRecvSchedPreKC, optBKeyEqSomeE, isTargetB2RootKeyE, bKeyEq,
-      iasMsgPlainWire, iasMsgPlain, widenB, evalIdealRootCacheKC,
-      letV, bindV, caseOptV, eLet, eCaseOpt, eCaseSum, eFind, eAny, natEq,
+  · simp only [evalSlotRecvSchedPreKC, optBKeyEqSomeE, bKeyEq_litSize_eq, isTargetB2RootKeyE_litSize_eq,
+      iasMsgPlainWire_litSize_eq, hkdfRoC_litSize_eq, rootRoC_litSize_eq, evalIdealRootCacheKC_litSize_eq,
+      letV, bindV, caseOptV, eLet, eCaseOpt, eAny, natEq,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
-      hkdfRoC, rootRoC, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq, bytesBeq,
-      sameSaltKeyE, saltBytesE, takeKB, catB, litB, samplePrim, queryPrim,
+      sameSaltKeyE, saltBytesE, takeKB, catB, litB, samplePrim, queryPrim, bytesBeq,
       ahsBase, pmrHstDec, pmrMatched?, pmrSecrets, pmrDhR, pmrAd, pmrMsg, pmrIsUncorr, pmrSameEph,
       pkmPqRatchetMsg, pkmAeadCt, iasSid, iasSpqrSalt?, iasDrKey, iasRk1, iasCk1_1, iasAd, iasAeadCt,
       asRoCache, asRootRoCache, m5Irc, m5Mkc,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      compLitSize, exprLitSize, pqOpLitSize, v]
+      compLitSize, exprLitSize, pqOpLitSize, v, List.length_nil, List.length_replicate]
+    clear * -; omega
 
 private theorem evalSlotTargetForgedPrimKC_bounds {Γ : List PT}
     (mkSeed : Expr pqxdhOps Γ (B 32)) (drKey : Expr pqxdhOps Γ drKeyTy)
@@ -502,7 +595,18 @@ private theorem m5SlotRecvPrimHC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Boo
   · unfold m5SlotRecvPrimHC
     simp only [letV, bindV, caseOptV, cost_letC, cost_boolOr,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢; omega
+      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢
+    generalize (AuthM5KBaseH.prepareAuthM5RecvHC false S K_on opk mst x sh (Δ := Δ)).cost = c1 at h1C ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).cost = c2 at h2C ⊢
+    generalize (evalSlotTargetForgedPrimKC (Γ := drKeyTy :: Δd)
+      (smMkSeed (v (.zero : Var (m5SlotMetaTy :: m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _)))
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).cost = c3 at h3C ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt)
+      (.zero : Var Δt _) (v (.zero : Var (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).cost = c4 at h4C ⊢
+    generalize min K_on S.N_dh = mDh at h1C h4C ⊢
+    clear * - h1C h2C h3C h4C
+    simp only [Nat.reduceAdd, add_max, max_add, max_le_iff]
+    and_intros <;> omega
   · simp [m5SlotRecvPrimHC, letV, bindV, caseOptV, queries_letC, Comp.queries, h1R, h2R, h3R, h4R]
   · unfold m5SlotRecvPrimHC
     simp only [letV, bindV, caseOptV, queries_letC, Comp.queries] at h1P h2P h3P h4P ⊢; omega
@@ -555,7 +659,17 @@ private theorem m5SlotRecvChalHC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Boo
   · unfold m5SlotRecvChalHC
     simp only [letV, bindV, caseOptV, cost_letC, cost_liftPrimComp, cost_boolOr,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢; omega
+      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢
+    generalize (AuthM5KBaseH.prepareAuthM5RecvHC false S K_on opk mst x sh (Δ := Δ)).cost = c1 at h1C ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).cost = c2 at h2C ⊢
+    generalize (evalSlotTargetForgedChalKC (Γ := drKeyTy :: Δd)
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).cost = c3 at h3C ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt)
+      (.zero : Var Δt _) (v (.zero : Var (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).cost = c4 at h4C ⊢
+    generalize min K_on S.N_dh = mDh at h1C h4C ⊢
+    clear * - h1C h2C h3C h4C
+    simp only [Nat.reduceAdd, add_max, max_add, max_le_iff]
+    and_intros <;> omega
   · unfold m5SlotRecvChalHC
     have hLQ : ∀ {Γ' : List PT} {r' : PT} (c : Comp pqxdhOps pqPrimIface Γ' r'),
         (liftPrimComp (C := msgKeyPrfOracle) c).queries (fun _ => 0) (sampR64W tlPrfMk.hsmp) =
@@ -1068,6 +1182,38 @@ theorem prfCkRecvKindHandleCH_bounds (S : Setup) (F : AuthKindFuels) :
   have hHaltS : (Comp.ret (I := pqAuthPrimIface)
       (.pair aNoneAtomicE (.v0 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))).size ≤ 20 := by
     simp [aNoneAtomicE, Comp.size, Expr.size, Expr.v0]
+  have hDef : prfCkRecvKindHandleCH S F =
+      Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0))
+        (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
+          (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
+          (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
+          (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
+          (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
+          (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
+          (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)) := rfl
+  rw [hDef]
+  have hite_cost : ∀ {c : Comp pqAtomicOps pqAuthPrimIface [m5SlotShadowStHTy, (authCodec S).Q]
+      (.prod (authCodec S).R m5SlotShadowStHTy)} {B : ℕ},
+      c.cost ≤ B →
+      (Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0)) c).cost ≤ max 20 B + 5 := by
+    intro c B hc
+    change (slotHaltedAtomE (.fst .v0)).cost + max (Comp.ret (.pair aNoneAtomicE .v0)).cost c.cost + 1 ≤ max 20 B + 5
+    have h1 := Nat.add_le_add_right (Nat.add_le_add hCondC.le (max_le_max hHaltC hc)) 1
+    exact h1.trans (by omega)
+  have hite_size : ∀ {c : Comp pqAtomicOps pqAuthPrimIface [m5SlotShadowStHTy, (authCodec S).Q]
+      (.prod (authCodec S).R m5SlotShadowStHTy)} {B : ℕ},
+      c.size ≤ B →
+      (Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0)) c).size ≤ B + 25 := by
+    intro c B hc
+    change (slotHaltedAtomE (.fst .v0)).size + (Comp.ret (.pair aNoneAtomicE .v0)).size + c.size + 1 ≤ B + 25
+    have h1 := Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add hCondS.le hHaltS) hc) 1
+    exact h1.trans (by omega)
+  have hite_queries : ∀ {c : Comp pqAtomicOps pqAuthPrimIface [m5SlotShadowStHTy, (authCodec S).Q]
+      (.prod (authCodec S).R m5SlotShadowStHTy)} {Q : ℕ},
+      c.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q →
+      (Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0)) c).queries
+        authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
+    intro c Q hq; dsimp only [Comp.queries]; rw [Nat.zero_max]; exact hq
   refine ⟨?_, ?_, ?_⟩
   · let B0 := 248600 + 5400 * F.K_on + 42300 * min F.K_on S.N_dh + 975 * F.K_ro + (8500 * bits F.K_cap + 2100)
     have hD := dispatchAuthQ_cost_le (B := B0)
@@ -1078,59 +1224,37 @@ theorem prfCkRecvKindHandleCH_bounds (S : Setup) (F : AuthKindFuels) :
       (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
       (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
       (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)
-      (le_trans (shadowArmC_cost_le_of a1 h1C) (by omega))
-      (le_trans (shadowArmC_cost_le_of a2 h2C) (by omega))
-      (le_trans (shadowArmC_cost_le_of a3 h3C) (by omega))
-      (le_trans (shadowArmC_cost_le_of a4 h4C) (by omega))
-      (le_trans hSTC (by omega)) (le_trans hSFC (by omega))
-      (le_trans hRTC (by omega)) (le_trans hRFC (by omega))
-      (le_trans (shadowArmC_cost_le_of aRo hRoC) (by omega))
-      (le_trans (shadowArmC_cost_le_of aRt hRtC) (by omega))
-      (le_trans (shadowArmC_cost_le_of aRev hRevC) (by omega))
-      (le_trans (shadowArmC_cost_le_of a12 h12C) (by omega))
-    have hD' : (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-      (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
-      (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12) :
-      Comp pqAtomicOps pqAuthPrimIface _ (.prod (authCodec S).R m5SlotShadowStHTy)).cost ≤ _ := hD
-    clear h1C h1Q h1S h2C h2Q h2S h3C h3Q h3S h4C h4Q h4S
-      hSTC hSTQ hSTS hSFC hSFQ hSFS hRTC hRTQ hRTS hRFC hRFQ hRFS
-      hRoC hRoQ hRoS hRtC hRtQ hRtS hRevC hRevS h12C h12Q h12S hD
-    have hEq : prfCkRecvKindHandleCH S F =
-        .ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0))
-          (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-            (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
-            (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)) := rfl
-    rw [hEq]
-    simp only [Comp.cost, Expr.cost, aNoneAtomicE, Expr.v0, Expr.v1] at hD' ⊢; omega
+      (le_trans (shadowArmC_cost_le_of a1 h1C) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a2 h2C) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a3 h3C) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a4 h4C) (by clear * -; omega))
+      (le_trans hSTC (by clear * -; omega)) (le_trans hSFC (by clear * -; omega))
+      (le_trans hRTC (by clear * -; omega)) (le_trans hRFC (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of aRo hRoC) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of aRt hRtC) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of aRev hRevC) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a12 h12C) (by clear * -; omega))
+    exact (hite_cost hD).trans (by dsimp only [B0, Expr.cost, Expr.v1]; clear * -; omega)
   · have hD := dispatchAuthQ_queries_le
-      (qE := (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))
-      (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-      (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
-      (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)
-      authPrimIfacePrimQueryWeight samplerZeroQueryWeight (Q := min F.K_on S.N_dh * 23 + 33)
-      (le_trans (shadowArmC_queries_le_of a1 _ _ h1Q) (by omega))
-      (le_trans (shadowArmC_queries_le_of a2 _ _ h2Q) (by omega))
-      (le_trans (shadowArmC_queries_le_of a3 _ _ h3Q) (by omega))
-      (le_trans (shadowArmC_queries_le_of a4 _ _ h4Q) (by omega))
-      (le_trans hSTQ (by omega)) (le_trans hSFQ (by omega))
-      (le_trans hRTQ (by omega)) (le_trans hRFQ (by omega))
-      (le_trans (shadowArmC_queries_le_of aRo _ _ (le_of_eq hRoQ)) (by omega))
-      (le_trans (shadowArmC_queries_le_of aRt _ _ (le_of_eq hRtQ)) (by omega))
-      (shadowArmC_queries_le_of aRev _ _ (by simp [aRev, Comp.queries]))
-      (le_trans (shadowArmC_queries_le_of a12 _ _ h12Q) (by omega))
-    unfold prfCkRecvKindHandleCH
-    simp only [Comp.queries, Nat.zero_max]; exact hD
+        (qE := (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))
+        (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
+        (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
+        (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
+        (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
+        (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
+        (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)
+        authPrimIfacePrimQueryWeight samplerZeroQueryWeight (Q := min F.K_on S.N_dh * 23 + 33)
+        (le_trans (shadowArmC_queries_le_of a1 _ _ h1Q) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of a2 _ _ h2Q) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of a3 _ _ h3Q) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of a4 _ _ h4Q) (by clear * -; omega))
+        (le_trans hSTQ (by clear * -; omega)) (le_trans hSFQ (by clear * -; omega))
+        (le_trans hRTQ (by clear * -; omega)) (le_trans hRFQ (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of aRo _ _ (le_of_eq hRoQ)) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of aRt _ _ (le_of_eq hRtQ)) (by clear * -; omega))
+        (shadowArmC_queries_le_of aRev _ _ (by simp [aRev, Comp.queries]))
+        (le_trans (shadowArmC_queries_le_of a12 _ _ h12Q) (by clear * -; omega))
+    exact hite_queries hD
   · have hD := dispatchAuthQ_size_le_of_arms
       (qE := (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))
       (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
@@ -1148,29 +1272,7 @@ theorem prfCkRecvKindHandleCH_bounds (S : Setup) (F : AuthKindFuels) :
       (shadowArmC_size_le_of (sh := shA) aRt hRtS)
       (shadowArmC_size_le_of (sh := shA) aRev hRevS)
       (shadowArmC_size_le_of (sh := shA) a12 h12S)
-    have hD' : (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-      (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
-      (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12) :
-      Comp pqAtomicOps pqAuthPrimIface _ (.prod (authCodec S).R m5SlotShadowStHTy)).size ≤ _ := hD
-    clear h1C h1Q h1S h2C h2Q h2S h3C h3Q h3S h4C h4Q h4S
-      hSTC hSTQ hSTS hSFC hSFQ hSFS hRTC hRTQ hRTS hRFC hRFQ hRFS
-      hRoC hRoQ hRoS hRtC hRtQ hRtS hRevC hRevS h12C h12Q h12S hD
-    have hEq : prfCkRecvKindHandleCH S F =
-        .ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0))
-          (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-            (ckRecvArm_sendH S F true) (ckRecvArm_sendH S F false)
-            (ckRecvArm_recvH S F true) (ckRecvArm_recvH S F false)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)) := rfl
-    rw [hEq]
-    simp only [aNoneAtomicE, Comp.size, Expr.size, Expr.v0, Expr.v1] at hD' ⊢
-    omega
+    exact (hite_size hD).trans (by dsimp only [Expr.size, Expr.v1]; clear * -; omega)
 
 theorem prfCkRecv1KeyKindProgH_handleCost_le_RAM (S : Setup) (b : QueryBudget) :
     (prfCkRecv1KeyKindProgH S b).handle.cost ≤ stepCostBudgetRAM S b := by
@@ -1493,6 +1595,38 @@ theorem prfMkRecvKindHandleCH_bounds (S : Setup) (F : AuthKindFuels) :
   have hHaltS : (Comp.ret (I := pqPrfMkIface)
       (.pair aNoneAtomicE (.v0 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))).size ≤ 20 := by
     simp [aNoneAtomicE, Comp.size, Expr.size, Expr.v0]
+  have hDef : prfMkRecvKindHandleCH S F =
+      Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0))
+        (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
+          (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
+          (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
+          (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
+          (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
+          (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
+          (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)) := rfl
+  rw [hDef]
+  have hite_cost : ∀ {c : Comp pqAtomicOps pqPrfMkIface [m5SlotShadowStHTy, (authCodec S).Q]
+      (.prod (authCodec S).R m5SlotShadowStHTy)} {B : ℕ},
+      c.cost ≤ B →
+      (Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0)) c).cost ≤ max 20 B + 5 := by
+    intro c B hc
+    change (slotHaltedAtomE (.fst .v0)).cost + max (Comp.ret (.pair aNoneAtomicE .v0)).cost c.cost + 1 ≤ max 20 B + 5
+    have h1 := Nat.add_le_add_right (Nat.add_le_add hCondC.le (max_le_max hHaltC hc)) 1
+    exact h1.trans (by omega)
+  have hite_size : ∀ {c : Comp pqAtomicOps pqPrfMkIface [m5SlotShadowStHTy, (authCodec S).Q]
+      (.prod (authCodec S).R m5SlotShadowStHTy)} {B : ℕ},
+      c.size ≤ B →
+      (Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0)) c).size ≤ B + 25 := by
+    intro c B hc
+    change (slotHaltedAtomE (.fst .v0)).size + (Comp.ret (.pair aNoneAtomicE .v0)).size + c.size + 1 ≤ B + 25
+    have h1 := Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add hCondS.le hHaltS) hc) 1
+    exact h1.trans (by omega)
+  have hite_queries : ∀ {c : Comp pqAtomicOps pqPrfMkIface [m5SlotShadowStHTy, (authCodec S).Q]
+      (.prod (authCodec S).R m5SlotShadowStHTy)} {Q : ℕ},
+      c.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q →
+      (Comp.ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0)) c).queries
+        authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
+    intro c Q hq; dsimp only [Comp.queries]; rw [Nat.zero_max]; exact hq
   refine ⟨?_, ?_, ?_⟩
   · let B0 := 248600 + 5400 * F.K_on + 42300 * min F.K_on S.N_dh + 975 * F.K_ro + (8500 * bits F.K_cap + 2100)
     have hD := dispatchAuthQ_cost_le (B := B0)
@@ -1503,59 +1637,37 @@ theorem prfMkRecvKindHandleCH_bounds (S : Setup) (F : AuthKindFuels) :
       (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
       (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
       (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)
-      (le_trans (shadowArmC_cost_le_of a1 h1C) (by omega))
-      (le_trans (shadowArmC_cost_le_of a2 h2C) (by omega))
-      (le_trans (shadowArmC_cost_le_of a3 h3C) (by omega))
-      (le_trans (shadowArmC_cost_le_of a4 h4C) (by omega))
-      (le_trans hSTC (by omega)) (le_trans hSFC (by omega))
-      (le_trans hRTC (by omega)) (le_trans hRFC (by omega))
-      (le_trans (shadowArmC_cost_le_of aRo hRoC) (by omega))
-      (le_trans (shadowArmC_cost_le_of aRt hRtC) (by omega))
-      (le_trans (shadowArmC_cost_le_of aRev hRevC) (by omega))
-      (le_trans (shadowArmC_cost_le_of a12 h12C) (by omega))
-    have hD' : (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-      (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
-      (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12) :
-      Comp pqAtomicOps pqPrfMkIface _ (.prod (authCodec S).R m5SlotShadowStHTy)).cost ≤ _ := hD
-    clear h1C h1Q h1S h2C h2Q h2S h3C h3Q h3S h4C h4Q h4S
-      hSTC hSTQ hSTS hSFC hSFQ hSFS hRTC hRTQ hRTS hRFC hRFQ hRFS
-      hRoC hRoQ hRoS hRtC hRtQ hRtS hRevC hRevS h12C h12Q h12S hD
-    have hEq : prfMkRecvKindHandleCH S F =
-        .ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0))
-          (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-            (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
-            (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)) := rfl
-    rw [hEq]
-    simp only [Comp.cost, Expr.cost, aNoneAtomicE, Expr.v0, Expr.v1] at hD' ⊢; omega
+      (le_trans (shadowArmC_cost_le_of a1 h1C) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a2 h2C) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a3 h3C) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a4 h4C) (by clear * -; omega))
+      (le_trans hSTC (by clear * -; omega)) (le_trans hSFC (by clear * -; omega))
+      (le_trans hRTC (by clear * -; omega)) (le_trans hRFC (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of aRo hRoC) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of aRt hRtC) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of aRev hRevC) (by clear * -; omega))
+      (le_trans (shadowArmC_cost_le_of a12 h12C) (by clear * -; omega))
+    exact (hite_cost hD).trans (by dsimp only [B0, Expr.cost, Expr.v1]; clear * -; omega)
   · have hD := dispatchAuthQ_queries_le
-      (qE := (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))
-      (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-      (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
-      (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)
-      authChalIfacePrimQueryWeight samplerZeroQueryWeight (Q := min F.K_on S.N_dh * 23 + 33)
-      (le_trans (shadowArmC_queries_le_of a1 _ _ h1Q) (by omega))
-      (le_trans (shadowArmC_queries_le_of a2 _ _ h2Q) (by omega))
-      (le_trans (shadowArmC_queries_le_of a3 _ _ h3Q) (by omega))
-      (le_trans (shadowArmC_queries_le_of a4 _ _ h4Q) (by omega))
-      (le_trans hSTQ (by omega)) (le_trans hSFQ (by omega))
-      (le_trans hRTQ (by omega)) (le_trans hRFQ (by omega))
-      (le_trans (shadowArmC_queries_le_of aRo _ _ (le_of_eq hRoQ)) (by omega))
-      (le_trans (shadowArmC_queries_le_of aRt _ _ (le_of_eq hRtQ)) (by omega))
-      (shadowArmC_queries_le_of aRev _ _ (by simp [aRev, Comp.queries]))
-      (le_trans (shadowArmC_queries_le_of a12 _ _ h12Q) (by omega))
-    unfold prfMkRecvKindHandleCH
-    simp only [Comp.queries, Nat.zero_max]; exact hD
+        (qE := (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))
+        (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
+        (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
+        (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
+        (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
+        (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
+        (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)
+        authChalIfacePrimQueryWeight samplerZeroQueryWeight (Q := min F.K_on S.N_dh * 23 + 33)
+        (le_trans (shadowArmC_queries_le_of a1 _ _ h1Q) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of a2 _ _ h2Q) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of a3 _ _ h3Q) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of a4 _ _ h4Q) (by clear * -; omega))
+        (le_trans hSTQ (by clear * -; omega)) (le_trans hSFQ (by clear * -; omega))
+        (le_trans hRTQ (by clear * -; omega)) (le_trans hRFQ (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of aRo _ _ (le_of_eq hRoQ)) (by clear * -; omega))
+        (le_trans (shadowArmC_queries_le_of aRt _ _ (le_of_eq hRtQ)) (by clear * -; omega))
+        (shadowArmC_queries_le_of aRev _ _ (by simp [aRev, Comp.queries]))
+        (le_trans (shadowArmC_queries_le_of a12 _ _ h12Q) (by clear * -; omega))
+    exact hite_queries hD
   · have hD := dispatchAuthQ_size_le_of_arms
       (qE := (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _))
       (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
@@ -1573,29 +1685,7 @@ theorem prfMkRecvKindHandleCH_bounds (S : Setup) (F : AuthKindFuels) :
       (shadowArmC_size_le_of (sh := shA) aRt hRtS)
       (shadowArmC_size_le_of (sh := shA) aRev hRevS)
       (shadowArmC_size_le_of (sh := shA) a12 h12S)
-    have hD' : (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-      (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-      (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
-      (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-      (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12) :
-      Comp pqAtomicOps pqPrfMkIface _ (.prod (authCodec S).R m5SlotShadowStHTy)).size ≤ _ := hD
-    clear h1C h1Q h1S h2C h2Q h2S h3C h3Q h3S h4C h4Q h4S
-      hSTC hSTQ hSTS hSFC hSFQ hSFS hRTC hRTQ hRTS hRFC hRFQ hRFS
-      hRoC hRoQ hRoS hRtC hRtQ hRtS hRevC hRevS h12C h12Q h12S hD
-    have hEq : prfMkRecvKindHandleCH S F =
-        .ite (slotHaltedAtomE (.fst .v0)) (.ret (.pair aNoneAtomicE .v0))
-          (AuthCoreK.dispatchAuthQ (Expr.v1 : Expr pqAtomicOps [m5SlotShadowStHTy, (authCodec S).Q] _)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a1) (AuthShadowWrapH.shadowArmC (sh := shA) a2)
-            (AuthShadowWrapH.shadowArmC (sh := shA) a3) (AuthShadowWrapH.shadowArmC (sh := shA) a4)
-            (mkRecvArm_sendH S F true) (mkRecvArm_sendH S F false)
-            (mkRecvArm_recvH S F true) (mkRecvArm_recvH S F false)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRo) (AuthShadowWrapH.shadowArmC (sh := shA) aRt)
-            (AuthShadowWrapH.shadowArmC (sh := shA) aRev) (AuthShadowWrapH.shadowArmC (sh := shA) a12)) := rfl
-    rw [hEq]
-    simp only [aNoneAtomicE, Comp.size, Expr.size, Expr.v0, Expr.v1] at hD' ⊢
-    omega
+    exact (hite_size hD).trans (by dsimp only [Expr.size, Expr.v1]; clear * -; omega)
 
 theorem prfMkRecv1KeyKindProgH_handleCost_le_RAM (S : Setup) (b : QueryBudget) :
     (prfMkRecv1KeyKindProgH S b).handle.cost ≤ stepCostBudgetRAM S b := by

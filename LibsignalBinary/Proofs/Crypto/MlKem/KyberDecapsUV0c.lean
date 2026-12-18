@@ -100,6 +100,58 @@ private def c1LoopSpanAtom : CodeAtom :=
     bytes := kyber_slice_bytes% kyberDecapsNeonAtom 0xbd00 0x02d4
     relocs := slice_atom_relocs% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xbd00 0x02d4 }
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem c1Win_eq :
+    c1LoopSpanAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xbd00).take 0x2d4 :=
+  fast_slice_eq rfl rfl
+
+private theorem c1Win_len : c1LoopSpanAtom.bytes.length = 0x2d4 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem c1_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0xbd00 ≤ start := by decide)
+    (hbnd : start - 0xbd00 + len ≤ 0x2d4 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0xbd00) c1LoopSpanAtom.bytes)).isSome = true := by rfl) :
+    sub = (kyberDecapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := c1LoopSpanAtom.bytes) (start := start - 0xbd00) (len := len) hlen hm
+  rw [c1Win_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0xbd00 + (start - 0xbd00) = start by omega] at hsub
+  exact hsub
+
+private theorem c1_call26_word {off : Nat}
+    (hge : 0xbd00 ≤ off := by decide)
+    (hbnd : off - 0xbd00 + 4 ≤ 0x2d4 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0xbd00) c1LoopSpanAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake := c1_slice_eq (sub := (c1LoopSpanAtom.bytes.drop (off - 0xbd00)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, c1Win_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((c1LoopSpanAtom.bytes.drop (off - 0xbd00)).take 4) ((c1LoopSpanAtom.bytes.drop (off - 0xbd00)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      Arm64.word32OfBytesLE xs k = Arm64.word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [Arm64.word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw kyberDecapsNeonAtom.bytes off, ← htake, ← hw c1LoopSpanAtom.bytes (off - 0xbd00),
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private theorem c1LoopSpanAtom_ok :
     checkSubCodeAtom kyberDecapsNeonAtom c1LoopSpanAtom 0xbd00 = true := by decide +kernel
 
@@ -163,7 +215,7 @@ private theorem step_c1_ser11_iter_post {onExit : ProcessOutcome → Prop} {pl :
     hx29_S, hv8_S, hv9_S, hv10_S, hv11_S, hv12_S⟩
   -- 6. `bfa0..bfb4`: `memcpy(spF + 0x8380, spF + 0x84e0, 352)`
   rw [show rbS11 = { rbS11 with sp := spF } by cases rbS11; dsimp only at hsp_S; subst hsp_S; rfl]
-  refine enter_dec_subAtom 5646 0xbfa0 0x14 c1Mc4Bytes ?_
+  refine enter_dec_subAtom 5646 0xbfa0 0x14 c1Mc4Bytes (hbs := c1_slice_eq) ?_
   ntt768_chunk_steps to 0x14
   refine exit_dec_subAtom 5646 0xbfa0 0x14 0xbfb4 c1Mc4Bytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -187,7 +239,7 @@ private theorem step_c1_ser11_iter_post {onExit : ProcessOutcome → Prop} {pl :
     (memcpyUninitSimdSpec_frameX30 .full (compressAndEncode 11 uSpec))
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbfb4) rfl
     (kyberCtx_memcpy_uninit_simd_ok hpl .full (compressAndEncode 11 uSpec))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_4]; exact hsp_al)
+    (hndef := rfl) (hw0 := c1_call26_word) (hsp := by rw [hsp_4]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSimdSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSimdSpec]
@@ -214,7 +266,7 @@ private theorem step_c1_ser11_iter_post {onExit : ProcessOutcome → Prop} {pl :
     rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   rw [show rb4 = { rb4 with sp := spF, x22 := BitVec.ofNat 64 (352 * k), x27 := spF + 0x6100#64 }
       by cases rb4; dsimp only at hsp_r4 hx22_r4 hx27_r4; subst hsp_r4 hx22_r4 hx27_r4; rfl]
-  refine enter_dec_subAtom 5647 0xbfb8 0x10 c1Mc5Bytes ?_
+  refine enter_dec_subAtom 5647 0xbfb8 0x10 c1Mc5Bytes (hbs := c1_slice_eq) ?_
   ntt768_chunk_steps to 0x10
   refine exit_dec_subAtom 5647 0xbfb8 0x10 0xbfc8 c1Mc5Bytes rfl ?_
   simp only [hadd_norm]
@@ -239,7 +291,7 @@ private theorem step_c1_ser11_iter_post {onExit : ProcessOutcome → Prop} {pl :
     (memcpyUninitSimdSpec_frameX30 .full (compressAndEncode 11 uSpec))
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbfc8) rfl
     (kyberCtx_memcpy_uninit_simd_ok hpl .full (compressAndEncode 11 uSpec))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_5]; exact hsp_al)
+    (hndef := rfl) (hw0 := c1_call26_word) (hsp := by rw [hsp_5]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSimdSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSimdSpec]
@@ -377,7 +429,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         x23 := BitVec.ofNat 64 k, x24 := spF + 0x8170#64, x25 := 0x160#64,
         x26 := spF + 0x84e0#64, x27 := spF + 0x6100#64, x29 := spF + 0x8830#64 }
       by cases rb; simp_all]
-  refine enter_dec_subAtom 5642 0xbd00 0x14 c1Mc1Bytes ?_
+  refine enter_dec_subAtom 5642 0xbd00 0x14 c1Mc1Bytes (hbs := c1_slice_eq) ?_
   ntt768_chunk_steps to 0x14
   refine exit_dec_subAtom 5642 0xbd00 0x14 0xbd14 c1Mc1Bytes rfl ?_
   simp only [hadd_norm]
@@ -402,7 +454,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (memcpyUninitSimdSpec_frameX30 .full uBs)
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbd14) rfl
     (kyberCtx_memcpy_uninit_simd_ok hpl .full uBs)
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_1]; exact hsp_al)
+    (hndef := rfl) (hw0 := c1_call26_word) (hsp := by rw [hsp_1]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSimdSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSimdSpec]
@@ -420,7 +472,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   -- 2. `bd18..bd2c`: `memcpy(spF + 0x8170, spF + 0x7770, 520)`
   have hsp_r1 : rb1.sp = spF := by rw [hcs1.sp_eq]; exact hsp_1
   rw [show rb1 = { rb1 with sp := spF } by cases rb1; simp_all]
-  refine enter_dec_subAtom 5643 0xbd18 0x14 c1Mc2Bytes ?_
+  refine enter_dec_subAtom 5643 0xbd18 0x14 c1Mc2Bytes (hbs := c1_slice_eq) ?_
   ntt768_chunk_steps to 0x14
   refine exit_dec_subAtom 5643 0xbd18 0x14 0xbd2c c1Mc2Bytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -443,7 +495,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (memcpyUninitSimdSpec_frameX30 .full (hdr8 ++ uBs))
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbd2c) rfl
     (kyberCtx_memcpy_uninit_simd_ok hpl .full (hdr8 ++ uBs))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_2]; exact hsp_al)
+    (hndef := rfl) (hw0 := c1_call26_word) (hsp := by rw [hsp_2]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSimdSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSimdSpec]
@@ -464,7 +516,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   have hx24_r2 : rb2.x24 = spF + 0x8170#64 := by
     rw [hcs2.x24_eq]; subst hrbA2; dsimp only; rw [hcs1.x24_eq]; subst hrbA1; rfl
   rw [show rb2 = { rb2 with sp := spF, x24 := spF + 0x8170#64 } by cases rb2; simp_all]
-  refine enter_dec_subAtom 5644 0xbd30 0x10 c1Mc3Bytes ?_
+  refine enter_dec_subAtom 5644 0xbd30 0x10 c1Mc3Bytes (hbs := c1_slice_eq) ?_
   ntt768_chunk_steps to 0x10
   refine exit_dec_subAtom 5644 0xbd30 0x10 0xbd40 c1Mc3Bytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -488,7 +540,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (memcpyUninitSimdSpec_frameX30 .full uBs)
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbd40) rfl
     (kyberCtx_memcpy_uninit_simd_ok hpl .full uBs)
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_3]; exact hsp_al)
+    (hndef := rfl) (hw0 := c1_call26_word) (hsp := by rw [hsp_3]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSimdSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSimdSpec]
@@ -542,7 +594,7 @@ theorem step_c1_ser11_iter {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         x26 := spF + 0x84e0#64, x27 := spF + 0x6100#64, x28 := BitVec.ofNat 64 k,
         x29 := spF + 0x8830#64, simd := rb.simd } by cases rb3; simp_all]
   dsimp only [c1Ser11Spills, uninitSlots, Nat.reduceAdd, BitVec.ofNat_eq_ofNat, sepConj_emp]
-  refine enter_dec_subAtom 5645 0xbd44 0x80 c1PreSerBytes ?_
+  refine enter_dec_subAtom 5645 0xbd44 0x80 c1PreSerBytes (hbs := c1_slice_eq) ?_
   ntt768_chunk_steps to 0x08
   sym_branch hbeq4
   · exfalso

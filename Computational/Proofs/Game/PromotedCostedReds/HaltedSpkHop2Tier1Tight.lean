@@ -295,8 +295,13 @@ theorem max_hop2StepTrackC_cost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : Re
   have hbQep1 : bits qep ≤ bits qep' := bits_mono hqep
   have hbQep2 : bits (qep + 1) ≤ bits qep' + 1 :=
     (bits_succ_le qep).trans (Nat.add_le_add_right (bits_mono hqep) 1)
-  have hbk : bits k ≤ 4 := (bits_mono (by bound_solve : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-  bound_solve
+  have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
+  generalize (hop2StepTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).cost = cStep at hstep ⊢
+  generalize bits qep = b1 at hstep hbQep1
+  generalize bits (qep + 1) = b2 at hstep hbQep2
+  generalize bits qep' = b3 at hbQep1 hbQep2 ⊢
+  generalize bits k = bk at hstep hbk
+  omega
 
 theorem cost_hop2InitBodyTrackC_tight (k : ℕ) :
     (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 70000 := by

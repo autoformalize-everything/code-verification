@@ -1152,7 +1152,7 @@ private theorem checkBundleSpkHonIdealGdhC_eval (S : Setup) (b : QueryBudget)
         simp only [spkBundleEntryToVal, h1, h2, h3, Bool.true_or, Bool.false_or, Bool.and_true,
           Bool.and_false, ↓reduceIte, Bool.false_eq_true,
           embedPrim_pure_gdh]
-      all_goals first | rfl | exact ih
+      all_goals exact ih
 
 private theorem eval_sampleMsgKeys80GdhC {Δ : List (Ty pqSig)} (env : Env Δ) :
     (sampleMsgKeys80GdhC (Γ := Δ)).eval env = msgKeysToVal <$> unifGdh sampleMessageKeys80 := by
@@ -1554,7 +1554,490 @@ private theorem recvSimInv_online_upd {S : Setup} {b : QueryBudget} {U V : Bytes
 
 /-! ## `send` arm simulation (`sendOPK` and `sendNoOPK`) -/
 
-set_option maxHeartbeats 2400000 in
+set_option maxHeartbeats 1200000 in
+private theorem recvHandle_send_leg_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
+    {uIdx bIdx : ℕ} {c : Fin 4 → ℕ} {stAtom : a1g2RecvShadowStTy.denote}
+    {stSh : FgAuthM5RecvSimState S} (opk : Bool) (t : AuthQuery S) (sid : SessionId S)
+    (u : Fin S.N_id) (iVal : ℕ) (bu : PreKeyBundleInput) (m0 m1 : Bytes)
+    (hon : authSimPred S 0 t)
+    (hSid : (if opk then (Sum.inl (u.val, iVal) : _root_.SignalPqxdh.LegacyCosted.sidT.denote)
+             else Sum.inr (Sum.inl (u.val, iVal))) = sessionIdToVal sid)
+    (hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
+    (hInv : RecvSimInv S b U V uIdx bIdx c stAtom stSh)
+    {β : Type}
+    (kA : authRespAtomicTy.denote × a1g2RecvShadowStTy.denote → OracleComp GdhSignSimSpec β)
+    (kS : AuthResponse × FgAuthM5RecvSimState S → OracleComp GdhSignSimSpec β)
+    (hK : ∀ pA pS, (authCodec S).rdec t pA.1 = pS.1 →
+      RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t) pA.2 pS.2 →
+      kA pA = kS pS) :
+    let F := AuthKindFuels.ofBudget S b
+    let wrapA (r : (Ty.prod authRespTy (.prod fgSimTy (.prod sessAuxLegTy m5RecvExtraTy))).denote) :
+        authRespAtomicTy.denote × a1g2RecvShadowStTy.denote :=
+      let rv := embedVal (.prod authRespTy (.prod fgSimTy (.prod sessAuxLegTy m5RecvExtraTy))) r
+      (rv.1, (((stAtom.1.1.1.1, rv.2.1), stAtom.1.1.2),
+        (rv.2.2.1.1, rv.2.2.1.2.1, auxFgRoAvl stAtom.1.2,
+         rv.2.2.1.2.2.1, rv.2.2.1.2.2.2, auxFgRootRoAvl stAtom.1.2, auxRawAvl stAtom.1.2)), rv.2.2.2)
+    liftGdhToSign ((fgM5RecvSendShadowLegC S F opk).eval
+      (.cons (fgSimToVal stSh.sim,
+        ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+          (auxFgCtr stAtom.1.2,
+            (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2), auxFgRootCtr stAtom.1.2))),
+          ((stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs),
+            (u.val, (iVal, (preKeyBundleToVal bu, (m0, m1))))))) .nil)) >>= (fun r => kA (wrapA r)) =
+      (if (if opk then bu.opkB?.isNone else bu.opkB?.isSome) then pure (.noneResp, stSh)
+       else liftGdhToSign (fgAuthM5RecvSendGdh S b.q_total sid u bu m0 m1 stSh)) >>= kS := by
+  intro F wrapA
+  have hOnBnd := hInv.shadow_inv.counter_inv.online_step_bounds hon hroom
+  have hWrapFst : ∀ r, (wrapA r).1 = embedVal authRespTy r.1 := fun _ => rfl
+  have hWrapEx : ∀ r, projVal m5RecvExtraTy (wrapA r).2.2 = r.2.2.2 := fun r => by
+    dsimp only [wrapA]; exact projVal_embedVal m5RecvExtraTy r.2.2.2
+  have hRetNone :
+      kA (wrapA (authRespToVal .noneResp,
+        (fgSimToVal stSh.sim,
+          ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+            (auxFgCtr stAtom.1.2,
+              (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2), auxFgRootCtr stAtom.1.2))),
+           (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs))))) =
+      kS (.noneResp, stSh) := by
+    refine hK _ _ (rdec_embed_authResp S t .noneResp) ?_
+    have hEqAtom : (wrapA (authRespToVal .noneResp,
+        (fgSimToVal stSh.sim,
+          ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+            (auxFgCtr stAtom.1.2,
+              (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2), auxFgRootCtr stAtom.1.2))),
+           (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs))))).2 = stAtom := by
+      rcases stAtom with ⟨⟨⟨⟨pa, sim⟩, sigB⟩, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, ex⟩
+      have h1 : embedVal fgSimTy (fgSimToVal stSh.sim) = sim := by rw [← hInv.sim_eq, embedVal_projVal]
+      have h2 : embedVal m5RecvExtraTy (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs) = ex := by
+        rw [← hInv.extra_eq, embedVal_projVal]
+      have h3 : embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS) = fgS :=
+        embedVal_projVal _ fgS
+      have h4 : embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS) = rtS :=
+        embedVal_projVal _ rtS
+      change ((((pa, embedVal fgSimTy (fgSimToVal stSh.sim)), sigB),
+        (embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS), fgC, fgAvl,
+          embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS), rtC, rtAvl, rawAvl)),
+        embedVal m5RecvExtraTy (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs)) = _
+      rw [h1, h2, h3, h4]
+    rw [hEqAtom]
+    exact hInv.bump_unchanged t hroom
+  have hC0 : c 0 + 1 ≤ F.K_on := by simpa [F, AuthKindFuels.ofBudget, authSimBounds] using hroom 0 hon
+  have hBaseOn := hInv.base_online_val
+  have hPrinLen : stSh.sim.base.principals.length ≤ F.K_on := by
+    have := hBaseOn.principals_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hSpkLen : stSh.sim.base.spkBundles.length ≤ F.K_on := by
+    have := hBaseOn.spkBundles_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hOpkLen : stSh.sim.base.opkEntries.length ≤ F.K_on := by
+    have := hBaseOn.opkEntries_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hUsedSLen : stSh.sim.base.usedSendSessions.length ≤ F.K_on := by
+    have := hBaseOn.usedSendSessions_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hPowsLen : stSh.sim.advKeyPows.length ≤ F.K_on := by have := hInv.pows_len; omega
+  have hSidEval : ∀ {Γu Γi Δ' : List (Ty pqSig)} (uV : Var Γu .nat) (iV : Var Γi .nat)
+      [Ext Γu Δ'] [Ext Γi Δ'] (ρ' : Env Δ'),
+      (v uV).eval ρ' = u.val → (v iV).eval ρ' = iVal →
+      ((if opk then (.inl (.pair (v uV) (v iV)) : Expr pqxdhOps Δ' _root_.SignalPqxdh.LegacyCosted.sidT)
+        else .inr (.inl (.pair (v uV) (v iV)))).eval ρ') = sessionIdToVal sid := by
+    intro Γu Γi Δ' uV iV _ _ ρ' hu hi
+    cases opk <;> simp only [↓reduceIte, Bool.false_eq_true, Expr.eval, hu, hi] at hSid ⊢ <;> exact hSid
+  have hGuardEval : ∀ {Γx Δ' : List (Ty pqSig)}
+      (xV : Var Γx _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendQTy)
+      [Ext Γx Δ'] (ρ' : Env Δ'),
+      (v xV).eval ρ' = (u.val, (iVal, (preKeyBundleToVal bu, (m0, m1)))) →
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendGuardE opk (v xV)).eval ρ' =
+        (if opk then bu.opkB?.isNone else bu.opkB?.isSome) := by
+    intro Γx Δ' xV _ ρ' hx
+    cases opk <;> cases hB : bu.opkB? <;>
+      simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendGuardE, Expr.boolNot,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isSomeE, Expr.eval, buOpkB, hx,
+        preKeyBundleToVal, _root_.SignalPqxdh.LegacyCosted.bundleV, hB,
+        Option.isNone, Option.isSome, ↓reduceIte, Bool.false_eq_true, Bool.not_false, Bool.not_true]
+  simp only [fgM5RecvSendShadowLegC, fgM5RecvSendShadowC, letV, Comp.eval_letC]
+  rw [comp_eval_iteC_of_eq (v := if opk then bu.opkB?.isNone else bu.opkB?.isSome) _ _ _ _ (hGuardEval _ _ rfl)]
+  by_cases hG : (if opk then bu.opkB?.isNone else bu.opkB?.isSome) = true
+  · simp only [hG, ↓reduceIte, Comp.eval, Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
+    exact hRetNone
+  simp only [hG, Bool.false_eq_true, ↓reduceIte]
+  rw [hSidEval _ _ _ rfl rfl]
+  unfold fgAuthM5RecvSendGdh
+  dsimp only
+  rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
+      (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
+    from fun _ _ _ _ => rfl]
+  simp only [Expr.eval, eval_natEq, Expr.eval_bytesLen, v, Ext.step_wk, Ext.refl_wk,
+    Env.get_vz, Env.get_vs]
+  by_cases hLen : (m0.length != m1.length) = true
+  · have hEqF : (!(m0.length == m1.length)) = true := by simpa [bne] using hLen
+    simp only [hLen, hEqF, ↓reduceIte, Comp.eval, Expr.eval, Env.get_vz, Env.get_vs,
+      liftGdhToSign_pure, pure_bind]
+    exact hRetNone
+  · have hEqT : (!(m0.length == m1.length)) = false := by
+      have := Bool.eq_false_iff.mpr hLen; simpa [bne] using this
+    simp only [hLen, hEqT, Bool.false_eq_true, ↓reduceIte]
+    rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
+        (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
+      from fun _ _ _ _ => rfl]
+    have hUsedTake : (stSh.sim.base.usedSendSessions.map sessionIdToVal).take F.K_on =
+        stSh.sim.base.usedSendSessions.map sessionIdToVal :=
+      List.take_of_length_le (by simpa using hUsedSLen)
+    simp only [eAny, Expr.anyBounded, Expr.eval, stUsedS, fsBase, fgSimToVal, authStateToVal,
+      Env.get_vz, Env.get_vs, hUsedTake]
+    erw [sidAny_eval S stSh.sim.base.usedSendSessions sid]
+    by_cases hUsed : stSh.sim.base.usedSendSessions.contains sid = true
+    · simp only [hUsed, ↓reduceIte, Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs,
+        liftGdhToSign_pure, pure_bind]
+      exact hRetNone
+    · simp only [hUsed, Bool.false_eq_true, ↓reduceIte]
+      have hPrinTake : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).take F.K_on =
+          stSh.sim.base.principals.map (Prod.map id principalEntryToVal) :=
+        List.take_of_length_le (by simpa using hPrinLen)
+      have hFindU : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).find?
+          (fun e => e.1 == u.val) =
+          (stSh.sim.base.principals.find? (fun (idx, _) => idx == u.val)).map
+            (Prod.map id principalEntryToVal) := by
+        rw [List.find?_map]; congr 1
+      simp only [caseOptV, eFind, Expr.findBounded, Comp.caseOptC, Comp.eval, Expr.eval,
+        eval_natEq, Env.get_vz, Env.get_vs, stPrin,
+        hPrinTake, hFindU]
+      cases hU : stSh.sim.base.principals.find? (fun (idx, _) => idx == u.val) with
+      | none =>
+        simp only [Option.map_none, liftGdhToSign_pure, pure_bind]
+        exact hRetNone
+      | some pu =>
+        rcases pu with ⟨uKey, uEntry⟩
+        simp only [Option.map_some, Comp.eval, bindV, Comp.eval_liftChal]
+        rw [findHonestC_kon_eval S b _ _ _ stSh.sim.base rfl hPrinLen]
+        simp only [buIkB, Expr.eval, Env.get_vz, Env.get_vs, embedPrim_map_gdh,
+          bind_map_left, liftGdhToSign_bind, bind_assoc]
+        refine bind_congr fun peerPrincipal? => ?_
+        let isFreshPeer : Bool := match peerPrincipal? with
+          | some (_, pEntry) => !pEntry.corrupted | none => false
+        simp only [Comp.eval_letC]
+        have hFreshVal : ∀ {Γ' : List (Ty pqSig)} (ρ' : Env Γ'),
+            (eCaseOpt (Expr.var (.vz : Var (.opt (.prod .nat _root_.SignalPqxdh.Security.ReductionDsl.principalEntryTy) :: Γ') _))
+              (Expr.litBool false)
+              (fun p => (peCorrupted (Expr.var p).snd).boolNot)).eval
+              (.cons (Option.map (Prod.map id principalEntryToVal) peerPrincipal?) ρ') =
+            isFreshPeer := by
+          intro _ _; rcases peerPrincipal? with _ | ⟨_, pE⟩ <;> rfl
+        rw [hFreshVal]
+        rw [comp_eval_iteC_of_eq (v := !isFreshPeer && (m0 != m1)) _ _ _ _
+          (by simp [Expr.eval, Expr.eval_bytesBeq, bne])]
+        refine lift_ite_bind_congr_bool
+          (by cases peerPrincipal? <;> rfl)
+          (fun _ => by
+            simp only [Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]; exact hRetNone)
+          (fun _ => ?_)
+        · simp only [comp_eval_bind_eq, Comp.eval_liftChal]
+          rw [koskBundleOkPowsC_kon_eval S b _ _ _ _ stSh.sim.base stSh.sim.advKeyPows bu
+            rfl rfl rfl hPrinLen hSpkLen hOpkLen hPowsLen]
+          simp only [liftGdhToSign_bind, bind_assoc]
+          refine bind_congr fun koskOk => ?_
+          rw [comp_eval_iteC_of_eq (v := !koskOk) _ _ _ _ rfl]
+          by_cases hKosk : (!koskOk) = true
+          · simp only [hKosk, ↓reduceIte, Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]
+            exact hRetNone
+          · simp only [hKosk, Bool.false_eq_true, ↓reduceIte, comp_eval_bind_eq,
+              Comp.eval_liftChal, eval_sampleBytes32C_gdh, liftGdhToSign_bind, bind_assoc]
+            refine bind_congr fun ekASk => bind_congr fun kemCoins =>
+              bind_congr fun ephASk => bind_congr fun spqrCoins => ?_
+            rw [resolveSigPkC_kon_eval S b _ _ _ stSh.sim.base rfl hPrinLen]
+            refine bind_congr fun sigPkB => ?_
+            simp only [eval_queryPrimC, encEC_eval, encKEM_eval,
+              Expr.eval, Env.get_vz, Env.get_vs]
+            refine bind_congr fun v1 => bind_congr fun v2 => ?_
+            rw [comp_eval_iteC_of_eq (v := !(v1 && v2)) _ _ _ _
+              (by cases v1 <;> cases v2 <;> rfl)]
+            by_cases hV : (!(v1 && v2)) = true
+            · simp only [hV, ↓reduceIte, Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]
+              exact hRetNone
+            · simp only [hV, Bool.false_eq_true, ↓reduceIte, comp_eval_bind_eq,
+                eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
+                liftGdhToSign_bind, bind_assoc]
+              refine bind_congr fun enc? => ?_
+              rw [comp_eval_caseOpt_eq]
+              simp only [Expr.eval, Env.get_vz]
+              cases enc? with
+              | none =>
+                simp only [Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]; exact hRetNone
+              | some sc =>
+                rcases sc with ⟨ss, kemCt⟩
+                simp only [comp_eval_bind_eq, eval_queryPrimC, Expr.eval,
+                  Env.get_vz, Env.get_vs, liftGdhToSign_bind, bind_assoc]
+                refine bind_congr fun ekAPk => bind_congr fun ephAPk => ?_
+                rw [checkBundleProvExactGdhC_eval S b _ _ _ stSh.sim.base bu rfl rfl
+                  hPrinLen hSpkLen hOpkLen]
+                simp only [liftGdhToSign_map, bind_map_left]
+                refine bind_congr fun prov => ?_
+                rcases prov with ⟨spkHon, opkHon, pqspkHon⟩
+                rw [checkBundleSpkHonIdealGdhC_eval S b _ _ _ stSh.sim.base bu rfl rfl
+                  hPrinLen hSpkLen]
+                refine bind_congr fun spkHonIdeal => ?_
+                simp only [Comp.eval_letC]
+                rw [comp_eval_iteC_of_eq
+                  (v := isFreshPeer || (peerPrincipal?.isSome && spkHonIdeal && pqspkHon)) _ _ _ _
+                  (by rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
+                      · rfl
+                      · cases corr <;> cases spkHonIdeal <;> cases pqspkHon <;> rfl)]
+                let msgPlain := if isFreshPeer then (if stSh.sim.base.secb then m1 else m0) else m0
+                let se : AuthInitiatorEntry S := {
+                  sid := sid, peerIkPk := bu.ikB, peerSpkPk := bu.spkB
+                  peerOpkPk? := bu.opkB?.map Prod.snd, peerPqspkPk := bu.pqspkB
+                  spkHonest := spkHon, opkHonest := false, pqspkHonest := pqspkHon
+                  ekASk := ekASk, ephASk := ephASk, fresh := isFreshPeer
+                  challenged := isFreshPeer && (m0 != m1) }
+                let base' : AuthState S := { stSh.sim.base with
+                  sessions := se :: stSh.sim.base.sessions
+                  usedSendSessions := sid :: stSh.sim.base.usedSendSessions }
+                have hBaseAtom' : AuthBaseAtomOnlineBounded (c 0 + 1)
+                    (embedVal authStateTy (authStateToVal base')) := by
+                  rw [AuthBaseAtomOnlineBounded.iff_embedVal]
+                  exact
+                    { principals_le := Nat.le_succ_of_le hBaseOn.principals_le
+                      spkBundles_le := Nat.le_succ_of_le hBaseOn.spkBundles_le
+                      opkEntries_le := Nat.le_succ_of_le hBaseOn.opkEntries_le
+                      sessions_le := Nat.succ_le_succ hBaseOn.sessions_le
+                      usedSendSessions_le := Nat.succ_le_succ hBaseOn.usedSendSessions_le
+                      usedRecvOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvOPK_le
+                      usedRecvNoOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvNoOPK_le
+                      seenKyberBaseKeys_le := Nat.le_succ_of_le hBaseOn.seenKyberBaseKeys_le
+                      sentOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentOPKEvents_le
+                      sentNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentNoOPKEvents_le
+                      recvdOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdOPKEvents_le
+                      recvdNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdNoOPKEvents_le
+                      advKeys_le := Nat.le_succ_of_le hBaseOn.advKeys_le }
+                have hGrowBase : _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.AGrow
+                    stSh.sim { stSh.sim with base := base' } :=
+                  agrow_mk (h4 := by simp [base']) (h5 := by simp [base'])
+                refine lift_ite_bind_congr_bool
+                  (by rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
+                      · rfl
+                      · cases corr <;> cases spkHonIdeal <;> cases pqspkHon <;> rfl)
+                  (fun _ => ?_) (fun _ => ?_)
+                · -- Ideal send branch
+                  simp only [Comp.eval_letC, Comp.eval, eval_sampleDrKey96C_gdh,
+                    eval_sampleBytes32C_gdh,
+                    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE_evalHs,
+                    bind_map_left, liftGdhToSign_bind, bind_assoc]
+                  refine bind_congr fun drKey => bind_congr fun rk1 => bind_congr fun ck1_0 =>
+                    bind_congr fun mkSeed => bind_congr fun ck1_1 => ?_
+                  simp only [eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs]
+                  refine bind_congr fun sp? => ?_
+                  cases sp? with
+                  | none =>
+                    simp only [liftGdhToSign_pure, pure_bind]
+                    exact hRetNone
+                  | some sp =>
+                    rcases sp with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩
+                    dsimp only
+                    rw [eval_sampleMsgKeys80GdhC]
+                    simp only [_root_.SignalPqxdh.LegacyCosted.PTag.dec,
+                      bind_map_left, liftGdhToSign_bind, bind_assoc]
+                    refine bind_congr fun mk => bind_congr fun aeadCt => ?_
+                    simp only [liftGdhToSign_pure, pure_bind]
+                    let ad := firstMsgAD uEntry.ikAPk bu.ikB ephAPk pqRatchetMsg
+                    let hdr : HandshakeHdr := {
+                      ikAPk := uEntry.ikAPk, ekAPk := ekAPk, spkId := bu.spkId
+                      opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
+                    let wm : PreKeyMsg := {
+                      hdr := hdr, ephAPk := ephAPk, pqRatchetMsg := pqRatchetMsg, aeadCt := aeadCt }
+                    let idealE : IdealAuthSession S := {
+                      sid := sid, ikAPk := uEntry.ikAPk, peerIkPk := bu.ikB, peerSpkPk := bu.spkB
+                      peerOpkPk? := bu.opkB?.map Prod.snd, ekAPk := ekAPk, peerPqspkPk := bu.pqspkB
+                      kemCt := kemCt, ephAPk := ephAPk, spqrSalt? := spqrSalt?,
+                      pqRatchetMsg := pqRatchetMsg, ad := ad, aeadCt := aeadCt, msgPlain := msgPlain,
+                      drKey := drKey, rk1 := rk1, ck1_0 := ck1_0, mkSeed := mkSeed, ck1_1 := ck1_1,
+                      deriveMessageKeys := mk }
+                    let sim' : FgAuthSimState S := { stSh.sim with base := base' }
+                    let stSh' : FgAuthM5RecvSimState S :=
+                      { stSh with sim := sim', idealSessions := idealE :: stSh.idealSessions }
+                    let respSh : AuthResponse :=
+                      if peerPrincipal?.isSome then .sendFreshResp wm
+                      else .sendUnfreshResp drKey rk1 ck1_1 wm
+                    refine Eq.trans ?_ (show kS (respSh, stSh') = _ from by
+                      rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
+                      · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+                          liftGdhToSign_pure, pure_bind]; rfl
+                      · cases corr <;>
+                          (simp only [Option.isSome_some, ↓reduceIte,
+                            liftGdhToSign_pure, pure_bind]; rfl))
+                    have hStateInv : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote)
+                        (exVal : m5RecvExtraTy.denote),
+                        sVal = fgSimToVal sim' →
+                        exVal = (idealAuthSessionToVal idealE ::
+                          stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs) →
+                        RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
+                          (wrapA (r1, (sVal,
+                            ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+                              (auxFgCtr stAtom.1.2,
+                                (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
+                                  auxFgRootCtr stAtom.1.2))),
+                             exVal)))).2 stSh' := by
+                      intro r1 sVal exVal hS hE; subst hS hE
+                      have hAuxEq : (wrapA (r1, (fgSimToVal sim',
+                          ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+                            (auxFgCtr stAtom.1.2,
+                              (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
+                                auxFgRootCtr stAtom.1.2))),
+                           (idealAuthSessionToVal idealE ::
+                             stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs))))).2.1.2 =
+                          stAtom.1.2 := by
+                        rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩
+                        change (embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS),
+                          fgC, fgAvl,
+                          embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS),
+                          rtC, rtAvl, rawAvl) = _
+                        rw [embedVal_projVal, embedVal_projVal]
+                      exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl
+                        (by rw [hWrapEx]; rfl) rfl rfl rfl
+                        hBaseAtom' (Nat.le_succ _) hGrowBase (by rw [hAuxEq])
+                        (by rw [hAuxEq]; exact hInv.fgShadow_mono)
+                        (by rw [hAuxEq]; exact hInv.rootShadow_mono)
+                        (Nat.succ_le_succ hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len)
+                    refine hK _ (respSh, stSh') ?_
+                      (hStateInv _ _ _
+                        (by
+                          rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;>
+                            rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩ <;>
+                            (try cases corr) <;> rfl)
+                        (by rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl))
+                    · rw [hWrapFst]
+                      refine Eq.trans
+                        (congrArg (fun x => (authCodec S).rdec t (embedVal authRespTy x)) ?_)
+                        (rdec_embed_authResp S t respSh)
+                      rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;>
+                        cases peerPrincipal? <;> rfl
+                · -- Non-ideal send branch
+                  simp only [Comp.eval_letC, Comp.eval, Comp.eval_liftChal,
+                    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE_evalHs]
+                  rw [lookupSpkSkC_kon_eval S b _ _ _ stSh.sim.base stSh.sim.advKeyPows _
+                    rfl rfl hSpkLen hPowsLen]
+                  simp only [liftGdhToSign_bind, bind_assoc]
+                  refine bind_congr fun spkSk => ?_
+                  rw [twoSideC_eval]
+                  simp only [q4, Expr.litBytes, Expr.eval, Env.get_vz, Env.get_vs,
+                    buSpkB, liftGdhToSign_map, bind_map_left]
+                  refine bind_congr fun p1 => ?_
+                  rw [twoSideC_eval]
+                  simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
+                  refine bind_congr fun p2 => ?_
+                  rw [twoSideC_eval]
+                  simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
+                  refine bind_congr fun p3 => ?_
+                  rw [twoSideOptC_eval]
+                  simp only [liftGdhToSign_map, bind_map_left]
+                  refine lift_bind_congr_eq
+                    (by rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl) fun p4? => ?_
+                  refine patchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRo := c 1)
+                    _ _ _ _ _ (auxFgRoAvl stAtom.1.2) p1 p2 p3 p4? ss stSh.sim.fgL
+                    rfl rfl hOnBnd.2.1
+                    (by simpa [fsL, saFgSess, saFgCtr, fgSimToVal, Expr.eval, Env.get_vz, Env.get_vs]
+                      using hInv.fgShadow_embed)
+                    _ _ fun drA drS hDkEq hFgLEq hFgSh' hFgLen => ?_
+                  simp only [eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs]
+                  refine bind_congr fun dhR => ?_
+                  rw [mkSecretPosC_eval]
+                  simp only [liftGdhToSign_map, bind_map_left]
+                  refine bind_congr fun posR => ?_
+                  refine rootPatchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRoot := c 2)
+                    _ _ _ _ _ _ (auxFgRootRoAvl stAtom.1.2) drS.1.rootKey posR stSh.sim.fgRootL
+                    (by simp [Expr.eval, hDkEq]) rfl rfl hOnBnd.2.2.1
+                    (by simpa [fsRootL, saRootSess, saRootCtr, fgSimToVal, Expr.eval,
+                      Env.get_vz, Env.get_vs] using hInv.rootShadow_embed)
+                    _ _ fun rkA rkS hRkEq hRtLEq hRtSh' hRtLen => ?_
+                  have hAuxP : ∀ (r1 : authRespTy.denote) (sV : fgSimTy.denote),
+                      (wrapA (r1, (sV, ((drA.2.2.1, (drA.2.2.2, rkA.2.2)),
+                        (stSh.idealSessions.map idealAuthSessionToVal,
+                          (u.val, bu.spkB) :: stSh.sendRecs))))).2.1.2 =
+                        (embedVal (.list seqFgEntryTy) drA.2.2.1, drA.2.2.2, auxFgRoAvl stAtom.1.2,
+                          embedVal (.list seqRootEntryTy) rkA.2.2.1, rkA.2.2.2, auxFgRootRoAvl stAtom.1.2,
+                          auxRawAvl stAtom.1.2) := fun _ _ => by
+                    rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩; rfl
+                  rw [hRkEq, hDkEq]
+                  refine bind_congr fun mkSeed => bind_congr fun ck1_1 => bind_congr fun sp? => ?_
+                  cases sp? with
+                  | none =>
+                    simp only [liftGdhToSign_pure, pure_bind]
+                    let simP : FgAuthSimState S :=
+                      { stSh.sim with fgL := drS.2, fgRootL := rkS.2 }
+                    let stShP : FgAuthM5RecvSimState S :=
+                      { stSh with sim := simP, sendRecs := (u.val, bu.spkB) :: stSh.sendRecs }
+                    have hStateInvP : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
+                        sVal = fgSimToVal simP →
+                        RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
+                          (wrapA (r1, (sVal, ((drA.2.2.1, (drA.2.2.2, rkA.2.2)),
+                            (stSh.idealSessions.map idealAuthSessionToVal,
+                              (u.val, bu.spkB) :: stSh.sendRecs))))).2 stShP := by
+                      intro r1 sVal hS; subst hS
+                      exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl
+                        (by rw [hWrapEx]) rfl rfl rfl
+                        hInv.base_online_succ (Nat.le_succ _) agrow_mk
+                        (by rw [hAuxP])
+                        (by rw [hAuxP]; simpa only [stShP, simP, auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
+                        (by rw [hAuxP]; simpa only [stShP, simP, auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
+                        (Nat.le_succ_of_le hInv.ideal_len) (Nat.succ_le_succ hInv.sendRecs_len)
+                    refine hK _ (.noneResp, stShP)
+                      (by rw [hWrapFst]; exact rdec_embed_authResp S t .noneResp)
+                      (hStateInvP _ _ (by simp only [fgSimToVal, simP, hFgLEq, hRtLEq]; rfl))
+                  | some sp =>
+                    rcases sp with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩
+                    dsimp only
+                    simp only [_root_.SignalPqxdh.LegacyCosted.PTag.dec, liftGdhToSign_bind, bind_assoc]
+                    refine bind_congr fun mk => bind_congr fun aeadCt => ?_
+                    simp only [liftGdhToSign_pure, pure_bind]
+                    let ad := firstMsgAD uEntry.ikAPk bu.ikB ephAPk pqRatchetMsg
+                    let hdr : HandshakeHdr := {
+                      ikAPk := uEntry.ikAPk, ekAPk := ekAPk, spkId := bu.spkId
+                      opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
+                    let wm : PreKeyMsg := {
+                      hdr := hdr, ephAPk := ephAPk, pqRatchetMsg := pqRatchetMsg, aeadCt := aeadCt }
+                    let sim' : FgAuthSimState S :=
+                      { stSh.sim with base := base', fgL := drS.2, fgRootL := rkS.2 }
+                    let stSh' : FgAuthM5RecvSimState S :=
+                      { stSh with sim := sim', sendRecs := (u.val, bu.spkB) :: stSh.sendRecs }
+                    let respSh : AuthResponse :=
+                      if peerPrincipal?.isSome then .sendFreshResp wm
+                      else .sendUnfreshResp drS.1 rkS.1.1 ck1_1 wm
+                    refine Eq.trans ?_ (show kS (respSh, stSh') = _ from by
+                      rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
+                      · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+                          liftGdhToSign_pure, pure_bind]; rfl
+                      · cases corr <;>
+                          (simp only [Option.isSome_some, ↓reduceIte,
+                            liftGdhToSign_pure, pure_bind]; rfl))
+                    refine hK _ (respSh, stSh') ?_ ?_
+                    · rw [hWrapFst]
+                      refine Eq.trans
+                        (congrArg (fun x => (authCodec S).rdec t (embedVal authRespTy x)) ?_)
+                        (rdec_embed_authResp S t respSh)
+                      rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> cases peerPrincipal?
+                      · change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl
+                          (drA.1, rkA.1.1, ck1_1, preKeyMsgToVal wm))))))) = _
+                        rw [hDkEq, hRkEq]; rfl
+                      · rfl
+                      · change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl
+                          (drA.1, rkA.1.1, ck1_1, preKeyMsgToVal wm))))))) = _
+                        rw [hDkEq, hRkEq]; rfl
+                      · rfl
+                    · have hStateInv' : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
+                          sVal = fgSimToVal sim' →
+                          RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
+                            (wrapA (r1, (sVal, ((drA.2.2.1, (drA.2.2.2, rkA.2.2)),
+                              (stSh.idealSessions.map idealAuthSessionToVal,
+                                (u.val, bu.spkB) :: stSh.sendRecs))))).2 stSh' := by
+                        intro r1 sVal hS; subst hS
+                        exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl
+                          (by rw [hWrapEx]) rfl rfl rfl
+                          hBaseAtom' (Nat.le_succ _) hGrowBase
+                          (by rw [hAuxP])
+                          (by rw [hAuxP]; simpa only [stSh', sim', auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
+                          (by rw [hAuxP]; simpa only [stSh', sim', auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
+                          (Nat.le_succ_of_le hInv.ideal_len) (Nat.succ_le_succ hInv.sendRecs_len)
+                      refine hStateInv' _ _ (Prod.ext ?_ (Prod.ext hFgLEq (Prod.ext hRtLEq rfl)))
+                      rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;>
+                        rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩ <;>
+                        (try cases corr) <;> rfl
+
+attribute [local irreducible] AuthGapDhKRecv.fgM5RecvSendShadowLegC in
 private theorem recvHandle_send_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
     {uIdx bIdx : ℕ} {c : Fin 4 → ℕ} {stAtom : a1g2RecvShadowStTy.denote}
     {stSh : FgAuthM5RecvSimState S} (opk : Bool)
@@ -1586,14 +2069,6 @@ private theorem recvHandle_send_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
     dsimp only at i hroom hK ⊢
     let t : AuthQuery S := by first | exact AuthQuery.sendOPK u i bu m0 m1 | exact AuthQuery.sendNoOPK u i bu m0 m1
     let sid : SessionId S := by first | exact SessionId.sendOPK u i | exact SessionId.sendNoOPK u i
-    have hon : authSimPred S 0 t := trivial
-    have hOnBnd := hInv.shadow_inv.counter_inv.online_step_bounds hon hroom
-    have h3 : c 3 + 1 ≤ b.q_total := hroom 3 trivial
-    have hBump3 : bumpPred (authSimPred S) c t 3 = c 3 + 1 := by simp [bumpPred, authSimPred]
-    have hBump0 : bumpPred (authSimPred S) c t 0 = c 0 + 1 := by simp [bumpPred, hon]
-    have hSub : b.q_total - c 3 = (b.q_total - (c 3 + 1)) + 1 := by omega
-    have hAgStep : AgInv2 b.q_total ((b.q_total - (c 3 + 1)) + 1) ⟨stSh.sim, stSh.sigBudget⟩ :=
-      hSub ▸ hInv.ag_inv
     have hDisp := dispatchAuthQ_eval_qenc .v1
       (.cons stAtom (.cons ((authCodec S).qenc t) .nil)) t rfl
       (a1gRecvLiftA1gArm (a1gArm_initPrin F)) (a1gRecvLiftA1gArm (a1gArm_corrupt F))
@@ -1639,463 +2114,12 @@ private theorem recvHandle_send_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
         exact Prod.ext hInv.sim_eq (Prod.ext rfl (Prod.ext hInv.extra_eq
           (Prod.ext rfl (Prod.ext rfl (Prod.ext hBuEq rfl)))))
       erw [hProjArg]
-      let wrapA (r : (Ty.prod authRespTy (.prod fgSimTy (.prod sessAuxLegTy m5RecvExtraTy))).denote) :
-          authRespAtomicTy.denote × a1g2RecvShadowStTy.denote :=
-        let rv := embedVal (.prod authRespTy (.prod fgSimTy (.prod sessAuxLegTy m5RecvExtraTy))) r
-        (rv.1,
-          (((stAtom.1.1.1.1, rv.2.1), stAtom.1.1.2),
-            (auxPutSessSliceE (.snd (.fst (.v2 : Expr pqAtomicOps
-              [embedTy (.prod authRespTy (.prod fgSimTy (.prod sessAuxLegTy m5RecvExtraTy))),
-               authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))
-              (.fst (.snd (.snd .v0)))).eval (.cons rv ρ)),
-          rv.2.2.2)
-      have hWrapFst : ∀ r, (wrapA r).1 = embedVal authRespTy r.1 := fun _ => rfl
-      have hWrapEx : ∀ r, projVal m5RecvExtraTy (wrapA r).2.2 = r.2.2.2 := fun r => by
-        dsimp only [wrapA]; exact projVal_embedVal m5RecvExtraTy r.2.2.2
-      have hRetNone :
-          kA (wrapA (authRespToVal .noneResp,
-            (fgSimToVal stSh.sim,
-              ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-                (auxFgCtr stAtom.1.2,
-                  (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2), auxFgRootCtr stAtom.1.2))),
-               (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs))))) =
-          kS (.noneResp, stSh) := by
-        refine hK _ _ (rdec_embed_authResp S t .noneResp) ?_
-        have hEqAtom : (wrapA (authRespToVal .noneResp,
-            (fgSimToVal stSh.sim,
-              ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-                (auxFgCtr stAtom.1.2,
-                  (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2), auxFgRootCtr stAtom.1.2))),
-               (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs))))).2 = stAtom := by
-          rcases stAtom with ⟨⟨⟨⟨pa, sim⟩, sigB⟩, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, ex⟩
-          have h1 : embedVal fgSimTy (fgSimToVal stSh.sim) = sim := by rw [← hInv.sim_eq, embedVal_projVal]
-          have h2 : embedVal m5RecvExtraTy (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs) = ex := by
-            rw [← hInv.extra_eq, embedVal_projVal]
-          have h3 : embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS) = fgS :=
-            embedVal_projVal _ fgS
-          have h4 : embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS) = rtS :=
-            embedVal_projVal _ rtS
-          dsimp only [wrapA, auxPutSessSliceE, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
-            auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, Expr.eval, Expr.v0, Expr.v2, Env.get, ρ]
-          change ((((pa, embedVal fgSimTy (fgSimToVal stSh.sim)), sigB),
-            (embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS), fgC, fgAvl,
-              embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS), rtC, rtAvl, rawAvl)),
-            embedVal m5RecvExtraTy (stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs)) = _
-          rw [h1, h2, h3, h4]
-        rw [hEqAtom]
-        exact hInv.bump_unchanged t hroom
-      have hC0 : c 0 + 1 ≤ F.K_on := by simpa [F, AuthKindFuels.ofBudget, authSimBounds] using hroom 0 hon
-      have hBaseOn := hInv.base_online_val
-      have hPrinLen : stSh.sim.base.principals.length ≤ F.K_on := by
-        have := hBaseOn.principals_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hSpkLen : stSh.sim.base.spkBundles.length ≤ F.K_on := by
-        have := hBaseOn.spkBundles_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hOpkLen : stSh.sim.base.opkEntries.length ≤ F.K_on := by
-        have := hBaseOn.opkEntries_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hUsedSLen : stSh.sim.base.usedSendSessions.length ≤ F.K_on := by
-        have := hBaseOn.usedSendSessions_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hPowsLen : stSh.sim.advKeyPows.length ≤ F.K_on := by have := hInv.pows_len; omega
-      have hSimEq2 : (embedVal fgSimTy (fgSimToVal stSh.sim)).2 = stAtom.1.1.1.2.2 := by
-        have hEq : embedVal fgSimTy (fgSimToVal stSh.sim) = stAtom.1.1.1.2 := by
-          rw [← hInv.sim_eq, embedVal_projVal]
-        exact congrArg Prod.snd hEq
       dsimp only [fgAuthM5RecvStep]
-      change liftGdhToSign ((fgM5RecvSendShadowLegC S F _).eval _) >>= (fun r => kA (wrapA r)) = _
-      simp only [fgM5RecvSendShadowLegC, fgM5RecvSendShadowC, letV, Comp.eval_letC]
-      rw [comp_eval_iteC_of_eq
-        (v := match t with | .sendOPK _ _ _ _ _ => bu.opkB?.isNone | _ => bu.opkB?.isSome) _ _ _ _
-        (by
-          dsimp only [t, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendGuardE, Expr.boolNot,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isSomeE]
-          simp only [Expr.eval, buOpkB, preKeyBundleToVal,
-            _root_.SignalPqxdh.LegacyCosted.bundleV, v, Ext.step_wk, Ext.refl_wk,
-            Env.get_vz, Env.get_vs]
-          cases bu.opkB? <;> rfl)]
-      by_cases hG : (match t with | .sendOPK _ _ _ _ _ => bu.opkB?.isNone | _ => bu.opkB?.isSome) = true
-      · dsimp only [t] at hG ⊢
-        simp only [hG, ↓reduceIte, Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]; exact hRetNone
-      dsimp only [t] at hG ⊢
-      simp only [hG, Bool.false_eq_true, ↓reduceIte]
-      unfold fgAuthM5RecvSendGdh
-      dsimp only
-      rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
-          (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
-        from fun _ _ _ _ => rfl]
-      simp only [Expr.eval, eval_natEq, Expr.eval_bytesLen, v, Ext.step_wk, Ext.refl_wk,
-        Env.get_vz, Env.get_vs]
-      by_cases hLen : (m0.length != m1.length) = true
-      · have hEqF : (!(m0.length == m1.length)) = true := by simpa [bne] using hLen
-        simp only [hLen, hEqF, ↓reduceIte, Comp.eval, Expr.eval, Env.get_vz, Env.get_vs,
-          liftGdhToSign_pure, pure_bind]
-        exact hRetNone
-      · have hEqT : (!(m0.length == m1.length)) = false := by
-          have := Bool.eq_false_iff.mpr hLen; simpa [bne] using this
-        simp only [hLen, hEqT, Bool.false_eq_true, ↓reduceIte]
-        rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
-            (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
-          from fun _ _ _ _ => rfl]
-        have hUsedTake : (stSh.sim.base.usedSendSessions.map sessionIdToVal).take F.K_on =
-            stSh.sim.base.usedSendSessions.map sessionIdToVal :=
-          List.take_of_length_le (by simpa using hUsedSLen)
-        simp only [eAny, Expr.anyBounded, Expr.eval, stUsedS, fsBase, fgSimToVal, authStateToVal,
-          Env.get_vz, Env.get_vs, hUsedTake]
-        erw [sidAny_eval S stSh.sim.base.usedSendSessions sid]
-        by_cases hUsed : stSh.sim.base.usedSendSessions.contains sid = true
-        · have hUsed' := hUsed; simp only [sid] at hUsed'
-          simp only [hUsed, hUsed', ↓reduceIte, Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs,
-            liftGdhToSign_pure, pure_bind]
-          exact hRetNone
-        · have hUsed' := hUsed; simp only [sid] at hUsed'
-          simp only [hUsed, hUsed', Bool.false_eq_true, ↓reduceIte]
-          have hPrinTake : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).take F.K_on =
-              stSh.sim.base.principals.map (Prod.map id principalEntryToVal) :=
-            List.take_of_length_le (by simpa using hPrinLen)
-          have hFindU : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).find?
-              (fun e => e.1 == u.val) =
-              (stSh.sim.base.principals.find? (fun (idx, _) => idx == u.val)).map
-                (Prod.map id principalEntryToVal) := by
-            rw [List.find?_map]; congr 1
-          simp only [caseOptV, eFind, Expr.findBounded, Comp.caseOptC, Comp.eval, Expr.eval,
-            eval_natEq, Env.get_vz, Env.get_vs, stPrin, 
-            hPrinTake, hFindU]
-          cases hU : stSh.sim.base.principals.find? (fun (idx, _) => idx == u.val) with
-          | none =>
-            simp only [Option.map_none, liftGdhToSign_pure, pure_bind]
-            exact hRetNone
-          | some pu =>
-            rcases pu with ⟨uKey, uEntry⟩
-            simp only [Option.map_some, Comp.eval, bindV, Comp.eval_liftChal]
-            rw [findHonestC_kon_eval S b _ _ _ stSh.sim.base rfl hPrinLen]
-            simp only [buIkB, Expr.eval, Env.get_vz, Env.get_vs, embedPrim_map_gdh,
-              bind_map_left, liftGdhToSign_bind, bind_assoc]
-            refine bind_congr fun peerPrincipal? => ?_
-            let isFreshPeer : Bool := match peerPrincipal? with
-              | some (_, pEntry) => !pEntry.corrupted | none => false
-            simp only [Comp.eval_letC]
-            have hFreshVal : ∀ {Γ' : List (Ty pqSig)} (ρ' : Env Γ'),
-                (eCaseOpt (Expr.var (.vz : Var (.opt (.prod .nat _root_.SignalPqxdh.Security.ReductionDsl.principalEntryTy) :: Γ') _))
-                  (Expr.litBool false)
-                  (fun p => (peCorrupted (Expr.var p).snd).boolNot)).eval
-                  (.cons (Option.map (Prod.map id principalEntryToVal) peerPrincipal?) ρ') =
-                isFreshPeer := by
-              intro _ _; rcases peerPrincipal? with _ | ⟨_, pE⟩ <;> rfl
-            rw [hFreshVal]
-            rw [comp_eval_iteC_of_eq (v := !isFreshPeer && (m0 != m1)) _ _ _ _
-              (by simp [Expr.eval, Expr.eval_bytesBeq, bne])]
-            refine lift_ite_bind_congr_bool
-              (by cases peerPrincipal? <;> rfl)
-              (fun _ => by
-                simp only [Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]; exact hRetNone)
-              (fun _ => ?_)
-            · simp only [comp_eval_bind_eq, Comp.eval_liftChal]
-              rw [koskBundleOkPowsC_kon_eval S b _ _ _ _ stSh.sim.base stSh.sim.advKeyPows bu
-                rfl rfl rfl hPrinLen hSpkLen hOpkLen hPowsLen]
-              simp only [liftGdhToSign_bind, bind_assoc]
-              refine bind_congr fun koskOk => ?_
-              rw [comp_eval_iteC_of_eq (v := !koskOk) _ _ _ _ rfl]
-              by_cases hKosk : (!koskOk) = true
-              · simp only [hKosk, ↓reduceIte, Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]
-                exact hRetNone
-              · simp only [hKosk, Bool.false_eq_true, ↓reduceIte, comp_eval_bind_eq,
-                  Comp.eval_liftChal, eval_sampleBytes32C_gdh, liftGdhToSign_bind, bind_assoc]
-                refine bind_congr fun ekASk => bind_congr fun kemCoins =>
-                  bind_congr fun ephASk => bind_congr fun spqrCoins => ?_
-                rw [resolveSigPkC_kon_eval S b _ _ _ stSh.sim.base rfl hPrinLen]
-                refine bind_congr fun sigPkB => ?_
-                simp only [eval_queryPrimC, encEC_eval, encKEM_eval,
-                  Expr.eval, Env.get_vz, Env.get_vs]
-                refine bind_congr fun v1 => bind_congr fun v2 => ?_
-                rw [comp_eval_iteC_of_eq (v := !(v1 && v2)) _ _ _ _
-                  (by cases v1 <;> cases v2 <;> rfl)]
-                by_cases hV : (!(v1 && v2)) = true
-                · simp only [hV, ↓reduceIte, Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]
-                  exact hRetNone
-                · simp only [hV, Bool.false_eq_true, ↓reduceIte, comp_eval_bind_eq,
-                    eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
-                    liftGdhToSign_bind, bind_assoc]
-                  refine bind_congr fun enc? => ?_
-                  rw [comp_eval_caseOpt_eq]
-                  simp only [Expr.eval, Env.get_vz]
-                  cases enc? with
-                  | none =>
-                    simp only [Comp.eval, Expr.eval, liftGdhToSign_pure, pure_bind]; exact hRetNone
-                  | some sc =>
-                    rcases sc with ⟨ss, kemCt⟩
-                    simp only [comp_eval_bind_eq, eval_queryPrimC, Expr.eval,
-                      Env.get_vz, Env.get_vs, liftGdhToSign_bind, bind_assoc]
-                    refine bind_congr fun ekAPk => bind_congr fun ephAPk => ?_
-                    rw [checkBundleProvExactGdhC_eval S b _ _ _ stSh.sim.base bu rfl rfl
-                      hPrinLen hSpkLen hOpkLen]
-                    simp only [liftGdhToSign_map, bind_map_left]
-                    refine bind_congr fun prov => ?_
-                    rcases prov with ⟨spkHon, opkHon, pqspkHon⟩
-                    rw [checkBundleSpkHonIdealGdhC_eval S b _ _ _ stSh.sim.base bu rfl rfl
-                      hPrinLen hSpkLen]
-                    refine bind_congr fun spkHonIdeal => ?_
-                    simp only [Comp.eval_letC]
-                    rw [comp_eval_iteC_of_eq
-                      (v := isFreshPeer || (peerPrincipal?.isSome && spkHonIdeal && pqspkHon)) _ _ _ _
-                      (by rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
-                          · rfl
-                          · cases corr <;> cases spkHonIdeal <;> cases pqspkHon <;> rfl)]
-                    let msgPlain := if isFreshPeer then (if stSh.sim.base.secb then m1 else m0) else m0
-                    let se : AuthInitiatorEntry S := {
-                      sid := sid, peerIkPk := bu.ikB, peerSpkPk := bu.spkB
-                      peerOpkPk? := bu.opkB?.map Prod.snd, peerPqspkPk := bu.pqspkB
-                      spkHonest := spkHon, opkHonest := false, pqspkHonest := pqspkHon
-                      ekASk := ekASk, ephASk := ephASk, fresh := isFreshPeer
-                      challenged := isFreshPeer && (m0 != m1) }
-                    let base' : AuthState S := { stSh.sim.base with
-                      sessions := se :: stSh.sim.base.sessions
-                      usedSendSessions := sid :: stSh.sim.base.usedSendSessions }
-                    have hBaseAtom' : AuthBaseAtomOnlineBounded (c 0 + 1)
-                        (embedVal authStateTy (authStateToVal base')) := by
-                      rw [AuthBaseAtomOnlineBounded.iff_embedVal]
-                      exact
-                        { principals_le := Nat.le_succ_of_le hBaseOn.principals_le
-                          spkBundles_le := Nat.le_succ_of_le hBaseOn.spkBundles_le
-                          opkEntries_le := Nat.le_succ_of_le hBaseOn.opkEntries_le
-                          sessions_le := Nat.succ_le_succ hBaseOn.sessions_le
-                          usedSendSessions_le := Nat.succ_le_succ hBaseOn.usedSendSessions_le
-                          usedRecvOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvOPK_le
-                          usedRecvNoOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvNoOPK_le
-                          seenKyberBaseKeys_le := Nat.le_succ_of_le hBaseOn.seenKyberBaseKeys_le
-                          sentOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentOPKEvents_le
-                          sentNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentNoOPKEvents_le
-                          recvdOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdOPKEvents_le
-                          recvdNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdNoOPKEvents_le
-                          advKeys_le := Nat.le_succ_of_le hBaseOn.advKeys_le }
-                    have hGrowBase : _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.AGrow
-                        stSh.sim { stSh.sim with base := base' } :=
-                      agrow_mk (h4 := by simp [base']) (h5 := by simp [base'])
-                    refine lift_ite_bind_congr_bool
-                      (by rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
-                          · rfl
-                          · cases corr <;> cases spkHonIdeal <;> cases pqspkHon <;> rfl)
-                      (fun _ => ?_) (fun _ => ?_)
-                    · -- Ideal send branch
-                      simp only [Comp.eval_letC, Comp.eval, eval_sampleDrKey96C_gdh,
-                        eval_sampleBytes32C_gdh,
-                        _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE_evalHs,
-                        bind_map_left, liftGdhToSign_bind, bind_assoc]
-                      refine bind_congr fun drKey => bind_congr fun rk1 => bind_congr fun ck1_0 =>
-                        bind_congr fun mkSeed => bind_congr fun ck1_1 => ?_
-                      simp only [eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs]
-                      refine bind_congr fun sp? => ?_
-                      cases sp? with
-                      | none =>
-                        simp only [liftGdhToSign_pure, pure_bind]
-                        exact hRetNone
-                      | some sp =>
-                        rcases sp with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩
-                        dsimp only
-                        rw [eval_sampleMsgKeys80GdhC]
-                        simp only [_root_.SignalPqxdh.LegacyCosted.PTag.dec,
-                          bind_map_left, liftGdhToSign_bind, bind_assoc]
-                        refine bind_congr fun mk => bind_congr fun aeadCt => ?_
-                        simp only [liftGdhToSign_pure, pure_bind]
-                        let ad := firstMsgAD uEntry.ikAPk bu.ikB ephAPk pqRatchetMsg
-                        let hdr : HandshakeHdr := {
-                          ikAPk := uEntry.ikAPk, ekAPk := ekAPk, spkId := bu.spkId
-                          opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
-                        let wm : PreKeyMsg := {
-                          hdr := hdr, ephAPk := ephAPk, pqRatchetMsg := pqRatchetMsg, aeadCt := aeadCt }
-                        let idealE : IdealAuthSession S := {
-                          sid := sid, ikAPk := uEntry.ikAPk, peerIkPk := bu.ikB, peerSpkPk := bu.spkB
-                          peerOpkPk? := bu.opkB?.map Prod.snd, ekAPk := ekAPk, peerPqspkPk := bu.pqspkB
-                          kemCt := kemCt, ephAPk := ephAPk, spqrSalt? := spqrSalt?,
-                          pqRatchetMsg := pqRatchetMsg, ad := ad, aeadCt := aeadCt, msgPlain := msgPlain,
-                          drKey := drKey, rk1 := rk1, ck1_0 := ck1_0, mkSeed := mkSeed, ck1_1 := ck1_1,
-                          deriveMessageKeys := mk }
-                        let sim' : FgAuthSimState S := { stSh.sim with base := base' }
-                        let stSh' : FgAuthM5RecvSimState S :=
-                          { stSh with sim := sim', idealSessions := idealE :: stSh.idealSessions }
-                        let respSh : AuthResponse :=
-                          if peerPrincipal?.isSome then .sendFreshResp wm
-                          else .sendUnfreshResp drKey rk1 ck1_1 wm
-                        refine Eq.trans ?_ (show kS (respSh, stSh') = _ from by
-                          rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
-                          · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-                              liftGdhToSign_pure, pure_bind]; rfl
-                          · cases corr <;>
-                              (simp only [Option.isSome_some, ↓reduceIte,
-                                liftGdhToSign_pure, pure_bind]; rfl))
-                        have hStateInv : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote)
-                            (exVal : m5RecvExtraTy.denote),
-                            sVal = fgSimToVal sim' →
-                            exVal = (idealAuthSessionToVal idealE ::
-                              stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs) →
-                            RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
-                              (wrapA (r1, (sVal,
-                                ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-                                  (auxFgCtr stAtom.1.2,
-                                    (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
-                                      auxFgRootCtr stAtom.1.2))),
-                                 exVal)))).2 stSh' := by
-                          intro r1 sVal exVal hS hE; subst hS hE
-                          have hAuxEq : (wrapA (r1, (fgSimToVal sim',
-                              ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-                                (auxFgCtr stAtom.1.2,
-                                  (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
-                                    auxFgRootCtr stAtom.1.2))),
-                               (idealAuthSessionToVal idealE ::
-                                 stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs))))).2.1.2 =
-                              stAtom.1.2 := by
-                            rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩
-                            change (embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS),
-                              fgC, fgAvl,
-                              embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS),
-                              rtC, rtAvl, rawAvl) = _
-                            rw [embedVal_projVal, embedVal_projVal]
-                          exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl
-                            (by rw [hWrapEx]; rfl) rfl rfl rfl
-                            hBaseAtom' (Nat.le_succ _) hGrowBase (by rw [hAuxEq])
-                            (by rw [hAuxEq]; exact hInv.fgShadow_mono)
-                            (by rw [hAuxEq]; exact hInv.rootShadow_mono)
-                            (Nat.succ_le_succ hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len)
-                        refine hK _ (respSh, stSh') ?_
-                          (hStateInv _ _ _
-                            (by
-                              rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;>
-                                rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩ <;>
-                                (try cases corr) <;> rfl)
-                            (by rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl))
-                        · rw [hWrapFst]
-                          refine Eq.trans
-                            (congrArg (fun x => (authCodec S).rdec t (embedVal authRespTy x)) ?_)
-                            (rdec_embed_authResp S t respSh)
-                          rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;>
-                            cases peerPrincipal? <;> rfl
-                    · -- Non-ideal send branch
-                      simp only [Comp.eval_letC, Comp.eval, Comp.eval_liftChal,
-                        _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE_evalHs]
-                      rw [lookupSpkSkC_kon_eval S b _ _ _ stSh.sim.base stSh.sim.advKeyPows _
-                        rfl rfl hSpkLen hPowsLen]
-                      simp only [liftGdhToSign_bind, bind_assoc]
-                      refine bind_congr fun spkSk => ?_
-                      rw [twoSideC_eval]
-                      simp only [q4, Expr.litBytes, Expr.eval, Env.get_vz, Env.get_vs,
-                        buSpkB, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun p1 => ?_
-                      rw [twoSideC_eval]
-                      simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun p2 => ?_
-                      rw [twoSideC_eval]
-                      simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun p3 => ?_
-                      rw [twoSideOptC_eval]
-                      simp only [liftGdhToSign_map, bind_map_left]
-                      refine lift_bind_congr_eq
-                        (by rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl) fun p4? => ?_
-                      refine patchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRo := c 1)
-                        _ _ _ _ _ (auxFgRoAvl stAtom.1.2) p1 p2 p3 p4? ss stSh.sim.fgL
-                        rfl rfl hOnBnd.2.1
-                        (by simpa [fsL, saFgSess, saFgCtr, fgSimToVal, Expr.eval, Env.get_vz, Env.get_vs]
-                          using hInv.fgShadow_embed)
-                        _ _ fun drA drS hDkEq hFgLEq hFgSh' hFgLen => ?_
-                      simp only [eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs]
-                      refine bind_congr fun dhR => ?_
-                      rw [mkSecretPosC_eval]
-                      simp only [liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun posR => ?_
-                      refine rootPatchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRoot := c 2)
-                        _ _ _ _ _ _ (auxFgRootRoAvl stAtom.1.2) drS.1.rootKey posR stSh.sim.fgRootL
-                        (by simp [Expr.eval, hDkEq]) rfl rfl hOnBnd.2.2.1
-                        (by simpa [fsRootL, saRootSess, saRootCtr, fgSimToVal, Expr.eval,
-                          Env.get_vz, Env.get_vs] using hInv.rootShadow_embed)
-                        _ _ fun rkA rkS hRkEq hRtLEq hRtSh' hRtLen => ?_
-                      have hAuxP : ∀ (r1 : authRespTy.denote) (sV : fgSimTy.denote),
-                          (wrapA (r1, (sV, ((drA.2.2.1, (drA.2.2.2, rkA.2.2)),
-                            (stSh.idealSessions.map idealAuthSessionToVal,
-                              (u.val, bu.spkB) :: stSh.sendRecs))))).2.1.2 =
-                            (embedVal (.list seqFgEntryTy) drA.2.2.1, drA.2.2.2, auxFgRoAvl stAtom.1.2,
-                              embedVal (.list seqRootEntryTy) rkA.2.2.1, rkA.2.2.2, auxFgRootRoAvl stAtom.1.2,
-                              auxRawAvl stAtom.1.2) := fun _ _ => by
-                        rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩; rfl
-                      rw [hRkEq, hDkEq]
-                      refine bind_congr fun mkSeed => bind_congr fun ck1_1 => bind_congr fun sp? => ?_
-                      cases sp? with
-                      | none =>
-                        simp only [liftGdhToSign_pure, pure_bind]
-                        let simP : FgAuthSimState S :=
-                          { stSh.sim with fgL := drS.2, fgRootL := rkS.2 }
-                        let stShP : FgAuthM5RecvSimState S :=
-                          { stSh with sim := simP, sendRecs := (u.val, bu.spkB) :: stSh.sendRecs }
-                        have hStateInvP : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
-                            sVal = fgSimToVal simP →
-                            RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
-                              (wrapA (r1, (sVal, ((drA.2.2.1, (drA.2.2.2, rkA.2.2)),
-                                (stSh.idealSessions.map idealAuthSessionToVal,
-                                  (u.val, bu.spkB) :: stSh.sendRecs))))).2 stShP := by
-                          intro r1 sVal hS; subst hS
-                          exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl
-                            (by rw [hWrapEx]) rfl rfl rfl
-                            hInv.base_online_succ (Nat.le_succ _) agrow_mk
-                            (by rw [hAuxP])
-                            (by rw [hAuxP]; simpa only [stShP, simP, auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
-                            (by rw [hAuxP]; simpa only [stShP, simP, auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
-                            (Nat.le_succ_of_le hInv.ideal_len) (Nat.succ_le_succ hInv.sendRecs_len)
-                        refine hK _ (.noneResp, stShP)
-                          (by rw [hWrapFst]; exact rdec_embed_authResp S t .noneResp)
-                          (hStateInvP _ _ (by simp only [fgSimToVal, simP, hFgLEq, hRtLEq]; rfl))
-                      | some sp =>
-                        rcases sp with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩
-                        dsimp only
-                        simp only [_root_.SignalPqxdh.LegacyCosted.PTag.dec, liftGdhToSign_bind, bind_assoc]
-                        refine bind_congr fun mk => bind_congr fun aeadCt => ?_
-                        simp only [liftGdhToSign_pure, pure_bind]
-                        let ad := firstMsgAD uEntry.ikAPk bu.ikB ephAPk pqRatchetMsg
-                        let hdr : HandshakeHdr := {
-                          ikAPk := uEntry.ikAPk, ekAPk := ekAPk, spkId := bu.spkId
-                          opkId? := bu.opkB?.map Prod.fst, pqspkId := bu.pqspkId, kemCt := kemCt }
-                        let wm : PreKeyMsg := {
-                          hdr := hdr, ephAPk := ephAPk, pqRatchetMsg := pqRatchetMsg, aeadCt := aeadCt }
-                        let sim' : FgAuthSimState S :=
-                          { stSh.sim with base := base', fgL := drS.2, fgRootL := rkS.2 }
-                        let stSh' : FgAuthM5RecvSimState S :=
-                          { stSh with sim := sim', sendRecs := (u.val, bu.spkB) :: stSh.sendRecs }
-                        let respSh : AuthResponse :=
-                          if peerPrincipal?.isSome then .sendFreshResp wm
-                          else .sendUnfreshResp drS.1 rkS.1.1 ck1_1 wm
-                        refine Eq.trans ?_ (show kS (respSh, stSh') = _ from by
-                          rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩
-                          · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-                              liftGdhToSign_pure, pure_bind]; rfl
-                          · cases corr <;>
-                              (simp only [Option.isSome_some, ↓reduceIte,
-                                liftGdhToSign_pure, pure_bind]; rfl))
-                        refine hK _ (respSh, stSh') ?_ ?_
-                        · rw [hWrapFst]
-                          refine Eq.trans
-                            (congrArg (fun x => (authCodec S).rdec t (embedVal authRespTy x)) ?_)
-                            (rdec_embed_authResp S t respSh)
-                          rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> cases peerPrincipal?
-                          · change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl
-                              (drA.1, rkA.1.1, ck1_1, preKeyMsgToVal wm))))))) = _
-                            rw [hDkEq, hRkEq]; rfl
-                          · rfl
-                          · change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl
-                              (drA.1, rkA.1.1, ck1_1, preKeyMsgToVal wm))))))) = _
-                            rw [hDkEq, hRkEq]; rfl
-                          · rfl
-                        · have hStateInv' : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
-                              sVal = fgSimToVal sim' →
-                              RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
-                                (wrapA (r1, (sVal, ((drA.2.2.1, (drA.2.2.2, rkA.2.2)),
-                                  (stSh.idealSessions.map idealAuthSessionToVal,
-                                    (u.val, bu.spkB) :: stSh.sendRecs))))).2 stSh' := by
-                            intro r1 sVal hS; subst hS
-                            exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl
-                              (by rw [hWrapEx]) rfl rfl rfl
-                              hBaseAtom' (Nat.le_succ _) hGrowBase
-                              (by rw [hAuxP])
-                              (by rw [hAuxP]; simpa only [stSh', sim', auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
-                              (by rw [hAuxP]; simpa only [stSh', sim', auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
-                              (Nat.le_succ_of_le hInv.ideal_len) (Nat.succ_le_succ hInv.sendRecs_len)
-                          refine hStateInv' _ _ (Prod.ext ?_ (Prod.ext hFgLEq (Prod.ext hRtLEq rfl)))
-                          rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;>
-                            rcases peerPrincipal? with _ | ⟨_, ⟨_, _, _, _, corr⟩⟩ <;>
-                            (try cases corr) <;> rfl
+      refine (bind_congr fun a => ?_).trans
+        (recvHandle_send_leg_sim (S := S) (b := b) _ t sid u i.val bu m0 m1 trivial rfl hroom hInv kA kS hK)
+      simp only [pure_bind]
+      exact congrArg kA (by
+        rcases stAtom with ⟨⟨_, ⟨_, _, _, _, _, _, _⟩⟩, _⟩; rfl)
 
 /-! ## `recv` arm simulation (`recvOPK` and `recvNoOPK`) -/
 
@@ -2157,8 +2181,699 @@ private theorem findM_matchIdeal_eval {S : Setup} (K : ℕ)
   simp only [Comp.eval_liftChal]
   exact hMap (ideals.take S.N_send_tot)
 
+private def pos4Comp (ekAPk : Bytes) :
+    Option OpkEntry → OracleComp GdhSimSpec (Option _root_.SignalPqxdh.Security.FgGapDh.FgPoS)
+  | none => pure none
+  | some oEntry => some <$> computeTwoSideOrPairPos [] oEntry.opkSk ekAPk oEntry.opkPk
+
+private def fgAuthM5RecvUnifGdh (S : Setup) (maxLen : ℕ) (opk : Bool)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (oVal : ℕ) (msg : PreKeyMsg)
+    (st : FgAuthM5RecvSimState S) :
+    OracleComp GdhSimSpec (AuthResponse × FgAuthM5RecvSimState S) := do
+  let base := st.sim.base
+  if !(msg.hdr.spkId == UInt32.ofNat j.val &&
+       msg.hdr.pqspkId == UInt32.ofNat j.val &&
+       msg.hdr.opkId? == (if opk then some (UInt32.ofNat oVal) else none) &&
+       msg.hdr.ikAPk.length == 32 &&
+       msg.hdr.ekAPk.length == 32 &&
+       msg.ephAPk.length == 32) then
+    return (.noneResp, st)
+  if (if opk then base.usedRecvOPK else base.usedRecvNoOPK).contains (k.val, j.val, oVal) then
+    return (.noneResp, st)
+  let senderOk ← _root_.SignalPqxdh.Security.FgGapDh.embedPrim
+    (_root_.SignalPqxdh.Security.FgGapDh.koskSenderOkPrim S base.principals st.sim.advKeyPows msg.hdr.ikAPk)
+  if !senderOk then return (.noneResp, st)
+  let some (_, kEntry) := base.principals.find? (fun (idx, _) => idx == k.val)
+    | return (.noneResp, st)
+  let some (_, bEntry) := base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))
+    | return (.noneResp, st)
+  let oChk : Option (Option OpkEntry) :=
+    if opk then
+      match base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, oVal)) with
+      | none => none
+      | some (_, oEntry) => if oEntry.consumed then none else some (some oEntry)
+    else some none
+  let some oEntry? := oChk | return (.noneResp, st)
+  let (replayOk, usedTriples') :=
+    checkAndMarkKyberBaseKeySeen base.seenKyberBaseKeys k.val msg.hdr.pqspkId msg.hdr.spkId
+      msg.hdr.ekAPk
+  let canon ← primGdhQ (.isCanonical msg.hdr.ekAPk)
+  let canonEph ← primGdhQ (.isCanonical msg.ephAPk)
+  if !replayOk || !canon || !canonEph then return (.noneResp, st)
+  let some ss ← primGdhQ (.kemDecaps bEntry.pqspkSk msg.hdr.kemCt)
+    | return (.noneResp, st)
+  let pos4? ← pos4Comp msg.hdr.ekAPk oEntry?
+  let updBase : AuthState S → AuthState S := fun b =>
+    if opk then
+      let opks' := base.opkEntries.map (fun (idx, e) =>
+        if idx == (k.val, j.val, oVal) then (idx, { e with consumed := true }) else (idx, e))
+      { b with
+        opkEntries := opks', usedRecvOPK := (k.val, j.val, oVal) :: b.usedRecvOPK
+        seenKyberBaseKeys := usedTriples' }
+    else
+      { b with
+        usedRecvNoOPK := (k.val, j.val, oVal) :: b.usedRecvNoOPK
+        seenKyberBaseKeys := usedTriples' }
+  fgAuthM5RecvFinishGdh S maxLen msg kEntry bEntry (oEntry?.map (·.opkPk)) ss pos4? updBase st
+
+private theorem fgAuthM5RecvUnifGdh_true (S : Setup) (maxLen : ℕ)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
+    (st : FgAuthM5RecvSimState S) :
+    fgAuthM5RecvUnifGdh S maxLen true k j o.val msg st =
+      fgAuthM5RecvOPKGdh S maxLen k j o msg st := by
+  unfold fgAuthM5RecvUnifGdh fgAuthM5RecvOPKGdh
+  simp only [↓reduceIte]
+  split_ifs <;> try rfl
+  refine bind_congr fun senderOk => ?_
+  split_ifs <;> try rfl
+  cases st.sim.base.principals.find? (fun (idx, _) => idx == k.val) with
+  | none => rfl
+  | some kp =>
+    cases st.sim.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+    | none => rfl
+    | some bp =>
+      cases st.sim.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+      | none => rfl
+      | some op =>
+        dsimp only
+        split_ifs <;> try rfl
+        refine bind_congr fun _ => bind_congr fun _ => ?_
+        split_ifs <;> try rfl
+        refine bind_congr fun ss? => ?_
+        cases ss? with
+        | none => rfl
+        | some ss => simp only [pos4Comp, bind_map_left, Option.map_some]
+
+private theorem fgAuthM5RecvUnifGdh_false (S : Setup) (maxLen : ℕ)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
+    (st : FgAuthM5RecvSimState S) :
+    fgAuthM5RecvUnifGdh S maxLen false k j l.val msg st =
+      fgAuthM5RecvNoOPKGdh S maxLen k j l msg st := by
+  unfold fgAuthM5RecvUnifGdh fgAuthM5RecvNoOPKGdh
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  split_ifs <;> rfl
+
 set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 2400000 in
+private theorem recvHandle_recv_leg_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
+    {uIdx bIdx : ℕ} {c : Fin 4 → ℕ} {stAtom : a1g2RecvShadowStTy.denote}
+    {stSh : FgAuthM5RecvSimState S} (opk : Bool) (t : AuthQuery S)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (oVal : ℕ) (msg : PreKeyMsg)
+    (hon : authSimPred S 0 t)
+    (hroom : ∀ idx, authSimPred S idx t → c idx + 1 ≤ authSimBounds b idx)
+    (hInv : RecvSimInv S b U V uIdx bIdx c stAtom stSh)
+    {β : Type}
+    (kA : authRespAtomicTy.denote × a1g2RecvShadowStTy.denote → OracleComp GdhSignSimSpec β)
+    (kS : AuthResponse × FgAuthM5RecvSimState S → OracleComp GdhSignSimSpec β)
+    (hK : ∀ pA pS, (authCodec S).rdec t pA.1 = pS.1 →
+      RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t) pA.2 pS.2 →
+      kA pA = kS pS) :
+    let F := AuthKindFuels.ofBudget S b
+    let wrapA : (Ty.prod authRespTy (.prod fgSimTy sessAuxLegTy)).denote →
+        authRespAtomicTy.denote × a1g2RecvShadowStTy.denote := fun r =>
+      let rv := embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) r
+      (rv.1, (((stAtom.1.1.1.1, rv.2.1), stAtom.1.1.2),
+        (rv.2.2.1, rv.2.2.2.1, auxFgRoAvl stAtom.1.2,
+         rv.2.2.2.2.1, rv.2.2.2.2.2, auxFgRootRoAvl stAtom.1.2, auxRawAvl stAtom.1.2)),
+       stAtom.2)
+    let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
+    let respRecs' : List AuthRespRecord :=
+      if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then rRec :: stSh.sim.respRecs
+      else stSh.sim.respRecs
+    let stShR : FgAuthM5RecvSimState S := { stSh with sim := { stSh.sim with respRecs := respRecs' } }
+    (liftGdhToSign ((fgM5RecvShadowB S F opk).eval (.cons (fgSimToVal stSh.sim,
+      ((projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+        (auxFgCtr stAtom.1.2,
+          (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2), auxFgRootCtr stAtom.1.2))),
+       ((stSh.idealSessions.map idealAuthSessionToVal, stSh.sendRecs),
+        (k.val, (j.val, (oVal, preKeyMsgToVal msg)))))) .nil)) >>= fun r => kA (wrapA r)) =
+      (liftGdhToSign (fgAuthM5RecvUnifGdh S b.q_total opk k j oVal msg stShR) >>= kS) := by
+  intro F wrapA rRec respRecs' stShR
+  let simR : FgAuthSimState S := { stSh.sim with respRecs := respRecs' }
+  let hdrOk : Bool :=
+    msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
+    msg.hdr.opkId? == (if opk then some (UInt32.ofNat oVal) else none) &&
+    msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32
+  let usedList : List (ℕ × ℕ × ℕ) :=
+    if opk then stSh.sim.base.usedRecvOPK else stSh.sim.base.usedRecvNoOPK
+  have hOnBnd := hInv.shadow_inv.counter_inv.online_step_bounds hon hroom
+  have hRespLen' : respRecs'.length ≤ stSh.sim.respRecs.length + 1 := by
+    dsimp only [respRecs']; split_ifs <;> simp
+  have hWrapFst : ∀ (r1 : authRespTy.denote) (x : (Ty.prod fgSimTy sessAuxLegTy).denote),
+      (wrapA (r1, x)).1 = embedVal authRespTy r1 := fun _ _ => rfl
+  have hAuxPres : ∀ (r1 : authRespTy.denote) (sV : fgSimTy.denote),
+      (wrapA (r1, (sV,
+        (projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+          (auxFgCtr stAtom.1.2,
+            (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
+              auxFgRootCtr stAtom.1.2)))))).2.1.2 = stAtom.1.2 := by
+    intro r1 sV
+    rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩
+    have hF : embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS) = fgS := embedVal_projVal _ fgS
+    have hR : embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS) = rtS := embedVal_projVal _ rtS
+    dsimp only [wrapA, auxFgSess, auxFgCtr, auxFgRoAvl, auxFgRootSess, auxFgRootCtr, auxFgRootRoAvl, auxRawAvl]
+    change (embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS), fgC, fgAvl,
+      embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS), rtC, rtAvl, rawAvl) = _
+    rw [hF, hR]
+  have hC0 : c 0 + 1 ≤ F.K_on := by simpa [F, AuthKindFuels.ofBudget, authSimBounds] using hroom 0 hon
+  have hBaseOn := hInv.base_online_val
+  have hPrinLen : stSh.sim.base.principals.length ≤ F.K_on := by
+    have := hBaseOn.principals_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hSpkLen : stSh.sim.base.spkBundles.length ≤ F.K_on := by
+    have := hBaseOn.spkBundles_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hOpkLen : stSh.sim.base.opkEntries.length ≤ F.K_on := by
+    have := hBaseOn.opkEntries_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hUsedOLen : stSh.sim.base.usedRecvOPK.length ≤ F.K_on := by
+    have := hBaseOn.usedRecvOPK_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hUsedNLen : stSh.sim.base.usedRecvNoOPK.length ≤ F.K_on := by
+    have := hBaseOn.usedRecvNoOPK_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hKybLen : stSh.sim.base.seenKyberBaseKeys.length ≤ F.K_on := by
+    have := hBaseOn.seenKyberBaseKeys_le; simp only [authStateToVal, List.length_map] at this; omega
+  have hPowsLen : stSh.sim.advKeyPows.length ≤ F.K_on := by have := hInv.pows_len; omega
+  have hIdealLen : stSh.idealSessions.length ≤ F.K_on := by have := hInv.ideal_len; omega
+  have hRetNoneR :
+      kA (wrapA (authRespToVal .noneResp,
+        (fgSimToVal simR,
+          (projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+            (auxFgCtr stAtom.1.2,
+              (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
+                auxFgRootCtr stAtom.1.2)))))) =
+      kS (.noneResp, stShR) :=
+    hK _ _ (rdec_embed_authResp S t .noneResp)
+      (recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
+        hInv.base_online_succ hRespLen' agrow_mk (by rw [hAuxPres])
+        (by rw [hAuxPres]; exact hInv.fgShadow_mono)
+        (by rw [hAuxPres]; exact hInv.rootShadow_mono)
+        (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len))
+  have hSimREq :
+      (authStateToVal stSh.sim.base,
+        (stSh.sim.fgL.map fgPatchEntryToVal,
+          (stSh.sim.fgRootL.map rootEntryToVal,
+            (stSh.sim.rawRoCache.map (Prod.map id drKeyToVal),
+              (stSh.sim.advRoLog,
+                ((if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true
+                  then ((k.val, j.val), (msg.hdr.ikAPk, msg.hdr.ekAPk)) ::
+                    stSh.sim.respRecs.map _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.respRecToVal
+                  else stSh.sim.respRecs.map _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.respRecToVal),
+                 stSh.sim.advKeyPows)))))) =
+      fgSimToVal simR := by
+    dsimp only [simR, respRecs']
+    split_ifs <;> rfl
+  have hOptOpkEval : ∀ {Δ' : List (Ty pqSig)}
+      (xV : Var Δ' _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.recvQTy) (ρ' : Env Δ'),
+      ρ'.get xV = (k.val, (j.val, (oVal, preKeyMsgToVal msg))) →
+      (if opk then (Expr.someE (Expr.u32OfNat (.fst (.snd (.snd (.var xV))))) : Expr pqxdhOps Δ' (.opt _root_.SignalPqxdh.LegacyCosted.U32))
+       else .noneE).eval ρ' =
+        (if opk then some (UInt32.ofNat oVal) else none) := by
+    intro Δ' xV ρ' hx
+    cases opk <;> simp only [↓reduceIte, Bool.false_eq_true, Expr.eval, Expr.eval_u32OfNat, hx]
+  have hUsedListEval : ∀ {Δ' : List (Ty pqSig)} (stV : Var Δ' authStateTy) (ρ' : Env Δ'),
+      ρ'.get stV = authStateToVal stSh.sim.base →
+      (if opk then stUsedO (.var stV) else stUsedN (.var stV)).eval ρ' =
+        usedList.map fun x => (x.1, (x.2.1, x.2.2)) := by
+    intro Δ' stV ρ' hst
+    cases opk <;> simp only [↓reduceIte, Bool.false_eq_true, usedList, stUsedO, stUsedN, Expr.eval, hst, authStateToVal]
+  simp only [fgM5RecvShadowB, fgM5RecvShadowC, letV, Comp.eval_letC, Expr.eval,
+    Env.get_vz, Env.get_vs, pmHdr, hdIkAPk, hdEkAPk, fsResp, fsUpd, fgSimToVal]
+  unfold fgAuthM5RecvUnifGdh
+  dsimp only
+  rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
+      (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
+    from fun _ _ _ _ => rfl]
+  simp only [Expr.eval, optU32Eq_eval, Expr.eval_u32Beq, Expr.eval_u32OfNat, Expr.eval_bytesLen,
+    eval_natEq, hdSpkId, hdPqspkId, hdOpkId, pmEphAPk,
+    preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
+    _root_.SignalPqxdh.LegacyCosted.hdrV,
+    v, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+    ↓reduceIte, Bool.false_eq_true, Bool.and_assoc]
+  rw [hOptOpkEval _ _ rfl]
+  rw [hSimREq]
+  by_cases hH : (!hdrOk) = true
+  · have hH' : (!hdrOk) = true := hH
+    simp only [hdrOk, Bool.and_assoc] at hH'
+    simp only [hH', ↓reduceIte, Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs,
+      liftGdhToSign_pure, pure_bind]
+    exact hRetNoneR
+  · have hHFalse : (!hdrOk) = false := Bool.eq_false_iff.mpr hH
+    have hHFalse' : (!hdrOk) = false := hHFalse
+    simp only [hdrOk, Bool.and_assoc] at hHFalse'
+    simp only [hHFalse', Bool.false_eq_true, ↓reduceIte]
+    rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
+        (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
+      from fun _ _ _ _ => rfl]
+    let usedCheck : Bool := usedList.contains (k.val, j.val, oVal)
+    have hUsedLen : usedList.length ≤ F.K_on := by
+      cases opk <;> dsimp only [usedList] <;> simp only [↓reduceIte, Bool.false_eq_true]
+      · exact hUsedNLen
+      · exact hUsedOLen
+    have hUsedEq :
+        (List.any (List.take F.K_on (usedList.map fun x => (x.1, x.2.1, x.2.2)))
+          (fun (e : ℕ × ℕ × ℕ) => (e.1 == k.val) && ((e.2.1 == j.val) && (e.2.2 == oVal)))) =
+        usedCheck := by
+      dsimp only [usedCheck]
+      have hMapId : (usedList.map fun x => (x.1, x.2.1, x.2.2)) = usedList := List.map_id' _
+      rw [hMapId, List.take_of_length_le hUsedLen, List.contains_eq_any_beq]
+      congr 1; funext ⟨a, b', c'⟩
+      rw [Bool.eq_iff_iff]; simp; tauto
+    simp only [eAny, Expr.anyBounded, nat3Eq, nat2Eq, eval_natEq, Expr.eval, Env.get_vz, Env.get_vs]
+    rw [hUsedListEval _ _ rfl]
+    rw [hUsedEq]
+    by_cases hUsed : usedCheck = true
+    · have hUsed' : (if opk then stShR.sim.base.usedRecvOPK else stShR.sim.base.usedRecvNoOPK).contains
+          (k.val, j.val, oVal) = true := hUsed
+      simp only [hUsed', hUsed, ↓reduceIte, Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs,
+        liftGdhToSign_pure, pure_bind]
+      exact hRetNoneR
+    · have hUsed' : usedCheck = false := Bool.eq_false_iff.mpr hUsed
+      have hUsed'' : (if opk then stShR.sim.base.usedRecvOPK else stShR.sim.base.usedRecvNoOPK).contains
+          (k.val, j.val, oVal) = false := hUsed'
+      simp only [hUsed'', hUsed', Bool.false_eq_true, ↓reduceIte, fsBase, authStateToVal,
+        Expr.eval, Env.get_vz, Env.get_vs]
+      simp only [bindV, Comp.eval, Comp.eval_liftChal]
+      rw [koskSenderOkPowsC_kon_eval S b _ _ _ stSh.sim.base stSh.sim.advKeyPows _
+        rfl rfl hPrinLen hPowsLen]
+      simp only [liftGdhToSign_bind, bind_assoc]
+      refine bind_congr fun senderOk => ?_
+      by_cases hSOk : (!senderOk) = true
+      · simp only [hSOk, ↓reduceIte, aNone, Expr.eval, Env.get_vz, Env.get_vs,
+          liftGdhToSign_pure, pure_bind]
+        exact hRetNoneR
+      · simp only [hSOk, Bool.false_eq_true, ↓reduceIte, Expr.eval, Expr.boolNot, Env.get_vz]
+        have hPrinTake : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).take F.K_on =
+            stSh.sim.base.principals.map (Prod.map id principalEntryToVal) :=
+          List.take_of_length_le (by simpa using hPrinLen)
+        have hFindK : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).find?
+            (fun e => e.1 == k.val) =
+            (stSh.sim.base.principals.find? (fun (idx, _) => idx == k.val)).map
+              (Prod.map id principalEntryToVal) := by
+          rw [List.find?_map]; congr 1
+        simp only [caseOptV, eFind, Expr.findBounded, Comp.caseOptC, Comp.eval, Expr.eval,
+          eval_natEq, stPrin, Env.get_vz, Env.get_vs, hPrinTake, hFindK]
+        cases hKFind : stSh.sim.base.principals.find? (fun (idx, _) => idx == k.val) with
+        | none =>
+          simp only [Option.map_none, aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+          exact hRetNoneR
+        | some kp =>
+          rcases kp with ⟨kKey, kEntry⟩
+          have hSpkTake : (stSh.sim.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).take F.K_on =
+              stSh.sim.base.spkBundles.map (Prod.map id spkBundleEntryToVal) :=
+            List.take_of_length_le (by simpa using hSpkLen)
+          have hFindB : (stSh.sim.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).find?
+              (fun e => (e.1.1 == k.val) && (e.1.2 == j.val)) =
+              (stSh.sim.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))).map
+                (Prod.map id spkBundleEntryToVal) := by
+            rw [List.find?_map]; congr 1
+          simp only [Option.map_some, stSpks, hSpkTake, hFindB]
+          cases hBFind : stSh.sim.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+          | none =>
+            simp only [Option.map_none, aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+            exact hRetNoneR
+          | some bp =>
+            rcases bp with ⟨bKey, bEntry⟩
+            have hOpkTake : (stSh.sim.base.opkEntries.map
+                (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal)).take F.K_on =
+                stSh.sim.base.opkEntries.map
+                  (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal) :=
+              List.take_of_length_le (by simpa using hOpkLen)
+            have hFindO : (stSh.sim.base.opkEntries.map
+                (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal)).find?
+                (fun e => (e.1.1 == k.val) && ((e.1.2.1 == j.val) && (e.1.2.2 == oVal))) =
+                (stSh.sim.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, oVal))).map
+                  (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal) := by
+              rw [List.find?_map]; congr 1
+            let oChkS : Option (Option OpkEntry) :=
+              if opk then
+                match stShR.sim.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, oVal)) with
+                | none => none
+                | some (_, oEntry) => if oEntry.consumed then none else some (some oEntry)
+              else some none
+            have hOChkEval : ∀ {Δ' : List (Ty pqSig)}
+                (stV : Var Δ' authStateTy) (kjoV : Var Δ' (.prod .nat (.prod .nat .nat)))
+                (ρ' : Env Δ'),
+                ρ'.get stV = authStateToVal stSh.sim.base →
+                ρ'.get kjoV = (k.val, (j.val, oVal)) →
+                (if opk then
+                  Comp.caseOpt
+                    (Expr.findB F.K_on (stOpks (.var stV))
+                      ((natEq (Expr.var Var.vz).fst.fst (Expr.var kjoV.vs).fst).boolAnd
+                        ((natEq (Expr.var Var.vz).fst.snd.fst (Expr.var kjoV.vs).snd.fst).boolAnd
+                          (natEq (Expr.var Var.vz).fst.snd.snd (Expr.var kjoV.vs).snd.snd))))
+                    (.ret .noneE)
+                    (.ret (.ite (oeConsumed (.snd (.var .vz))) .noneE
+                      (.someE (.someE (.pair (oeOpkSk (.snd (.var .vz))) (oeOpkPk (.snd (.var .vz))))))))
+                 else (.ret (.someE .noneE) : Comp pqxdhOps pqGapDhIface Δ' (.opt (.opt (.prod (B 32) (B 32)))))).eval ρ' =
+                  pure (oChkS.map (Option.map fun e => (e.opkSk, e.opkPk))) := by
+              intro Δ' stV kjoV ρ' hst hkjo
+              cases opk with
+              | false => simp only [Bool.false_eq_true, ↓reduceIte, oChkS, Comp.eval, Expr.eval, Option.map_some, Option.map_none]
+              | true =>
+                simp only [↓reduceIte, oChkS, Comp.eval, Expr.eval, eval_natEq, stOpks,
+                  Env.get_vz, Env.get_vs, hst, hkjo, authStateToVal, hOpkTake, hFindO]
+                cases stSh.sim.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, oVal)) with
+                | none => rfl
+                | some op =>
+                  rcases op with ⟨_, oEntry⟩
+                  dsimp only [Option.map_some, Prod.map, opkEntryToVal, oeConsumed, oeOpkSk, oeOpkPk]
+                  cases oEntry.consumed <;> rfl
+            simp only [Option.map_some]
+            rw [hOChkEval _ _ _ rfl rfl]
+            simp only [liftGdhToSign_pure, pure_bind]
+            cases hOChk : oChkS with
+            | none =>
+              have hOChk' := hOChk; dsimp only [oChkS] at hOChk'
+              simp only [hOChk', Option.map_none, aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+              exact hRetNoneR
+            | some oEntry? =>
+              have hOChk' := hOChk; dsimp only [oChkS] at hOChk'
+              simp only [hOChk', Option.map_some, Comp.eval_letC]
+              let kc := checkAndMarkKyberBaseKeySeen stSh.sim.base.seenKyberBaseKeys k.val
+                msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk
+              have hKybId : (stSh.sim.base.seenKyberBaseKeys.map fun x => (x.1, x.2.1, x.2.2.1, x.2.2.2)) =
+                  stSh.sim.base.seenKyberBaseKeys := List.map_id' _
+              have hKybId2 : List.map (fun x => (x.1, x.2.1, x.2.2.1, x.2.2.2)) kc.2 = kc.2 := List.map_id' _
+              have hKybLen' : kc.2.length ≤ stSh.sim.base.seenKyberBaseKeys.length + 1 := by
+                dsimp only [kc, checkAndMarkKyberBaseKeySeen]; split_ifs <;> simp
+              have hBoolOr3 : ∀ (a b' c' : Bool),
+                  (if (if a = true then true else b') = true then true else c') = (a || b' || c') := by
+                intro a b' c'; cases a <;> cases b' <;> cases c' <;> rfl
+              let opks' := stSh.sim.base.opkEntries.map (fun (idx, e) =>
+                if idx == (k.val, j.val, oVal) then (idx, { e with consumed := true }) else (idx, e))
+              let base' : AuthState S :=
+                if opk then { stSh.sim.base with
+                  opkEntries := opks', usedRecvOPK := (k.val, j.val, oVal) :: stSh.sim.base.usedRecvOPK
+                  seenKyberBaseKeys := kc.2 }
+                else { stSh.sim.base with
+                  usedRecvNoOPK := (k.val, j.val, oVal) :: stSh.sim.base.usedRecvNoOPK
+                  seenKyberBaseKeys := kc.2 }
+              have hOpksMap :
+                  List.map (fun e => if ((e.1.1 == k.val) && ((e.1.2.1 == j.val) && (e.1.2.2 == oVal))) = true
+                    then (e.1, (e.2.1, (e.2.2.1, true))) else e)
+                    ((stSh.sim.base.opkEntries.map
+                      (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal)).take F.K_on) =
+                  opks'.map (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal) := by
+                rw [hOpkTake, List.map_map, List.map_map]
+                congr 1; funext ⟨⟨u, j', o'⟩, e⟩
+                dsimp only [Function.comp_def, Prod.map, opkEntryToVal]
+                have hCond : ((u == k.val) && ((j' == j.val) && (o' == oVal))) =
+                    ((u, j', o') == (k.val, j.val, oVal)) := by rw [Bool.eq_iff_iff]; simp
+                simp only [hCond]; split_ifs <;> rfl
+              have hGrowBase : _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.AGrow
+                  stSh.sim { stSh.sim with base := base' } := by
+                cases opk <;> dsimp only [base'] <;> simp only [↓reduceIte, Bool.false_eq_true]
+                · exact agrow_mk (h7 := by simp) (h8 := hKybLen')
+                · exact agrow_mk (h3 := by simp [opks']) (h6 := by simp) (h8 := hKybLen')
+              have hBaseAtom' : AuthBaseAtomOnlineBounded (c 0 + 1)
+                  (embedVal authStateTy (authStateToVal base')) := by
+                rw [AuthBaseAtomOnlineBounded.iff_embedVal]
+                cases opk <;> dsimp only [base'] <;> simp only [↓reduceIte, Bool.false_eq_true]
+                · exact
+                    { principals_le := Nat.le_succ_of_le hBaseOn.principals_le
+                      spkBundles_le := Nat.le_succ_of_le hBaseOn.spkBundles_le
+                      opkEntries_le := Nat.le_succ_of_le hBaseOn.opkEntries_le
+                      sessions_le := Nat.le_succ_of_le hBaseOn.sessions_le
+                      usedSendSessions_le := Nat.le_succ_of_le hBaseOn.usedSendSessions_le
+                      usedRecvOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvOPK_le
+                      usedRecvNoOPK_le := Nat.succ_le_succ hBaseOn.usedRecvNoOPK_le
+                      seenKyberBaseKeys_le := by have := hBaseOn.seenKyberBaseKeys_le; simp only [authStateToVal, List.length_map] at this ⊢; omega
+                      sentOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentOPKEvents_le
+                      sentNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentNoOPKEvents_le
+                      recvdOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdOPKEvents_le
+                      recvdNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdNoOPKEvents_le
+                      advKeys_le := Nat.le_succ_of_le hBaseOn.advKeys_le }
+                · exact
+                    { principals_le := Nat.le_succ_of_le hBaseOn.principals_le
+                      spkBundles_le := Nat.le_succ_of_le hBaseOn.spkBundles_le
+                      opkEntries_le := by simpa [authStateToVal, opks'] using Nat.le_succ_of_le hBaseOn.opkEntries_le
+                      sessions_le := Nat.le_succ_of_le hBaseOn.sessions_le
+                      usedSendSessions_le := Nat.le_succ_of_le hBaseOn.usedSendSessions_le
+                      usedRecvOPK_le := Nat.succ_le_succ hBaseOn.usedRecvOPK_le
+                      usedRecvNoOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvNoOPK_le
+                      seenKyberBaseKeys_le := by have := hBaseOn.seenKyberBaseKeys_le; simp only [authStateToVal, List.length_map] at this ⊢; omega
+                      sentOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentOPKEvents_le
+                      sentNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentNoOPKEvents_le
+                      recvdOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdOPKEvents_le
+                      recvdNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdNoOPKEvents_le
+                      advKeys_le := Nat.le_succ_of_le hBaseOn.advKeys_le }
+              have hSt'Eval : ∀ {Δ' : List (Ty pqSig)}
+                  (stV : Var Δ' authStateTy) (kjoV : Var Δ' (.prod .nat (.prod .nat .nat)))
+                  (kcV : Var Δ' (.prod .bool (.list (.prod .nat (.prod _root_.SignalPqxdh.LegacyCosted.U32 (.prod _root_.SignalPqxdh.LegacyCosted.U32 (B 32)))))))
+                  (ρ' : Env Δ'),
+                  ρ'.get stV = authStateToVal stSh.sim.base →
+                  ρ'.get kjoV = (k.val, (j.val, oVal)) →
+                  ρ'.get kcV = (kc.1, kc.2) →
+                  (if opk then
+                    stUpd (.var stV)
+                      (prin := (Expr.var stV).snd.snd.fst) (spks := (Expr.var stV).snd.snd.snd.fst)
+                      (opks := eMap F.K_on (stOpks (.var stV)) fun e =>
+                        .ite ((natEq (Expr.var e).fst.fst (Expr.var kjoV.vs).fst).and
+                          ((natEq (Expr.var e).fst.snd.fst (Expr.var kjoV.vs).snd.fst).and
+                            (natEq (Expr.var e).fst.snd.snd (Expr.var kjoV.vs).snd.snd)))
+                          (.pair (.fst (.var e)) (oeUpd (.snd (.var e)) (consumed := .litBool true))) (.var e))
+                      (usedO := .listCons (.var kjoV) (stUsedO (.var stV))) (kyb := .snd (.var kcV))
+                   else
+                    stUpd (.var stV)
+                      (prin := (Expr.var stV).snd.snd.fst) (spks := (Expr.var stV).snd.snd.snd.fst)
+                      (usedN := .listCons (.var kjoV) (stUsedN (.var stV))) (kyb := .snd (.var kcV))).eval ρ' =
+                    authStateToVal base' := by
+                intro Δ' stV kjoV kcV ρ' hst hkjo hkc
+                cases opk <;> dsimp only [base'] <;>
+                  simp only [↓reduceIte, Bool.false_eq_true, eMap, Expr.mapBounded, oeUpd,
+                    eval_natEq, stUpd, stOpks, stUsedO, stUsedN, Expr.eval,
+                    Env.get_vz, Env.get_vs, hst, hkjo, hkc, authStateToVal, hOpksMap, List.map_cons, hKybId2]
+              rw [kyberCheckE_eval_hs]
+              swap
+              · simpa [Expr.eval, Env.get_vz, Env.get_vs, stKyb, fsBase, fgSimToVal, authStateToVal] using hKybLen
+              simp only [Comp.eval, eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
+                fgSimToVal, authStateToVal, liftGdhToSign_bind, bind_assoc]
+              refine bind_congr fun canon => bind_congr fun canonEph => ?_
+              simp only [hKybId, hBoolOr3]
+              by_cases hBadC : (!kc.1 || !canon || !canonEph) = true
+              · have hBadC' : (!(checkAndMarkKyberBaseKeySeen stShR.sim.base.seenKyberBaseKeys k.val
+                    msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).1 || !canon || !canonEph) = true := hBadC
+                have hBadC'' := hBadC; dsimp only [kc] at hBadC''
+                simp only [hBadC', hBadC'', ↓reduceIte, aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+                exact hRetNoneR
+              · have hBadC' : (!(checkAndMarkKyberBaseKeySeen stShR.sim.base.seenKyberBaseKeys k.val
+                    msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk).1 || !canon || !canonEph) = false :=
+                  Bool.eq_false_iff.mpr hBadC
+                have hBadC'' : (!kc.1 || !canon || !canonEph) = false := Bool.eq_false_iff.mpr hBadC
+                dsimp only [kc] at hBadC''
+                simp only [hBadC', hBadC'', Bool.false_eq_true, ↓reduceIte, spkBundleEntryToVal, Prod.map,
+                  liftGdhToSign_bind, bind_assoc]
+                refine bind_congr fun ss? => ?_
+                cases ss? with
+                | none =>
+                  simp only [aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+                  exact hRetNoneR
+                | some ss =>
+                  dsimp only
+                  rw [twoSideOptC_eval]
+                  simp only [liftGdhToSign_bind, liftGdhToSign_map, bind_assoc, bind_map_left]
+                  refine lift_bind_congr_eq (by
+                    cases oEntry? with
+                    | none => rfl
+                    | some oEntry =>
+                      simp only [pos4Comp, eCaseOpt, q4, Expr.litBytes, Expr.eval, Env.get_vz, Env.get_vs,
+                        Option.map_some]
+                      rfl) fun pos4? => ?_
+                  unfold fgAuthM5RecvFinishGdh
+                  simp only [Comp.eval_letC, comp_eval_bind_eq, Expr.eval, Env.get_vz, Env.get_vs,
+                    peIkAPk, sbSpkPk, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbPqspkPk,
+                    optSnd, eCaseOpt, principalEntryToVal, liftGdhToSign_bind, bind_assoc]
+                  rw [findM_matchIdeal_eval (S := S) F.K_on _ _ _ _ _ _ _ (ikBv := kEntry.ikAPk)
+                    (spkBv := bEntry.spkPk) (opkBv? := oEntry?.map (·.opkPk))
+                    (pqspkBv := bEntry.pqspkPk) (hdrv := msg.hdr)
+                    (ideals := stSh.idealSessions) (sRecs := stSh.sendRecs) rfl rfl
+                    (by cases oEntry? <;> rfl) rfl rfl rfl hIdealLen]
+                  simp only [liftGdhToSign_map, bind_map_left]
+                  refine bind_congr fun matched? => ?_
+                  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE_evalHs,
+                    pmPqMsg, comp_eval_caseOpt_eq, Expr.eval, Env.get_vz, Env.get_vs]
+                  cases matched? with
+                  | some s =>
+                    simp only [Option.map_some, comp_eval_bind_eq, eval_queryPrimC,
+                      Expr.eval, Env.get_vz, Env.get_vs, iasEphAPk, idealAuthSessionToVal,
+                      liftGdhToSign_bind, bind_assoc]
+                    refine bind_congr fun pEph1 => bind_congr fun pEph2 => ?_
+                    by_cases hEph : (pEph1 != pEph2) = true
+                    · have hEph' : (!(pEph1 == pEph2)) = true := by simpa [bne] using hEph
+                      simp only [hEph, hEph', ↓reduceIte, Comp.eval, aNone, Expr.eval,
+                        Expr.eval_bytesBeq, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
+                      exact hRetNoneR
+                    · have hEph' : (!(pEph1 == pEph2)) = false := by
+                        have := Bool.eq_false_iff.mpr hEph; simpa [bne] using this
+                      simp only [hEph, hEph', Bool.false_eq_true, ↓reduceIte, Comp.eval, Expr.eval,
+                        Expr.eval_bytesBeq, eval_queryPrimC, Env.get_vz, Env.get_vs, iasDrKey,
+                        liftGdhToSign_bind, bind_assoc]
+                      refine bind_congr fun spqr? => ?_
+                      cases spqr? with
+                      | none =>
+                        simp only [aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+                        exact hRetNoneR
+                      | some spqr =>
+                        rcases spqr with ⟨_pqrStB, spqrSalt?⟩
+                        simp only [Expr.eval, Expr.boolAnd, sameSaltKeyE_eval, iasAdG, iasAeadCtG, iasSpqrSalt?,
+                          Env.get_vz, Env.get_vs]
+                        by_cases hOkM : (sameSaltKey spqrSalt? s.spqrSalt? &&
+                            firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg == s.ad &&
+                            msg.aeadCt == s.aeadCt) = true
+                        · simp only [hOkM, ↓reduceIte, Comp.eval_liftChal]
+                          rw [findHonestC_kon_eval S b _ _ _ stSh.sim.base
+                            (by simp only [Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, authStateToVal, hKybId]) hPrinLen]
+                          simp only [embedPrim_map_gdh, bind_map_left, liftGdhToSign_bind, bind_assoc]
+                          refine bind_congr fun senderP? => ?_
+                          simp only [Comp.eval_letC, Comp.eval, Expr.eval, Env.get_vz, Env.get_vs,
+                            liftGdhToSign_pure, pure_bind]
+                          let sim' : FgAuthSimState S := { simR with base := base' }
+                          let stSh' : FgAuthM5RecvSimState S := { stShR with sim := sim' }
+                          have hStateInv : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
+                              sVal = fgSimToVal sim' →
+                              RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
+                                (wrapA (r1, (sVal, (projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
+                                  (auxFgCtr stAtom.1.2, (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
+                                    auxFgRootCtr stAtom.1.2)))))).2 stSh' := fun r1 sVal hEq => by
+                            subst hEq
+                            exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
+                              hBaseAtom' hRespLen' hGrowBase (by rw [hAuxPres])
+                              (by rw [hAuxPres]; exact hInv.fgShadow_mono)
+                              (by rw [hAuxPres]; exact hInv.rootShadow_mono)
+                              (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len)
+                          cases senderP? with
+                          | none =>
+                            simp only [Option.map_none, liftGdhToSign_pure, pure_bind]
+                            refine hK _ (.recvUnfreshResp s.drKey s.rk1 s.ck1_1 s.msgPlain, stSh') ?_
+                              (hStateInv _ _ ?_)
+                            · rw [hWrapFst]
+                              convert rdec_embed_authResp S t (.recvUnfreshResp s.drKey s.rk1 s.ck1_1 s.msgPlain) using 2
+                              simp [authRespToVal, Expr.eval, aRecvUnfresh, iasRk1, iasCk1_1, iasMsgPlainWireG,
+                                  iasMsgPlainG]
+                              rfl
+                            · rw [hSt'Eval _ _ _ _ (by simp only [Env.get_vz, Env.get_vs, authStateToVal, hKybId]) rfl rfl]; rfl
+                          | some sp =>
+                            simp only [Option.map_some, liftGdhToSign_pure, pure_bind]
+                            refine hK _ (.recvHonestResp, stSh') ?_ (hStateInv _ _ ?_)
+                            · rw [hWrapFst]
+                              convert rdec_embed_authResp S t .recvHonestResp using 2
+                              simp [authRespToVal, Expr.eval, aRecvHonest]
+                            · rw [hSt'Eval _ _ _ _ (by simp only [Env.get_vz, Env.get_vs, authStateToVal, hKybId]) rfl rfl]; rfl
+                        · simp only [hOkM, Bool.false_eq_true, ↓reduceIte, aNone, Expr.eval, liftGdhToSign_pure,
+                              pure_bind]
+                          exact hRetNoneR
+                  | none =>
+                    simp only [Option.map_none, comp_eval_bind_eq]
+                    rw [twoSideC_eval]
+                    simp only [q4, Expr.litBytes, Expr.eval, Env.get_vz, Env.get_vs, sbSpkSk, peSecIKA0,
+                      bind_map_left, liftGdhToSign_bind, bind_assoc]
+                    refine bind_congr fun p1 => ?_
+                    rw [twoSideC_eval]
+                    simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
+                    refine bind_congr fun p2 => ?_
+                    rw [twoSideC_eval]
+                    simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
+                    refine bind_congr fun p3 => ?_
+                    simp only [Comp.eval_letC, comp_eval_bind_eq, Expr.eval, Env.get_vz, Env.get_vs,
+                      liftGdhToSign_bind, bind_assoc]
+                    refine patchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRo := c 1)
+                      _ _ _ _ _ (auxFgRoAvl stAtom.1.2) p1 p2 p3 pos4? ss stSh.sim.fgL rfl rfl hOnBnd.2.1
+                      (by simpa [fsL, saFgSess, saFgCtr, fgSimToVal, simR, Expr.eval, Env.get_vz, Env.get_vs]
+                        using hInv.fgShadow_embed)
+                      _ _ fun drA drS hDkEq hFgLEq hFgSh' hFgLen => ?_
+                    rw [twoSideC_eval]
+                    simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
+                    refine bind_congr fun posR => ?_
+                    refine rootPatchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRoot := c 2)
+                      _ _ _ _ _ _ (auxFgRootRoAvl stAtom.1.2) drS.1.rootKey posR stSh.sim.fgRootL
+                      (by simp [Expr.eval, hDkEq]) rfl rfl hOnBnd.2.2.1
+                      (by simpa [fsRootL, saRootSess, saRootCtr, fgSimToVal, simR, Expr.eval, Env.get_vz, Env.get_vs]
+                        using hInv.rootShadow_embed)
+                      _ _ fun rkA rkS hRkEq hRtLEq hRtSh' hRtLen => ?_
+                    let simP : FgAuthSimState S := { simR with fgL := drS.2, fgRootL := rkS.2 }
+                    let stShP : FgAuthM5RecvSimState S := { stShR with sim := simP }
+                    have hAuxP : ∀ (r1 : authRespTy.denote) (sV : fgSimTy.denote),
+                        (wrapA (r1, (sV, (drA.2.2.1, (drA.2.2.2, rkA.2.2))))).2.1.2 =
+                          (embedVal (.list seqFgEntryTy) drA.2.2.1, drA.2.2.2, auxFgRoAvl stAtom.1.2,
+                            embedVal (.list seqRootEntryTy) rkA.2.2.1, rkA.2.2.2, auxFgRootRoAvl stAtom.1.2,
+                            auxRawAvl stAtom.1.2) := fun _ _ => by
+                      rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩; rfl
+                    have hRetNoneP : kA (wrapA (authRespToVal .noneResp,
+                        (fgSimToVal simP, (drA.2.2.1, (drA.2.2.2, rkA.2.2))))) = kS (.noneResp, stShP) :=
+                      hK _ _ (rdec_embed_authResp S t .noneResp)
+                        (recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
+                          hInv.base_online_succ hRespLen' agrow_mk (by rw [hAuxP])
+                          (by rw [hAuxP]; simpa only [stShP, simP, auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
+                          (by rw [hAuxP]; simpa only [stShP, simP, auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
+                          (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len))
+                    simp only [Comp.eval_liftChal]
+                    rw [findHonestC_kon_eval S b _ _ _ stSh.sim.base
+                      (by simp only [Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, authStateToVal, hKybId]) hPrinLen]
+                    simp only [embedPrim_map_gdh, liftGdhToSign_map, bind_map_left]
+                    refine bind_congr fun senderP? => ?_
+                    rw [comp_eval_iteC_of_eq (v := senderP?.any (fun p => !p.2.corrupted)) _ _ _ _
+                      (by rcases senderP? with _ | ⟨_, sE⟩ <;> rfl)]
+                    refine lift_ite_bind_congr_bool (by rcases senderP? with _ | ⟨_, sE⟩ <;> rfl)
+                      (fun _ => by
+                        simp only [Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
+                        convert hRetNoneP using 2
+                        simp only [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
+                          fgSimToVal, simP, simR, authStateToVal, hFgLEq, hRtLEq])
+                      (fun _ => ?_)
+                    · unfold fgAuthM5RecvFinishNonIdealGdh
+                      simp only [comp_eval_bind_eq, eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
+                        liftGdhToSign_bind, bind_assoc]
+                      rw [hRkEq, hDkEq]
+                      refine bind_congr fun mkSeed => bind_congr fun ck1_1 => bind_congr fun spqr? => ?_
+                      cases spqr? with
+                      | none =>
+                        simp only [Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
+                        convert hRetNoneP using 2
+                        simp only [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
+                          fgSimToVal, simP, simR, authStateToVal, hFgLEq, hRtLEq]
+                      | some spqr =>
+                        rcases spqr with ⟨_pqrStB, spqrSalt?⟩
+                        simp only [Comp.eval, eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
+                          _root_.SignalPqxdh.LegacyCosted.PTag.dec, liftGdhToSign_bind, bind_map_left, bind_assoc]
+                        refine bind_congr fun mk => bind_congr fun pt? => ?_
+                        cases pt? with
+                        | none =>
+                          simp only [aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
+                          convert hRetNoneP using 2
+                          simp only [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
+                            fgSimToVal, simP, simR, authStateToVal, hFgLEq, hRtLEq]
+                        | some pt =>
+                          simp only [Comp.eval_letC, Comp.eval, Expr.eval, Expr.boolAnd, Env.get_vz, Env.get_vs,
+                            liftGdhToSign_pure, pure_bind]
+                          let sim' : FgAuthSimState S := { simP with base := base' }
+                          let stSh' : FgAuthM5RecvSimState S := { stShP with sim := sim' }
+                          have hStateInv : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
+                              sVal = fgSimToVal sim' →
+                              RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
+                                (wrapA (r1, (sVal, (drA.2.2.1, (drA.2.2.2, rkA.2.2))))).2 stSh' :=
+                                  fun r1 sVal hEq => by
+                            subst hEq
+                            exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
+                              hBaseAtom' hRespLen' hGrowBase (by rw [hAuxP])
+                              (by rw [hAuxP]; simpa only [stSh', sim', simP, auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
+                              (by rw [hAuxP]; simpa only [stSh', sim', simP, auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
+                              (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len)
+                          cases senderP? with
+                          | none =>
+                            simp only [Option.map_none, liftGdhToSign_pure, pure_bind]
+                            refine hK _ (.recvUnfreshResp drS.1 rkS.1.1 ck1_1 pt, stSh') ?_
+                              (hStateInv _ _ ?_)
+                            · rw [hWrapFst]
+                              convert rdec_embed_authResp S t (.recvUnfreshResp drS.1 rkS.1.1 ck1_1 pt) using 2
+                              simp [hDkEq, hRkEq, drKeyToVal, authRespToVal, Expr.eval, aRecvUnfresh]
+                            · rw [hSt'Eval _ _ _ _ (by simp only [Env.get_vz, Env.get_vs, authStateToVal, hKybId]) rfl rfl]
+                              simp only [fgSimToVal, sim', simP, simR, hFgLEq, hRtLEq]
+                          | some sp =>
+                            simp only [Option.map_some, liftGdhToSign_pure, pure_bind]
+                            refine hK _ (.recvHonestResp, stSh') ?_ (hStateInv _ _ ?_)
+                            · rw [hWrapFst]
+                              convert rdec_embed_authResp S t .recvHonestResp using 2
+                              simp [authRespToVal, Expr.eval, aRecvHonest]
+                            · rw [hSt'Eval _ _ _ _ (by simp only [Env.get_vz, Env.get_vs, authStateToVal, hKybId]) rfl rfl]
+                              simp only [fgSimToVal, sim', simP, simR, hFgLEq, hRtLEq]
+
 private theorem recvHandle_recv_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
     {uIdx bIdx : ℕ} {c : Fin 4 → ℕ} {stAtom : a1g2RecvShadowStTy.denote}
     {stSh : FgAuthM5RecvSimState S} (opk : Bool)
@@ -2185,26 +2900,10 @@ private theorem recvHandle_recv_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
         (match opk, o with | true, o => .recvOPK k j o msg | false, l => .recvNoOPK k j l msg)
         stSh >>= kS) := by
   let F := AuthKindFuels.ofBudget S b
-  let isOpk : Bool := opk
-  let oVal : ℕ := match opk, o with | true, o => o.val | false, l => l.val
-  let hdrOk : Bool :=
-    msg.hdr.spkId == UInt32.ofNat j.val && msg.hdr.pqspkId == UInt32.ofNat j.val &&
-    msg.hdr.opkId? == (if opk then some (UInt32.ofNat oVal) else none) &&
-    msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 && msg.ephAPk.length == 32
-  let usedList : List (ℕ × ℕ × ℕ) :=
-    if opk then stSh.sim.base.usedRecvOPK else stSh.sim.base.usedRecvNoOPK
   cases opk
   all_goals
-    dsimp only at o hroom hK isOpk oVal hdrOk usedList ⊢
+    dsimp only at o hroom hK ⊢
     let t : AuthQuery S := by first | exact AuthQuery.recvOPK k j o msg | exact AuthQuery.recvNoOPK k j o msg
-    have hon : authSimPred S 0 t := trivial
-    have hOnBnd := hInv.shadow_inv.counter_inv.online_step_bounds hon hroom
-    have h3 : c 3 + 1 ≤ b.q_total := hroom 3 trivial
-    have hBump3 : bumpPred (authSimPred S) c t 3 = c 3 + 1 := by simp [bumpPred, authSimPred]
-    have hBump0 : bumpPred (authSimPred S) c t 0 = c 0 + 1 := by simp [bumpPred, hon]
-    have hSub : b.q_total - c 3 = (b.q_total - (c 3 + 1)) + 1 := by omega
-    have hAgStep : AgInv2 b.q_total ((b.q_total - (c 3 + 1)) + 1) ⟨stSh.sim, stSh.sigBudget⟩ :=
-      hSub ▸ hInv.ag_inv
     have hDisp := dispatchAuthQ_eval_qenc .v1
       (.cons stAtom (.cons ((authCodec S).qenc t) .nil)) t rfl
       (a1gRecvLiftA1gArm (a1gArm_initPrin F)) (a1gRecvLiftA1gArm (a1gArm_corrupt F))
@@ -2250,548 +2949,13 @@ private theorem recvHandle_recv_sim {S : Setup} {b : QueryBudget} {U V : Bytes}
         exact Prod.ext hInv.sim_eq (Prod.ext rfl (Prod.ext hInv.extra_eq
           (Prod.ext rfl (Prod.ext rfl (Prod.ext rfl hMsgEq)))))
       erw [hProjArg]
-      let rRec : AuthRespRecord := { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk }
-      let respRecs' : List AuthRespRecord :=
-        if msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32 then rRec :: stSh.sim.respRecs
-        else stSh.sim.respRecs
-      let simR : FgAuthSimState S := { stSh.sim with respRecs := respRecs' }
-      let stShR : FgAuthM5RecvSimState S := { stSh with sim := simR }
-      have hRespLen' : respRecs'.length ≤ stSh.sim.respRecs.length + 1 := by
-        dsimp only [respRecs']; split_ifs <;> simp
-      have hSimEq2 : (embedVal fgSimTy (fgSimToVal stSh.sim)).2 = stAtom.1.1.1.2.2 := by
-        have hEq : embedVal fgSimTy (fgSimToVal stSh.sim) = stAtom.1.1.1.2 := by
-          rw [← hInv.sim_eq, embedVal_projVal]
-        exact congrArg Prod.snd hEq
-      have hRespAtomLen' : (embedVal fgSimTy (fgSimToVal simR)).2.2.2.2.2.1.length ≤ c 0 + 1 := by
-        have h1 : (embedVal fgSimTy (fgSimToVal simR)).2.2.2.2.2.1.length = respRecs'.length := by
-          simp [embedVal, fgSimToVal, simR]
-        have h2 := hInv.resp_len
-        omega
-      let wrapA (r : (Ty.prod authRespTy (.prod fgSimTy sessAuxLegTy)).denote) :
-          authRespAtomicTy.denote × a1g2RecvShadowStTy.denote :=
-        let rv := embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) r
-        (rv.1,
-          (((stAtom.1.1.1.1, rv.2.1), stAtom.1.1.2),
-            (auxPutSessSliceE (.snd (.fst (.v2 : Expr pqAtomicOps
-              [embedTy (.prod authRespTy (.prod fgSimTy sessAuxLegTy)),
-               authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))
-              (.snd (.snd .v0))).eval (.cons rv ρ)),
-          stAtom.2)
-      have hWrapFst : ∀ (r1 : authRespTy.denote) (x : (Ty.prod fgSimTy sessAuxLegTy).denote),
-          (wrapA (r1, x)).1 = embedVal authRespTy r1 := fun _ _ => rfl
-      have hAuxPres : ∀ (r1 : authRespTy.denote) (sV : fgSimTy.denote),
-          (wrapA (r1, (sV,
-            (projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-              (auxFgCtr stAtom.1.2,
-                (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
-                  auxFgRootCtr stAtom.1.2)))))).2.1.2 = stAtom.1.2 := by
-        intro r1 sV
-        rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩
-        have hF : embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS) = fgS := embedVal_projVal _ fgS
-        have hR : embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS) = rtS := embedVal_projVal _ rtS
-        dsimp only [wrapA, auxPutSessSliceE, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
-          auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE,
-          Expr.eval, Expr.v0, Expr.v2, Env.get, ρ]
-        change (embedVal (.list seqFgEntryTy) (projVal (.list seqFgEntryTy) fgS), fgC, fgAvl,
-          embedVal (.list seqRootEntryTy) (projVal (.list seqRootEntryTy) rtS), rtC, rtAvl, rawAvl) = _
-        rw [hF, hR]
-      have hC0 : c 0 + 1 ≤ F.K_on := by simpa [F, AuthKindFuels.ofBudget, authSimBounds] using hroom 0 hon
-      have hBaseOn := hInv.base_online_val
-      have hPrinLen : stSh.sim.base.principals.length ≤ F.K_on := by
-        have := hBaseOn.principals_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hSpkLen : stSh.sim.base.spkBundles.length ≤ F.K_on := by
-        have := hBaseOn.spkBundles_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hOpkLen : stSh.sim.base.opkEntries.length ≤ F.K_on := by
-        have := hBaseOn.opkEntries_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hUsedOLen : stSh.sim.base.usedRecvOPK.length ≤ F.K_on := by
-        have := hBaseOn.usedRecvOPK_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hUsedNLen : stSh.sim.base.usedRecvNoOPK.length ≤ F.K_on := by
-        have := hBaseOn.usedRecvNoOPK_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hKybLen : stSh.sim.base.seenKyberBaseKeys.length ≤ F.K_on := by
-        have := hBaseOn.seenKyberBaseKeys_le; simp only [authStateToVal, List.length_map] at this; omega
-      have hPowsLen : stSh.sim.advKeyPows.length ≤ F.K_on := by have := hInv.pows_len; omega
-      have hIdealLen : stSh.idealSessions.length ≤ F.K_on := by have := hInv.ideal_len; omega
-      have hRetNoneR :
-          kA (wrapA (authRespToVal .noneResp,
-            (fgSimToVal simR,
-              (projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-                (auxFgCtr stAtom.1.2,
-                  (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
-                    auxFgRootCtr stAtom.1.2)))))) =
-          kS (.noneResp, stShR) :=
-        hK _ _ (rdec_embed_authResp S t .noneResp)
-          (recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
-            hInv.base_online_succ hRespLen' agrow_mk (by rw [hAuxPres])
-            (by rw [hAuxPres]; exact hInv.fgShadow_mono)
-            (by rw [hAuxPres]; exact hInv.rootShadow_mono)
-            (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len))
-      have hSimREq :
-          (authStateToVal stSh.sim.base,
-            (stSh.sim.fgL.map fgPatchEntryToVal,
-              (stSh.sim.fgRootL.map rootEntryToVal,
-                (stSh.sim.rawRoCache.map (Prod.map id drKeyToVal),
-                  (stSh.sim.advRoLog,
-                    ((if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true
-                      then ((k.val, j.val), (msg.hdr.ikAPk, msg.hdr.ekAPk)) ::
-                        stSh.sim.respRecs.map _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.respRecToVal
-                      else stSh.sim.respRecs.map _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.respRecToVal),
-                     stSh.sim.advKeyPows)))))) =
-          fgSimToVal simR := by
-        dsimp only [simR, respRecs']
-        split_ifs <;> rfl
-      -- Unfold `fgM5RecvShadowB` and `fgAuthM5RecvStep`
       dsimp only [fgAuthM5RecvStep]
-      change liftGdhToSign ((fgM5RecvShadowB S F _).eval _) >>= (fun r => kA (wrapA r)) = _
-      simp only [fgM5RecvShadowB, fgM5RecvShadowC, letV, Comp.eval_letC, Expr.eval,
-        Env.get_vz, Env.get_vs, pmHdr, hdIkAPk, hdEkAPk, fsResp, fsUpd, fgSimToVal]
-      -- Normalize `simR`
-      have hPreSim :
-          (fgSimToVal stSh.sim).1 = authStateToVal stSh.sim.base := rfl
-      -- Unfold `fgAuthM5RecvOPKGdh` / `fgAuthM5RecvNoOPKGdh`
-      first
-      | unfold fgAuthM5RecvOPKGdh
-      | unfold fgAuthM5RecvNoOPKGdh
-      dsimp only
-      rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
-          (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
-        from fun _ _ _ _ => rfl]
-      simp only [Expr.eval, optU32Eq_eval, Expr.eval_u32Beq, Expr.eval_u32OfNat, Expr.eval_bytesLen,
-        eval_natEq, hdSpkId, hdPqspkId, hdOpkId, pmEphAPk,
-        preKeyMsgToVal, _root_.SignalPqxdh.LegacyCosted.preKeyMsgV,
-        _root_.SignalPqxdh.LegacyCosted.hdrV,
-        v, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
-        ↓reduceIte, Bool.false_eq_true, Bool.and_assoc]
-      rw [hSimREq]
-      by_cases hH : (!hdrOk) = true
-      · have hH' : (!hdrOk) = true := hH
-        simp only [hdrOk, oVal, Bool.and_assoc, eq_self, ↓reduceIte, Bool.false_eq_true] at hH'
-        simp only [hH', ↓reduceIte, Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs,
-          liftGdhToSign_pure, pure_bind]
-        exact hRetNoneR
-      · -- Header passed; check usedRecv, koskSenderOk, principals, spkBundles, opkEntries, kyber, canon, kemDecaps
-        have hHFalse : (!hdrOk) = false := Bool.eq_false_iff.mpr hH
-        have hHFalse' : (!hdrOk) = false := hHFalse
-        simp only [hdrOk, oVal, Bool.and_assoc, eq_self, ↓reduceIte, Bool.false_eq_true] at hHFalse'
-        simp only [hHFalse', Bool.false_eq_true, ↓reduceIte]
-        rw [show ∀ (c : Expr pqxdhOps _ .bool) (t1 e1 : Comp pqxdhOps pqGapDhIface _ _) (ρ'),
-            (Comp.iteC c t1 e1).eval ρ' = if c.eval ρ' = true then t1.eval ρ' else e1.eval ρ'
-          from fun _ _ _ _ => rfl]
-        -- Used-recv check
-        let usedCheck : Bool := usedList.contains (k.val, j.val, o.val)
-        have hUsedLen : usedList.length ≤ F.K_on := by
-          dsimp only [usedList]; simp only [eq_self, ↓reduceIte, Bool.false_eq_true]
-          first | exact hUsedOLen | exact hUsedNLen
-        have hUsedEq :
-            (List.any (List.take F.K_on (usedList.map fun x => (x.1, x.2.1, x.2.2)))
-              (fun (e : ℕ × ℕ × ℕ) => (e.1 == k.val) && ((e.2.1 == j.val) && (e.2.2 == o.val)))) =
-            usedCheck := by
-          dsimp only [usedCheck]
-          have hMapId : (usedList.map fun x => (x.1, x.2.1, x.2.2)) = usedList := List.map_id' _
-          rw [hMapId, List.take_of_length_le hUsedLen, List.contains_eq_any_beq]
-          congr 1; funext ⟨a, b', c'⟩
-          rw [Bool.eq_iff_iff]; simp; tauto
-        have hUsedEq' : _ = usedCheck := hUsedEq
-        simp only [usedList, eq_self, ↓reduceIte, Bool.false_eq_true] at hUsedEq'
-        by_cases hUsed : usedCheck = true
-        · have hUsed' : usedCheck = true := hUsed
-          simp only [usedCheck, usedList, eq_self, ↓reduceIte, Bool.false_eq_true] at hUsed'
-          simp only [hUsed', ↓reduceIte, eAny, Expr.anyBounded, nat3Eq, nat2Eq, eval_natEq,
-            stUsedO, stUsedN, authStateToVal, 
-            Expr.eval, Env.get_vz, Env.get_vs, eq_self, 
-            hUsedEq', hUsed, Comp.eval, aNone, liftGdhToSign_pure, pure_bind]
-          exact hRetNoneR
-        · have hUsed' : usedCheck = false := Bool.eq_false_iff.mpr hUsed
-          have hUsed'' : usedCheck = false := hUsed'
-          simp only [usedCheck, usedList, eq_self, ↓reduceIte, Bool.false_eq_true] at hUsed''
-          simp only [hUsed'', hUsed', Bool.false_eq_true, ↓reduceIte, eAny, Expr.anyBounded,
-            nat3Eq, nat2Eq, eval_natEq, stUsedO, stUsedN, fsBase, authStateToVal, 
-            Expr.eval, Env.get_vz, Env.get_vs, hUsedEq']
-          -- `koskSenderOkPowsC`
-          simp only [bindV, Comp.eval, Comp.eval_liftChal]
-          rw [koskSenderOkPowsC_kon_eval S b _ _ _ stSh.sim.base stSh.sim.advKeyPows _
-            rfl rfl hPrinLen hPowsLen]
-          simp only [liftGdhToSign_bind, bind_assoc]
-          refine bind_congr fun senderOk => ?_
-          by_cases hSOk : (!senderOk) = true
-          · simp only [hSOk, ↓reduceIte, aNone, Expr.eval, Env.get_vz, Env.get_vs,
-              liftGdhToSign_pure, pure_bind]
-            exact hRetNoneR
-          · simp only [hSOk, Bool.false_eq_true, ↓reduceIte, Expr.eval, Expr.boolNot,
-              Env.get_vz]
-            -- `principals.find?`
-            have hPrinTake : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).take F.K_on =
-                stSh.sim.base.principals.map (Prod.map id principalEntryToVal) :=
-              List.take_of_length_le (by simpa using hPrinLen)
-            have hFindK : (stSh.sim.base.principals.map (Prod.map id principalEntryToVal)).find?
-                (fun e => e.1 == k.val) =
-                (stSh.sim.base.principals.find? (fun (idx, _) => idx == k.val)).map
-                  (Prod.map id principalEntryToVal) := by
-              rw [List.find?_map]; congr 1
-            simp only [caseOptV, eFind, Expr.findBounded, Comp.caseOptC, Comp.eval, Expr.eval,
-              eval_natEq, stPrin, 
-              Env.get_vz, Env.get_vs, hPrinTake, hFindK]
-            cases hKFind : stSh.sim.base.principals.find? (fun (idx, _) => idx == k.val) with
-            | none =>
-              simp only [Option.map_none, aNone, Expr.eval, 
-                liftGdhToSign_pure, pure_bind]
-              exact hRetNoneR
-            | some kp =>
-              rcases kp with ⟨kKey, kEntry⟩
-              have hSpkTake : (stSh.sim.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).take F.K_on =
-                  stSh.sim.base.spkBundles.map (Prod.map id spkBundleEntryToVal) :=
-                List.take_of_length_le (by simpa using hSpkLen)
-              have hFindB : (stSh.sim.base.spkBundles.map (Prod.map id spkBundleEntryToVal)).find?
-                  (fun e => (e.1.1 == k.val) && (e.1.2 == j.val)) =
-                  (stSh.sim.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))).map
-                    (Prod.map id spkBundleEntryToVal) := by
-                rw [List.find?_map]; congr 1
-              simp only [Option.map_some, 
-                stSpks, 
-                hSpkTake, hFindB]
-              cases hBFind : stSh.sim.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-              | none =>
-                simp only [Option.map_none, aNone, Expr.eval, 
-                  liftGdhToSign_pure, pure_bind]
-                exact hRetNoneR
-              | some bp =>
-                rcases bp with ⟨bKey, bEntry⟩
-                -- Split OPK vs NoOPK to obtain `oKey? : Option (Bytes × Bytes)` and `updBase`
-                have hOpkTake : (stSh.sim.base.opkEntries.map
-                    (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal)).take F.K_on =
-                    stSh.sim.base.opkEntries.map
-                      (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal) :=
-                  List.take_of_length_le (by simpa using hOpkLen)
-                have hFindO : (stSh.sim.base.opkEntries.map
-                    (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal)).find?
-                    (fun e => (e.1.1 == k.val) && ((e.1.2.1 == j.val) && (e.1.2.2 == o.val))) =
-                    (stSh.sim.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val))).map
-                      (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal) := by
-                  rw [List.find?_map]; congr 1
-                let kc := checkAndMarkKyberBaseKeySeen stSh.sim.base.seenKyberBaseKeys k.val
-                  msg.hdr.pqspkId msg.hdr.spkId msg.hdr.ekAPk
-                have hKybId : (stSh.sim.base.seenKyberBaseKeys.map fun x => (x.1, x.2.1, x.2.2.1, x.2.2.2)) =
-                    stSh.sim.base.seenKyberBaseKeys := List.map_id' _
-                have hKybId2 : List.map (fun x => (x.1, x.2.1, x.2.2.1, x.2.2.2)) kc.2 = kc.2 := List.map_id' _
-                have hKybLen' : kc.2.length ≤ stSh.sim.base.seenKyberBaseKeys.length + 1 := by
-                  dsimp only [kc, checkAndMarkKyberBaseKeySeen]; split_ifs <;> simp
-                have hBoolOr3 : ∀ (a b' c' : Bool),
-                    (if (if a = true then true else b') = true then true else c') = (a || b' || c') := by
-                  intro a b' c'; cases a <;> cases b' <;> cases c' <;> rfl
-                first
-                | (have _ : isOpk = true := rfl
-                   simp only [Option.map_some, stOpks, hOpkTake, hFindO]
-                   cases hOFind : stSh.sim.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val))
-                   focus (simp only [Option.map_none, aNone, Expr.eval, pure_bind, liftGdhToSign_pure]; exact hRetNoneR)
-                   rename_i op
-                   rcases op with ⟨oKey, oEntry⟩
-                   by_cases hCons : oEntry.consumed = true
-                   focus (simp only [Option.map_some, Prod.map, opkEntryToVal, hCons, ↓reduceIte,
-                     aNone, Expr.eval, pure_bind, liftGdhToSign_pure]; exact hRetNoneR)
-                   simp only [Option.map_some, Prod.map, opkEntryToVal, hCons, Bool.false_eq_true,
-                     ↓reduceIte, pure_bind, Comp.eval_letC]
-                   let opks' := stSh.sim.base.opkEntries.map (fun (idx, e) =>
-                     if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
-                   let oBv? : Option Bytes := some oEntry.opkPk
-                   let base' : AuthState S := { stSh.sim.base with
-                     opkEntries := opks'
-                     usedRecvOPK := (k.val, j.val, o.val) :: stSh.sim.base.usedRecvOPK
-                     seenKyberBaseKeys := kc.2 }
-                   have hOpksMap :
-                       List.map (fun e => if ((e.1.1 == k.val) && ((e.1.2.1 == j.val) && (e.1.2.2 == o.val))) = true
-                         then (e.1, (e.2.1, (e.2.2.1, true))) else e)
-                         ((stSh.sim.base.opkEntries.map
-                           (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal)).take F.K_on) =
-                       opks'.map (Prod.map (fun (u, j', o') => (u, (j', o'))) opkEntryToVal) := by
-                     rw [hOpkTake, List.map_map, List.map_map]
-                     congr 1; funext ⟨⟨u, j', o'⟩, e⟩
-                     dsimp only [Function.comp_def, Prod.map, opkEntryToVal]
-                     have hCond : ((u == k.val) && ((j' == j.val) && (o' == o.val))) =
-                         ((u, j', o') == (k.val, j.val, o.val)) := by rw [Bool.eq_iff_iff]; simp
-                     simp only [hCond]; split_ifs <;> rfl
-                   have hGrowBase : _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.AGrow
-                       stSh.sim { stSh.sim with base := base' } :=
-                     agrow_mk (h3 := by simp [base', opks']) (h6 := by simp [base']) (h8 := hKybLen')
-                   have hBaseAtom' : AuthBaseAtomOnlineBounded (c 0 + 1)
-                       (embedVal authStateTy (authStateToVal base')) := by
-                     rw [AuthBaseAtomOnlineBounded.iff_embedVal]
-                     exact
-                       { principals_le := Nat.le_succ_of_le hBaseOn.principals_le
-                         spkBundles_le := Nat.le_succ_of_le hBaseOn.spkBundles_le
-                         opkEntries_le := by
-                           simpa [authStateToVal, base', opks'] using Nat.le_succ_of_le hBaseOn.opkEntries_le
-                         sessions_le := Nat.le_succ_of_le hBaseOn.sessions_le
-                         usedSendSessions_le := Nat.le_succ_of_le hBaseOn.usedSendSessions_le
-                         usedRecvOPK_le := Nat.succ_le_succ hBaseOn.usedRecvOPK_le
-                         usedRecvNoOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvNoOPK_le
-                         seenKyberBaseKeys_le := by have := hBaseOn.seenKyberBaseKeys_le; simp only [authStateToVal, base', List.length_map] at this ⊢; omega
-                         sentOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentOPKEvents_le
-                         sentNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentNoOPKEvents_le
-                         recvdOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdOPKEvents_le
-                         recvdNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdNoOPKEvents_le
-                         advKeys_le := Nat.le_succ_of_le hBaseOn.advKeys_le })
-                | (have _ : isOpk = false := rfl
-                   simp only [Option.map_some, pure_bind, Comp.eval_letC]
-                   let oBv? : Option Bytes := none
-                   let base' : AuthState S := { stSh.sim.base with
-                     usedRecvNoOPK := (k.val, j.val, o.val) :: stSh.sim.base.usedRecvNoOPK
-                     seenKyberBaseKeys := kc.2 }
-                   have hOpksMap : True := trivial
-                   have hGrowBase : _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.AGrow
-                       stSh.sim { stSh.sim with base := base' } :=
-                     agrow_mk (h7 := by simp [base']) (h8 := hKybLen')
-                   have hBaseAtom' : AuthBaseAtomOnlineBounded (c 0 + 1)
-                       (embedVal authStateTy (authStateToVal base')) := by
-                     rw [AuthBaseAtomOnlineBounded.iff_embedVal]
-                     exact
-                       { principals_le := Nat.le_succ_of_le hBaseOn.principals_le
-                         spkBundles_le := Nat.le_succ_of_le hBaseOn.spkBundles_le
-                         opkEntries_le := Nat.le_succ_of_le hBaseOn.opkEntries_le
-                         sessions_le := Nat.le_succ_of_le hBaseOn.sessions_le
-                         usedSendSessions_le := Nat.le_succ_of_le hBaseOn.usedSendSessions_le
-                         usedRecvOPK_le := Nat.le_succ_of_le hBaseOn.usedRecvOPK_le
-                         usedRecvNoOPK_le := Nat.succ_le_succ hBaseOn.usedRecvNoOPK_le
-                         seenKyberBaseKeys_le := by have := hBaseOn.seenKyberBaseKeys_le; simp only [authStateToVal, base', List.length_map] at this ⊢; omega
-                         sentOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentOPKEvents_le
-                         sentNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.sentNoOPKEvents_le
-                         recvdOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdOPKEvents_le
-                         recvdNoOPKEvents_le := Nat.le_succ_of_le hBaseOn.recvdNoOPKEvents_le
-                         advKeys_le := Nat.le_succ_of_le hBaseOn.advKeys_le })
-                rw [kyberCheckE_eval_hs]
-                swap
-                · simpa [Expr.eval, Env.get_vz, Env.get_vs, stKyb, fsBase, fgSimToVal, authStateToVal] using hKybLen
-                simp only [Comp.eval, eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
-                  fgSimToVal, authStateToVal, liftGdhToSign_bind, bind_assoc]
-                refine bind_congr fun canon => bind_congr fun canonEph => ?_
-                simp only [hKybId, hBoolOr3]
-                by_cases hBadC : (!kc.1 || !canon || !canonEph) = true
-                · have hBadC' := hBadC; dsimp only [kc] at hBadC'
-                  simp only [hBadC', ↓reduceIte, aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
-                  exact hRetNoneR
-                · have hBadC' := hBadC; dsimp only [kc] at hBadC'
-                  simp only [hBadC', Bool.false_eq_true, ↓reduceIte, spkBundleEntryToVal, Prod.map,
-                    liftGdhToSign_bind, bind_assoc]
-                  refine bind_congr fun ss? => ?_
-                  cases ss? with
-                  | none =>
-                    simp only [aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
-                    exact hRetNoneR
-                  | some ss =>
-                    dsimp only
-                    rw [twoSideOptC_eval]
-                    first
-                    | (simp only [eCaseOpt, q4, Expr.litBytes, Expr.eval, Env.get_vz, Env.get_vs,
-                          Option.map_some, bind_map_left, liftGdhToSign_bind, bind_assoc]
-                       refine bind_congr fun pos4 => ?_)
-                    | simp only [eCaseOpt, Expr.eval, Env.get_vz, Env.get_vs, map_pure, Option.map_none, pure_bind]
-                    unfold fgAuthM5RecvFinishGdh
-                    simp only [Comp.eval_letC, comp_eval_bind_eq, Expr.eval, Env.get_vz, Env.get_vs,
-                      peIkAPk, sbSpkPk, _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbPqspkPk,
-                      optSnd, eCaseOpt, principalEntryToVal, liftGdhToSign_bind, bind_assoc]
-                    rw [findM_matchIdeal_eval (S := S) F.K_on _ _ _ _ _ _ _ (ikBv := kEntry.ikAPk)
-                      (spkBv := bEntry.spkPk) (opkBv? := oBv?)
-                      (pqspkBv := bEntry.pqspkPk) (hdrv := msg.hdr)
-                      (ideals := stSh.idealSessions) (sRecs := stSh.sendRecs) rfl rfl rfl rfl rfl rfl hIdealLen]
-                    simp only [liftGdhToSign_map, bind_map_left]
-                    refine bind_congr fun matched? => ?_
-                    simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE_evalHs,
-                      pmPqMsg, comp_eval_caseOpt_eq, Expr.eval, Env.get_vz, Env.get_vs]
-                    cases matched? with
-                    | some s =>
-                      simp only [Option.map_some, comp_eval_bind_eq, eval_queryPrimC,
-                        Expr.eval, Env.get_vz, Env.get_vs, iasEphAPk, idealAuthSessionToVal,
-                        liftGdhToSign_bind, bind_assoc]
-                      refine bind_congr fun pEph1 => bind_congr fun pEph2 => ?_
-                      by_cases hEph : (pEph1 != pEph2) = true
-                      · have hEph' : (!(pEph1 == pEph2)) = true := by simpa [bne] using hEph
-                        simp only [hEph, hEph', ↓reduceIte, Comp.eval, aNone, Expr.eval,
-                          Expr.eval_bytesBeq, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
-                        exact hRetNoneR
-                      · have hEph' : (!(pEph1 == pEph2)) = false := by
-                          have := Bool.eq_false_iff.mpr hEph; simpa [bne] using this
-                        simp only [hEph, hEph', Bool.false_eq_true, ↓reduceIte, Comp.eval, Expr.eval,
-                          Expr.eval_bytesBeq, eval_queryPrimC, Env.get_vz, Env.get_vs, iasDrKey,
-                          liftGdhToSign_bind, bind_assoc]
-                        refine bind_congr fun spqr? => ?_
-                        cases spqr? with
-                        | none =>
-                          simp only [aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
-                          exact hRetNoneR
-                        | some spqr =>
-                          rcases spqr with ⟨_pqrStB, spqrSalt?⟩
-                          simp only [Expr.eval, Expr.boolAnd, sameSaltKeyE_eval, iasAdG, iasAeadCtG, iasSpqrSalt?,
-                            Env.get_vz, Env.get_vs]
-                          by_cases hOkM : (sameSaltKey spqrSalt? s.spqrSalt? &&
-                              firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg == s.ad &&
-                              msg.aeadCt == s.aeadCt) = true
-                          · simp only [hOkM, ↓reduceIte, Comp.eval_liftChal]
-                            rw [findHonestC_kon_eval S b _ _ _ stSh.sim.base
-                              (by simp only [Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, authStateToVal, hKybId]) hPrinLen]
-                            simp only [embedPrim_map_gdh, bind_map_left, liftGdhToSign_bind, bind_assoc]
-                            refine bind_congr fun senderP? => ?_
-                            simp only [Comp.eval_letC, Comp.eval, Expr.eval, Env.get_vz, Env.get_vs,
-                              liftGdhToSign_pure, pure_bind]
-                            let sim' : FgAuthSimState S := { simR with base := base' }
-                            let stSh' : FgAuthM5RecvSimState S := { stShR with sim := sim' }
-                            have hStateInv : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
-                                sVal = fgSimToVal sim' →
-                                RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
-                                  (wrapA (r1, (sVal, (projVal (.list seqFgEntryTy) (auxFgSess stAtom.1.2),
-                                    (auxFgCtr stAtom.1.2, (projVal (.list seqRootEntryTy) (auxFgRootSess stAtom.1.2),
-                                      auxFgRootCtr stAtom.1.2)))))).2 stSh' := fun r1 sVal hEq => by
-                              subst hEq
-                              exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
-                                hBaseAtom' hRespLen' hGrowBase (by rw [hAuxPres])
-                                (by rw [hAuxPres]; exact hInv.fgShadow_mono)
-                                (by rw [hAuxPres]; exact hInv.rootShadow_mono)
-                                (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len)
-                            cases senderP? with
-                            | none =>
-                              simp only [Option.map_none, liftGdhToSign_pure, pure_bind]
-                              refine hK _ (.recvUnfreshResp s.drKey s.rk1 s.ck1_1 s.msgPlain, stSh') ?_
-                                (hStateInv _ _ (by
-                                  try simp only [eMap, Expr.mapBounded, oeUpd, Expr.eval, eval_natEq, Env.get_vz,
-                                      Env.get_vs, hOpksMap]
-                                  simp only [fgSimToVal, sim', simR, base', authStateToVal, List.map_cons, hKybId2,
-                                      kc]))
-                              · change (authCodec S).rdec t _ = _; rw [hWrapFst]
-                                convert rdec_embed_authResp S t (.recvUnfreshResp s.drKey s.rk1 s.ck1_1 s.msgPlain) using 2
-                                simp [authRespToVal, Expr.eval, aRecvUnfresh, iasRk1, iasCk1_1, iasMsgPlainWireG,
-                                    iasMsgPlainG]
-                                rfl
-                            | some sp =>
-                              simp only [Option.map_some, liftGdhToSign_pure, pure_bind]
-                              refine hK _ (.recvHonestResp, stSh') ?_
-                                (hStateInv _ _ (by
-                                  try simp only [eMap, Expr.mapBounded, oeUpd, Expr.eval, eval_natEq, Env.get_vz,
-                                      Env.get_vs, hOpksMap]
-                                  simp only [fgSimToVal, sim', simR, base', authStateToVal, List.map_cons, hKybId2,
-                                      kc]))
-                              · change (authCodec S).rdec t _ = _; rw [hWrapFst]
-                                convert rdec_embed_authResp S t .recvHonestResp using 2
-                                simp [authRespToVal, Expr.eval, aRecvHonest]
-                          · simp only [hOkM, Bool.false_eq_true, ↓reduceIte, aNone, Expr.eval, liftGdhToSign_pure,
-                                pure_bind]
-                            exact hRetNoneR
-                    | none =>
-                      simp only [Option.map_none, comp_eval_bind_eq]
-                      rw [twoSideC_eval]
-                      simp only [q4, Expr.litBytes, Expr.eval, Env.get_vz, Env.get_vs, sbSpkSk, peSecIKA0,
-                        bind_map_left, liftGdhToSign_bind, bind_assoc]
-                      refine bind_congr fun p1 => ?_
-                      rw [twoSideC_eval]
-                      simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun p2 => ?_
-                      rw [twoSideC_eval]
-                      simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun p3 => ?_
-                      simp only [Comp.eval_letC, comp_eval_bind_eq, Expr.eval, Env.get_vz, Env.get_vs,
-                        liftGdhToSign_bind, bind_assoc]
-                      refine patchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRo := c 1)
-                        _ _ _ _ _ (auxFgRoAvl stAtom.1.2) p1 p2 p3 _ ss stSh.sim.fgL rfl rfl hOnBnd.2.1
-                        (by simpa [fsL, saFgSess, saFgCtr, fgSimToVal, simR, Expr.eval, Env.get_vz, Env.get_vs]
-                          using hInv.fgShadow_embed)
-                        _ _ fun drA drS hDkEq hFgLEq hFgSh' hFgLen => ?_
-                      rw [twoSideC_eval]
-                      simp only [Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun posR => ?_
-                      refine rootPatchWithShadowC_couple_sign (S := S) (b := b) (nOn := c 0) (nRoot := c 2)
-                        _ _ _ _ _ _ (auxFgRootRoAvl stAtom.1.2) drS.1.rootKey posR stSh.sim.fgRootL
-                        (by simp [Expr.eval, hDkEq]) rfl rfl hOnBnd.2.2.1
-                        (by simpa [fsRootL, saRootSess, saRootCtr, fgSimToVal, simR, Expr.eval, Env.get_vz, Env.get_vs]
-                          using hInv.rootShadow_embed)
-                        _ _ fun rkA rkS hRkEq hRtLEq hRtSh' hRtLen => ?_
-                      let simP : FgAuthSimState S := { simR with fgL := drS.2, fgRootL := rkS.2 }
-                      let stShP : FgAuthM5RecvSimState S := { stShR with sim := simP }
-                      have hAuxP : ∀ (r1 : authRespTy.denote) (sV : fgSimTy.denote),
-                          (wrapA (r1, (sV, (drA.2.2.1, (drA.2.2.2, rkA.2.2))))).2.1.2 =
-                            (embedVal (.list seqFgEntryTy) drA.2.2.1, drA.2.2.2, auxFgRoAvl stAtom.1.2,
-                              embedVal (.list seqRootEntryTy) rkA.2.2.1, rkA.2.2.2, auxFgRootRoAvl stAtom.1.2,
-                              auxRawAvl stAtom.1.2) := fun _ _ => by
-                        rcases stAtom with ⟨⟨_, ⟨fgS, fgC, fgAvl, rtS, rtC, rtAvl, rawAvl⟩⟩, _⟩; rfl
-                      have hRetNoneP : kA (wrapA (authRespToVal .noneResp,
-                          (fgSimToVal simP, (drA.2.2.1, (drA.2.2.2, rkA.2.2))))) = kS (.noneResp, stShP) :=
-                        hK _ _ (rdec_embed_authResp S t .noneResp)
-                          (recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
-                            hInv.base_online_succ hRespLen' agrow_mk (by rw [hAuxP])
-                            (by rw [hAuxP]; simpa only [stShP, simP, auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
-                            (by rw [hAuxP]; simpa only [stShP, simP, auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
-                            (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len))
-                      simp only [Comp.eval_liftChal]
-                      rw [findHonestC_kon_eval S b _ _ _ stSh.sim.base
-                        (by simp only [Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, authStateToVal, hKybId]) hPrinLen]
-                      simp only [embedPrim_map_gdh, liftGdhToSign_map, bind_map_left]
-                      refine bind_congr fun senderP? => ?_
-                      rw [comp_eval_iteC_of_eq (v := senderP?.any (fun p => !p.2.corrupted)) _ _ _ _
-                        (by rcases senderP? with _ | ⟨_, sE⟩ <;> rfl)]
-                      refine lift_ite_bind_congr_bool (by rcases senderP? with _ | ⟨_, sE⟩ <;> rfl)
-                        (fun _ => by
-                          simp only [Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
-                          convert hRetNoneP using 2
-                          simp only [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-                            fgSimToVal, simP, simR, authStateToVal, hFgLEq, hRtLEq])
-                        (fun _ => ?_)
-                      · unfold fgAuthM5RecvFinishNonIdealGdh
-                        simp only [comp_eval_bind_eq, eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
-                          liftGdhToSign_bind, bind_assoc]
-                        rw [hRkEq, hDkEq]
-                        refine bind_congr fun mkSeed => bind_congr fun ck1_1 => bind_congr fun spqr? => ?_
-                        cases spqr? with
-                        | none =>
-                          simp only [Comp.eval, aNone, Expr.eval, Env.get_vz, Env.get_vs, liftGdhToSign_pure, pure_bind]
-                          convert hRetNoneP using 2
-                          simp only [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-                            fgSimToVal, simP, simR, authStateToVal, hFgLEq, hRtLEq]
-                        | some spqr =>
-                          rcases spqr with ⟨_pqrStB, spqrSalt?⟩
-                          simp only [Comp.eval, eval_queryPrimC, Expr.eval, Env.get_vz, Env.get_vs,
-                            _root_.SignalPqxdh.LegacyCosted.PTag.dec, liftGdhToSign_bind, bind_map_left, bind_assoc]
-                          refine bind_congr fun mk => bind_congr fun pt? => ?_
-                          cases pt? with
-                          | none =>
-                            simp only [aNone, Expr.eval, liftGdhToSign_pure, pure_bind]
-                            convert hRetNoneP using 2
-                            simp only [authRespToVal, _root_.SignalPqxdh.LegacyCosted.authRenc,
-                              fgSimToVal, simP, simR, authStateToVal, hFgLEq, hRtLEq]
-                          | some pt =>
-                            simp only [Comp.eval_letC, Comp.eval, Expr.eval, Env.get_vz, Env.get_vs,
-                              liftGdhToSign_pure, pure_bind]
-                            let sim' : FgAuthSimState S := { simP with base := base' }
-                            let stSh' : FgAuthM5RecvSimState S := { stShP with sim := sim' }
-                            have hStateInv : ∀ (r1 : authRespTy.denote) (sVal : fgSimTy.denote),
-                                sVal = fgSimToVal sim' →
-                                RecvSimInv S b U V uIdx bIdx (bumpPred (authSimPred S) c t)
-                                  (wrapA (r1, (sVal, (drA.2.2.1, (drA.2.2.2, rkA.2.2))))).2 stSh' :=
-                                    fun r1 sVal hEq => by
-                              subst hEq
-                              exact recvSimInv_online_upd t hon hroom hInv rfl rfl rfl rfl hInv.extra_eq rfl rfl rfl
-                                hBaseAtom' hRespLen' hGrowBase (by rw [hAuxP])
-                                (by rw [hAuxP]; simpa only [stSh', sim', simP, auxFgRoAvl, auxFgSess, auxFgCtr, ← hFgLEq] using hFgSh')
-                                (by rw [hAuxP]; simpa only [stSh', sim', simP, auxFgRootRoAvl, auxFgRootSess, auxFgRootCtr, ← hRtLEq] using hRtSh')
-                                (Nat.le_succ_of_le hInv.ideal_len) (Nat.le_succ_of_le hInv.sendRecs_len)
-                            cases senderP? with
-                            | none =>
-                              simp only [Option.map_none, liftGdhToSign_pure, pure_bind]
-                              refine hK _ (.recvUnfreshResp drS.1 rkS.1.1 ck1_1 pt, stSh') ?_
-                                (hStateInv _ _ (by
-                                  try simp only [eMap, Expr.mapBounded, oeUpd, Expr.eval, eval_natEq, Env.get_vz,
-                                      Env.get_vs, hOpksMap]
-                                  simp only [fgSimToVal, sim', simP, simR, base', authStateToVal, hFgLEq, hRtLEq,
-                                      List.map_cons, hKybId2, kc]))
-                              · change (authCodec S).rdec t _ = _; rw [hWrapFst]
-                                convert rdec_embed_authResp S t (.recvUnfreshResp drS.1 rkS.1.1 ck1_1 pt) using 2
-                                simp [hDkEq, hRkEq, drKeyToVal, authRespToVal, Expr.eval, aRecvUnfresh]
-                            | some sp =>
-                              simp only [Option.map_some, liftGdhToSign_pure, pure_bind]
-                              refine hK _ (.recvHonestResp, stSh') ?_
-                                (hStateInv _ _ (by
-                                  try simp only [eMap, Expr.mapBounded, oeUpd, Expr.eval, eval_natEq, Env.get_vz,
-                                      Env.get_vs, hOpksMap]
-                                  simp only [fgSimToVal, sim', simP, simR, base', authStateToVal, hFgLEq, hRtLEq,
-                                      List.map_cons, hKybId2, kc]))
-                              · change (authCodec S).rdec t _ = _; rw [hWrapFst]
-                                convert rdec_embed_authResp S t .recvHonestResp using 2
-                                simp [authRespToVal, Expr.eval, aRecvHonest]
-
+      first | rw [← fgAuthM5RecvUnifGdh_true] | rw [← fgAuthM5RecvUnifGdh_false]
+      refine (bind_congr fun a => ?_).trans
+        (recvHandle_recv_leg_sim (S := S) (b := b) _ t k j o.val msg trivial hroom hInv kA kS hK)
+      simp only [pure_bind]
+      exact congrArg kA (by
+        rcases stAtom with ⟨⟨_, ⟨_, _, _, _, _, _, _⟩⟩, _⟩; rfl)
 /-! ## Unified handler step and extractor evaluation -/
 
 private theorem recvHandle_step_sim {S : Setup} {b : QueryBudget} {U V : Bytes}

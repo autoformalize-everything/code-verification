@@ -157,11 +157,33 @@ ulimit -S -s 1048576 2> /dev/null || ulimit -S -s 524288 2> /dev/null || true
 comparator_home="$repo_root/.lake/comparator-home"
 mkdir -p "$comparator_home"
 
+# Resolve Lake build concurrency via the bundled engine policy (present in both internal and
+# public exports), preserving caller-configured `LAKE_JOBS`/`LEAN_JOBS`/`LEAN_NUM_THREADS` if
+# the policy script is unavailable.
+lean_num_threads=""
+if [[ -r "$repo_root/arm64-semantics/scripts/lean-mem-policy" ]]; then
+  lean_num_threads="$(sh "$repo_root/arm64-semantics/scripts/lean-mem-policy" --jobs 2>/dev/null || true)"
+fi
+if [[ ! "$lean_num_threads" =~ ^[1-9][0-9]*$ ]]; then
+  lean_num_threads=""
+  caller_threads=""
+  if [[ -n "${LEAN_NUM_THREADS:-}" && "${LEAN_NUM_THREADS:-}" != "${LEAN_SLOT_SET_NUM_THREADS:-}" ]]; then
+    caller_threads="$LEAN_NUM_THREADS"
+  fi
+  for ov in "${LAKE_JOBS:-}" "${LEAN_JOBS:-}" "$caller_threads"; do
+    if [[ "$ov" =~ ^[1-9][0-9]*$ ]]; then
+      lean_num_threads="$ov"
+      break
+    fi
+  done
+  lean_num_threads="${lean_num_threads:-8}"
+fi
+
 build_env=(
   "PATH=$PATH"
   "HOME=$comparator_home"
   "LEAN_ABORT_ON_PANIC=1"
-  "LEAN_NUM_THREADS=$(scripts/lean-mem-policy --jobs 2>/dev/null || echo 8)"
+  "LEAN_NUM_THREADS=$lean_num_threads"
   "LAKE_RESTORE_ARTIFACTS=true"
   "LAKE_ARTIFACT_CACHE=false"
   "LAKE_ROOT_ARTIFACT_CACHE=true"
@@ -377,6 +399,8 @@ abort_active_workers() {
 # 3. Export each zero-cut Solution shard inside read-only `bwrap` (early abort on first failure).
 export_par="$parallel_shards"
 [[ "$export_par" -le 4 ]] || export_par=4
+[[ "$export_par" -le "${#shard_ids[@]}" ]] || export_par="${#shard_ids[@]}"
+[[ "$export_par" -ge 1 ]] || export_par=1
 per_exp_jobs="$(( export_jobs / export_par ))"
 [[ "$per_exp_jobs" -ge 4 ]] || per_exp_jobs=4
 
@@ -814,7 +838,7 @@ fi
 summary=""
 if [[ "$failed" -eq 0 ]]; then
   summary="$(python3 - "$resolved_plan" "$log_dir" "$export_dir" "$work_dir" "$sandbox_mode" "$prescreen_wall_s" "$official_wall_s" "$((SECONDS - t_suite0))" <<'PY'
-import json, pathlib, re, sys
+import concurrent.futures, json, os, pathlib, re, sys
 
 plan = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 log_dir = pathlib.Path(sys.argv[2])
@@ -824,6 +848,126 @@ sandbox_mode = sys.argv[5]
 prescreen_wall_s = int(sys.argv[6])
 official_wall_s = int(sys.argv[7])
 total_wall_s = int(sys.argv[8])
+
+RE_STR = re.compile(rb'^\{"in":(\d+),"str":\{"pre":(\d+),"str":"([^"\\]*)"\}\}\r?$')
+RE_NUM = re.compile(rb'^\{"in":(\d+),"num":\{"pre":(\d+),"(?:i|num)":(\d+)\}\}\r?$')
+RE_DECL = re.compile(rb'^\{"(axiom|def|thm|opaque)":\{"name":(\d+),')
+NEEDLES = (
+    b'\n{"in":', b'\n{"thm":', b'\n{"def":', b'\n{"axiom":',
+    b'\n{"opaque":', b'\n{"quot":', b'\n{"inductive":',
+)
+
+def _scan_ndjson_chunk(args):
+    path_str, start, end = args
+    name_defs = []
+    raw_decls = []
+    decl_lines = 0
+    with open(path_str, "rb") as fh:
+        if start > 0:
+            fh.seek(start - 1)
+            fh.readline()
+            actual_start = fh.tell()
+        else:
+            actual_start = 0
+        if actual_start >= end:
+            return name_defs, raw_decls, decl_lines
+        buf = b"\n" + fh.read(end - actual_start)
+        if not buf.endswith(b"\n"):
+            buf += fh.readline()
+    hits = []
+    for needle in NEEDLES:
+        pos = 0
+        while True:
+            i = buf.find(needle, pos)
+            if i == -1:
+                break
+            hits.append(i + 1)
+            pos = i + len(needle)
+    hits.sort()
+    for s in hits:
+        e = buf.find(b"\n", s)
+        raw = buf[s:e] if e != -1 else buf[s:]
+        if raw.startswith(b'{"in":'):
+            ms = RE_STR.match(raw)
+            if ms:
+                name_defs.append((int(ms.group(1)), int(ms.group(2)), ms.group(3).decode("utf-8")))
+                continue
+            mn = RE_NUM.match(raw)
+            if mn:
+                name_defs.append((int(mn.group(1)), int(mn.group(2)), mn.group(3).decode("ascii")))
+                continue
+            obj = json.loads(raw)
+            idx = obj["in"]
+            if "str" in obj:
+                name_defs.append((idx, obj["str"]["pre"], obj["str"]["str"]))
+            elif "num" in obj:
+                v = obj["num"]
+                name_defs.append((idx, v["pre"], str(v.get("i", v.get("num", "")))))
+        else:
+            decl_lines += 1
+            md = RE_DECL.match(raw)
+            if md:
+                raw_decls.append((md.group(1).decode("ascii"), int(md.group(2))))
+                continue
+            obj = json.loads(raw)
+            for k in ("axiom", "def", "thm", "opaque", "quot", "inductive"):
+                if k in obj:
+                    v = obj[k]
+                    if isinstance(v, dict) and isinstance(v.get("name"), int):
+                        raw_decls.append((k, v["name"]))
+                    elif k == "inductive" and isinstance(v, dict) and "types" in v:
+                        for t in v["types"]:
+                            raw_decls.append((k, t["name"]))
+                    elif k == "quot":
+                        raw_decls.append(("quot", None))
+                    break
+    return name_defs, raw_decls, decl_lines
+
+def scan_ndjson_decls_parallel(p: pathlib.Path, ex, chunk_mb: int = 32):
+    sz = p.stat().st_size
+    if sz == 0:
+        return set(), 0
+    step = chunk_mb * 1024 * 1024
+    tasks = [(str(p), off, min(sz, off + step)) for off in range(0, sz, step)]
+    names = {}
+    all_raw_decls = []
+    total_decl_lines = 0
+    for name_defs, raw_decls, decl_lines in ex.map(_scan_ndjson_chunk, tasks):
+        total_decl_lines += decl_lines
+        for idx, pre, seg in name_defs:
+            pstr = names.get(pre, "")
+            names[idx] = f"{pstr}.{seg}" if pstr else seg
+        all_raw_decls.extend(raw_decls)
+    decls = set()
+    for k, ni in all_raw_decls:
+        if ni is None:
+            decls.add((k, k))
+        else:
+            decls.add((k, names.get(ni, str(ni))))
+    return decls, total_decl_lines
+
+# Pre-scan exported NDJSONs in parallel once if needed for decl counts or cross-shard overlap.
+scanned_ndjson = {}
+need_scan_sids = []
+if len(plan["shards"]) >= 2:
+    need_scan_sids = [sh["id"] for sh in plan["shards"] if (export_dir / f"{sh['id']}.solution.ndjson").is_file()]
+else:
+    for sh in plan["shards"]:
+        sid = sh["id"]
+        pslog_path = log_dir / f"{sid}.prescreen.log"
+        slog_path = log_dir / f"{sid}.log"
+        comb = (pslog_path.read_text(encoding="utf-8", errors="replace") if pslog_path.is_file() else "") + "\n" + (
+            slog_path.read_text(encoding="utf-8", errors="replace") if slog_path.is_file() else ""
+        )
+        if not re.search(r"con-ron: accepted (\d+) declarations \(--verified\)", comb):
+            if (export_dir / f"{sid}.solution.ndjson").is_file():
+                need_scan_sids.append(sid)
+
+if need_scan_sids:
+    scan_workers = min(16, max(2, os.cpu_count() or 2))
+    with concurrent.futures.ProcessPoolExecutor(max_workers=scan_workers) as ex:
+        for sid in need_scan_sids:
+            scanned_ndjson[sid] = scan_ndjson_decls_parallel(export_dir / f"{sid}.solution.ndjson", ex)
 
 lines = [
     "| Shard | NDJSON (MiB) | Theorems | Decls | Export (s) | Parse+Cmp (s) | Ext Kernel (s / GiB) | Official `leanchecker` (s / GiB) | Shard Tree RSS (GiB) | Verdict |",
@@ -852,13 +996,8 @@ for sh in plan["shards"]:
 
     m_acc = re.search(r"con-ron: accepted (\d+) declarations \(--verified\)", pslog + "\n" + slog)
     decls = int(m_acc.group(1)) if m_acc else None
-    if decls is None and sol_path.is_file():
-        cnt = 0
-        with sol_path.open("rb") as fh:
-            for raw in fh:
-                if raw.startswith((b'{"axiom":', b'{"def":', b'{"thm":', b'{"opaque":', b'{"quot":', b'{"inductive":')):
-                    cnt += 1
-        decls = cnt
+    if decls is None and sid in scanned_ndjson:
+        decls = scanned_ndjson[sid][1]
     if decls is not None:
         (log_dir / f"{sid}.decls").write_text(f"{decls}\n", encoding="utf-8")
 
@@ -995,44 +1134,14 @@ for sh in plan["shards"]:
         "ok": shard_ok,
     })
 
-# Measure exact exported declaration overlap across shards from the actual NDJSON files.
+# Measure exact exported declaration overlap across shards from the pre-scanned NDJSON decl sets.
 decl_overlap = []
 if not any_failed and len(plan["shards"]) >= 2:
-    def scan_ndjson_decls(p):
-        names = {}
-        decls = set()
-        with p.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith('{"in":'):
-                    obj = json.loads(line)
-                    idx = obj["in"]
-                    if "str" in obj:
-                        pre = names.get(obj["str"]["pre"], "")
-                        names[idx] = f"{pre}.{obj['str']['str']}" if pre else obj["str"]["str"]
-                    elif "num" in obj:
-                        v = obj["num"]
-                        pre = names.get(v["pre"], "")
-                        names[idx] = f"{pre}.{v.get('i', v.get('num', ''))}"
-                elif line.startswith(('{"axiom":', '{"def":', '{"thm":', '{"opaque":', '{"quot":', '{"inductive":')):
-                    obj = json.loads(line)
-                    for k in ("axiom", "def", "thm", "opaque", "quot", "inductive"):
-                        if k in obj:
-                            v = obj[k]
-                            if isinstance(v, dict) and isinstance(v.get("name"), int):
-                                decls.add((k, names.get(v["name"], str(v["name"]))))
-                            elif k == "inductive" and isinstance(v, dict) and "types" in v:
-                                for t in v["types"]:
-                                    decls.add((k, names.get(t["name"], str(t["name"]))))
-                            elif k == "quot":
-                                decls.add(("quot", "quot"))
-                            break
-        return decls
-
-    shard_decl_sets = {}
-    for sh in plan["shards"]:
-        sp = export_dir / f"{sh['id']}.solution.ndjson"
-        if sp.is_file():
-            shard_decl_sets[sh["id"]] = scan_ndjson_decls(sp)
+    shard_decl_sets = {
+        sh["id"]: scanned_ndjson[sh["id"]][0]
+        for sh in plan["shards"]
+        if sh["id"] in scanned_ndjson
+    }
     sids = [sh["id"] for sh in plan["shards"] if sh["id"] in shard_decl_sets]
     for i in range(len(sids)):
         for j in range(i + 1, len(sids)):

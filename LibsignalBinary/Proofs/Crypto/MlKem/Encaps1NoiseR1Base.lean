@@ -179,6 +179,15 @@ theorem tbl_zeta2_slice_eq {b : Nat} (hb : b < 16) :
       ← zetasTimesMontgomeryR_getD (by omega), ← zetasTimesMontgomeryR_getD (by omega)]
   rfl
 
+private theorem simdIns64_1_lane64_0_eq_simdZip1_2d (x y : BitVec 128) :
+    simdIns64 x 1 (lane64 y 0) = simdZip1_2d x y := by
+  dsimp only [simdIns64, simdZip1_2d]
+  apply congrArg LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.pack2x64
+  funext ⟨i, hi⟩
+  match i, hi with
+  | 0, _ => rfl
+  | 1, _ => rfl
+
 theorem nttLayer4_neon_eq {b : Nat} (hb : b < 16) (vLo vHi : BitVec 128) :
     let a := simdZip1_2d vLo vHi
     let bVec := simdZip2_2d vLo vHi
@@ -192,9 +201,10 @@ theorem nttLayer4_neon_eq {b : Nat} (hb : b < 16) (vLo vHi : BitVec 128) :
     let b' := simdSub8h a t
     (simdIns64 a' 1 (lane64 b' 0), simdZip2_2d a' b') =
       nttLayer4VecPair vLo vHi (32 + 2 * b) := by
-  dsimp only [nttLayer4VecPair, simdZip1_2d, simdZip2_2d, simdIns64]
-  rw [tbl_zeta4_slice_eq hb, simdMontMulQinv_eq, simdAdd8h_comm]
-  congr 1
+  dsimp only [nttLayer4VecPair]
+  rw [tbl_zeta4_slice_eq hb, simdMontMulQinv_eq, simdAdd8h_comm,
+      simdIns64_1_lane64_0_eq_simdZip1_2d]
+  dsimp only [simdZip1_2d, simdZip2_2d]
 
 theorem nttLayer2_neon_eq {b : Nat} (hb : b < 16) (vLo vHi : BitVec 128) :
     let a := simdTrn1_4s vLo vHi

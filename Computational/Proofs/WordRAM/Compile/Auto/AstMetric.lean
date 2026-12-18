@@ -329,7 +329,8 @@ theorem astExprQF_renameM (qOp : O.Op → Bool) (spT spM : AstCostSpec S O I) :
   induction e generalizing Δ <;> intro r <;>
     (unfold astExprQF; rw [exprQFree_renameM]; split_ifs)
   all_goals try exact astExprM_renameM spT r _
-  all_goals (dsimp only [Expr.renameM]; try simp only [*]; try rfl)
+  all_goals dsimp only [Expr.renameM]
+  all_goals simp only [*]
 
 theorem astCompQF_renameM (qOp : O.Op → Bool) (spT spM : AstCostSpec S O I) :
     ∀ {Γ Δ : List (Ty S)} (r : ∀ ⦃t⦄, Var Γ t → Var Δ t) {t : Ty S} (c : Comp O I Γ t),
@@ -866,6 +867,314 @@ theorem nat_add_mul_add_le {c l p mk nc nl k np nmk n : Nat}
     (hs : nc + nl + k * (np + nmk) ≤ n) : c + l + k * (p + mk) ≤ n :=
   Nat.le_trans
     (Nat.add_le_add (Nat.add_le_add hc hl) (Nat.mul_le_mul_left k (Nat.add_le_add hp hmk))) hs
+
+/-! ## §6. Kernel-Fast Zero-`brecOn`, FVar-Free Nat & `ExprZero` Short-Circuit Lemmas -/
+
+theorem nat_nle_of_ble {a b : Nat} (h : Nat.ble a b = true) : Nat.le a b := Nat.le_of_ble_eq_true h
+theorem nat_nle_of_eq {a b : Nat} (h : a = b) : Nat.le a b := Nat.le_of_eq h
+theorem nat_nle_trans {a b c : Nat} (h1 : Nat.le a b) (h2 : Nat.le b c) : Nat.le a c := Nat.le_trans h1 h2
+theorem nat_nle_add {a b c d : Nat} (h1 : Nat.le a b) (h2 : Nat.le c d) : Nat.le (Nat.add a c) (Nat.add b d) := Nat.add_le_add h1 h2
+theorem nat_nle_add_right {a b : Nat} (h : Nat.le a b) (c : Nat) : Nat.le (Nat.add a c) (Nat.add b c) := Nat.add_le_add_right h c
+theorem nat_nle_zero_add (a : Nat) : Nat.le (Nat.add 0 a) a := Nat.le_of_eq (Nat.zero_add a)
+theorem nat_nle_add_zero (a : Nat) : Nat.le (Nat.add a 0) a := Nat.le_of_eq (Nat.add_zero a)
+theorem nat_nle_mul_left (k : Nat) {a b : Nat} (h : Nat.le a b) : Nat.le (Nat.mul k a) (Nat.mul k b) := Nat.mul_le_mul_left k h
+theorem nat_nle_zero_mul (a : Nat) : Nat.le (Nat.mul 0 a) 0 := Nat.le_of_eq (Nat.zero_mul a)
+theorem nat_nle_mul_zero (k : Nat) : Nat.le (Nat.mul k 0) 0 := Nat.le_of_eq (Nat.mul_zero k)
+theorem nat_nle_one_mul (a : Nat) : Nat.le (Nat.mul 1 a) a := Nat.le_of_eq (Nat.one_mul a)
+theorem nat_nle_max_left (a b : Nat) : Nat.le a (max a b) := Nat.le_max_left a b
+theorem nat_nle_max_right (a b : Nat) : Nat.le b (max a b) := Nat.le_max_right a b
+theorem nat_nle_add_left_self (a b : Nat) : Nat.le a (Nat.add a b) := Nat.le_add_right a b
+theorem nat_nle_add_right_self (a b : Nat) : Nat.le b (Nat.add a b) := Nat.le_add_left b a
+theorem nat_nle_mul {a b c d : Nat} (h1 : Nat.le a b) (h2 : Nat.le c d) : Nat.le (Nat.mul a c) (Nat.mul b d) := Nat.mul_le_mul h1 h2
+theorem nat_nle_add_assoc_lit (c1 c2 x s : Nat) (hs : Nat.add c1 c2 = s) : Nat.le (Nat.add c1 (Nat.add c2 x)) (Nat.add s x) := by subst hs; exact Nat.le_of_eq (Nat.add_assoc c1 c2 x).symm
+theorem nat_nle_add_lit_right (c1 x c2 s : Nat) (hs : Nat.add c1 c2 = s) : Nat.le (Nat.add (Nat.add c1 x) c2) (Nat.add s x) := by subst hs; exact Nat.le_of_eq (Nat.add_right_comm c1 x c2)
+theorem nat_nle_add_comm_lit (x c : Nat) : Nat.le (Nat.add x c) (Nat.add c x) := Nat.le_of_eq (Nat.add_comm x c)
+theorem nat_nle_add_lit_add (c1 x c2 y s : Nat) (hs : Nat.add c1 c2 = s) : Nat.le (Nat.add (Nat.add c1 x) (Nat.add c2 y)) (Nat.add s (Nat.add x y)) := by subst hs; exact Nat.le_of_eq (Nat.add_add_add_comm c1 x c2 y)
+theorem nat_nle_add_lit_sym (c1 x y : Nat) : Nat.le (Nat.add (Nat.add c1 x) y) (Nat.add c1 (Nat.add x y)) := Nat.le_of_eq (Nat.add_assoc c1 x y)
+theorem nat_nle_add_sym_lit (x c2 y : Nat) : Nat.le (Nat.add x (Nat.add c2 y)) (Nat.add c2 (Nat.add x y)) := Nat.le_of_eq (Nat.add_left_comm x c2 y)
+
+theorem nat_eq_add {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : Nat.add na nb = n) : Nat.add a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_mul {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : Nat.mul na nb = n) : Nat.mul a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_sub {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : Nat.sub na nb = n) : Nat.sub a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_div {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : Nat.div na nb = n) : Nat.div a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_mod {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : Nat.mod na nb = n) : Nat.mod a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_pow {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : Nat.pow na nb = n) : Nat.pow a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_succ {a na n : Nat} (ha : a = na) (hs : Nat.succ na = n) : Nat.succ a = n := by subst ha; exact hs
+theorem nat_eq_max {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : max na nb = n) : max a b = n := by subst ha; subst hb; exact hs
+theorem nat_eq_min {a b na nb n : Nat} (ha : a = na) (hb : b = nb) (hs : min na nb = n) : min a b = n := by subst ha; subst hb; exact hs
+
+theorem metric_ite_nle {α : Type _} (f : α → Nat) {P : Prop} [Decidable P] {a b : α} {n1 n2 n : Nat} (h1 : Nat.le (f a) n1) (h2 : Nat.le (f b) n2) (hm1 : Nat.le n1 n) (hm2 : Nat.le n2 n) : Nat.le (f (if P then a else b)) n := metric_ite_le f h1 h2 hm1 hm2
+theorem metric_dite_nle {α : Type _} (f : α → Nat) {P : Prop} [Decidable P] {a : P → α} {b : ¬ P → α} {n1 n2 n : Nat} (h1 : ∀ h, Nat.le (f (a h)) n1) (h2 : ∀ h, Nat.le (f (b h)) n2) (hm1 : Nat.le n1 n) (hm2 : Nat.le n2 n) : Nat.le (f (if h : P then a h else b h)) n := metric_dite_le f h1 h2 hm1 hm2
+theorem metric_cond_nle {α : Type _} (f : α → Nat) {b : Bool} {a1 a2 : α} {n1 n2 n : Nat} (h1 : Nat.le (f a1) n1) (h2 : Nat.le (f a2) n2) (hm1 : Nat.le n1 n) (hm2 : Nat.le n2 n) : Nat.le (f (cond b a1 a2)) n := metric_cond_le f h1 h2 hm1 hm2
+theorem metric_bool_casesOn_nle {α : Type _} (f : α → Nat) (b : Bool) {a0 a1 : α} {n0 n1 n : Nat} (h0 : Nat.le (f a0) n0) (h1 : Nat.le (f a1) n1) (hm0 : Nat.le n0 n) (hm1 : Nat.le n1 n) : Nat.le (f (Bool.casesOn (motive := fun _ => α) b a0 a1)) n := metric_bool_casesOn_le f b h0 h1 hm0 hm1
+theorem metric_option_casesOn_nle {β α : Type _} (f : α → Nat) (o : Option β) {a0 : α} {a1 : β → α} {n0 n1 n : Nat} (h0 : Nat.le (f a0) n0) (h1 : ∀ x, Nat.le (f (a1 x)) n1) (hm0 : Nat.le n0 n) (hm1 : Nat.le n1 n) : Nat.le (f (Option.casesOn (motive := fun _ => α) o a0 a1)) n := metric_option_casesOn_le f o h0 h1 hm0 hm1
+theorem metric_sum_casesOn_nle {β γ α : Type _} (f : α → Nat) (s : β ⊕ γ) {a0 : β → α} {a1 : γ → α} {n0 n1 n : Nat} (h0 : ∀ x, Nat.le (f (a0 x)) n0) (h1 : ∀ y, Nat.le (f (a1 y)) n1) (hm0 : Nat.le n0 n) (hm1 : Nat.le n1 n) : Nat.le (f (Sum.casesOn (motive := fun _ => α) s a0 a1)) n := metric_sum_casesOn_le f s h0 h1 hm0 hm1
+
+inductive AstCostSpec.ExprZero (sp : AstCostSpec S O I) : Prop
+  | mk (zVar : sp.cVar = 0) (zUnit : sp.cUnit = 0) (zBool : sp.cBool = 0)
+       (zNat : ∀ n, sp.cNat n = 0) (zNone : sp.cNone = 0) (zNil : sp.cNil = 0)
+       (zOp : ∀ o, sp.cOp o = 0) (zNot : sp.cNot = 0) (zFst : sp.cFst = 0) (zSnd : sp.cSnd = 0)
+       (zInl : sp.cInl = 0) (zInr : sp.cInr = 0) (zSome : sp.cSome = 0) (zLen : sp.cLen = 0)
+       (zTconst : sp.cTconst = 0) (zMulK : ∀ k, sp.cMulK k = 0) (zDivK : ∀ k, sp.cDivK k = 0)
+       (zModK : ∀ k, sp.cModK k = 0) (zAdd : sp.cAdd = 0) (zSub : sp.cSub = 0) (zLt : sp.cLt = 0)
+       (zEqN : sp.cEqN = 0) (zAnd : sp.cAnd = 0) (zPair : sp.cPair = 0) (zCons : sp.cCons = 0)
+       (zTake : sp.cTake = 0) (zTget : sp.cTget = 0) (zLetE : sp.cLetE = 0)
+       (zAppendL : ∀ k, sp.cAppendL k = 0) (zFindB : ∀ k, sp.cFindB k = 0)
+       (zAnyB : ∀ k, sp.cAnyB k = 0) (zMapB : ∀ k, sp.cMapB k = 0)
+       (zIte : sp.cIte = 0) (zCaseOpt : sp.cCaseOpt = 0) (zCaseSum : sp.cCaseSum = 0)
+       (zTset : sp.cTset = 0) (zFoldrB : ∀ k, sp.cFoldrB k = 0)
+
+theorem astExprM_of_exprZero {sp : AstCostSpec S O I} (hz : sp.ExprZero)
+    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) : Nat.le (astExprM sp e) 0 := by
+  cases hz; refine Nat.le_of_eq ?_
+  induction e <;> simp only [astExprM, *, Nat.add_zero]
+
+theorem astExprW_of_exprZero {sp : AstCostSpec S O I} (hz : sp.ExprZero)
+    {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) : Nat.le (astExprW sp e) 0 := by
+  cases hz; refine Nat.le_of_eq ?_
+  induction e <;> simp only [astExprW, *, Nat.add_zero, Nat.mul_zero, Nat.max_self]
+
+theorem astExprM_qWeightSpec_zero (qW : I.Tag → Nat) {Γ t} (e : Expr O Γ t) : Nat.le (astExprM (qWeightSpec I qW) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprM, *, Nat.add_zero] <;> rfl)
+theorem astExprM_sqWeightSpec_zero (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t} (e : Expr O Γ t) : Nat.le (astExprM (sqWeightSpec I sW qW) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprM, *, Nat.add_zero] <;> rfl)
+theorem astExprM_smallCtrlSpec_zero {Γ t} (e : Expr O Γ t) : Nat.le (astExprM (smallCtrlSpec S O I) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprM, *, Nat.add_zero] <;> rfl)
+theorem astExprM_loopCtrlSpec_zero {Γ t} (e : Expr O Γ t) : Nat.le (astExprM (loopCtrlSpec S O I) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprM, *, Nat.add_zero] <;> rfl)
+theorem astExprW_qWeightSpec_zero (qW : I.Tag → Nat) {Γ t} (e : Expr O Γ t) : Nat.le (astExprW (qWeightSpec I qW) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprW, *, Nat.add_zero, Nat.mul_zero, Nat.max_self] <;> rfl)
+theorem astExprW_sqWeightSpec_zero (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t} (e : Expr O Γ t) : Nat.le (astExprW (sqWeightSpec I sW qW) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprW, *, Nat.add_zero, Nat.mul_zero, Nat.max_self] <;> rfl)
+theorem astExprW_smallCtrlSpec_zero {Γ t} (e : Expr O Γ t) : Nat.le (astExprW (smallCtrlSpec S O I) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprW, *, Nat.add_zero, Nat.mul_zero, Nat.max_self] <;> rfl)
+theorem astExprW_loopCtrlSpec_zero {Γ t} (e : Expr O Γ t) : Nat.le (astExprW (loopCtrlSpec S O I) e) 0 := Nat.le_of_eq (by induction e <;> simp only [astExprW, *, Nat.add_zero, Nat.mul_zero, Nat.max_self] <;> rfl)
+
+theorem astExprQF_of_qFree_nle {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} {n : Nat} (hqf : exprQFree qOp e = true) (ht : Nat.le (astExprM spT e) n) : Nat.le (astExprQF qOp spT spM e) n := astExprQF_of_qFree_le hqf ht
+theorem astExprM_renameM_nle {sp : AstCostSpec S O I} {Γ Δ : List (Ty S)} {r : ∀ ⦃t⦄, Var Γ t → Var Δ t} {t : Ty S} {e : Expr O Γ t} {n : Nat} (h : Nat.le (astExprM sp e) n) : Nat.le (astExprM sp (e.renameM r)) n := astExprM_renameM_le h
+theorem astCompM_renameM_nle {sp : AstCostSpec S O I} {Γ Δ : List (Ty S)} {r : ∀ ⦃t⦄, Var Γ t → Var Δ t} {t : Ty S} {c : Comp O I Γ t} {n : Nat} (h : Nat.le (astCompM sp c) n) : Nat.le (astCompM sp (c.renameM r)) n := astCompM_renameM_le h
+theorem astExprQF_renameM_nle {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} {Γ Δ : List (Ty S)} {r : ∀ ⦃t⦄, Var Γ t → Var Δ t} {t : Ty S} {e : Expr O Γ t} {n : Nat} (h : Nat.le (astExprQF qOp spT spM e) n) : Nat.le (astExprQF qOp spT spM (e.renameM r)) n := astExprQF_renameM_le h
+theorem astCompQF_renameM_nle {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} {Γ Δ : List (Ty S)} {r : ∀ ⦃t⦄, Var Γ t → Var Δ t} {t : Ty S} {c : Comp O I Γ t} {n : Nat} (h : Nat.le (astCompQF qOp spT spM c) n) : Nat.le (astCompQF qOp spT spM (c.renameM r)) n := astCompQF_renameM_le h
+theorem astExprW_renameM_nle {sp : AstCostSpec S O I} {Γ Δ : List (Ty S)} {r : ∀ ⦃u⦄, Var Γ u → Var Δ u} {t : Ty S} {e : Expr O Γ t} {n : Nat} (h : Nat.le (astExprW sp e) n) : Nat.le (astExprW sp (e.renameM r)) n := astExprW_renameM_le h
+theorem astCompW_renameM_nle {sp : AstCostSpec S O I} {Γ Δ : List (Ty S)} {r : ∀ ⦃u⦄, Var Γ u → Var Δ u} {t : Ty S} {c : Comp O I Γ t} {n : Nat} (h : Nat.le (astCompW sp c) n) : Nat.le (astCompW sp (c.renameM r)) n := astCompW_renameM_le h
+
+local macro "mk_el0" nmM:ident nmW:ident nmQ:ident cf:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {n} (h : Nat.le sp.$cf n) :
+      Nat.le (astExprM sp $e) n := h
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {n} (h : Nat.le sp.$cf n) :
+      Nat.le (astExprW sp $e) n := h
+  theorem $nmQ (qOp : O.Op → Bool) $bs* : exprQFree qOp $e = true := rfl)
+
+local macro "mk_el1" nmM:ident nmW:ident nmQ:ident cf:ident a:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc na n}
+      (hc : Nat.le sp.$cf nc) (ha : Nat.le (astExprM sp $a) na)
+      (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp $e) n := nat_add1_le hc ha hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc na n}
+      (hc : Nat.le sp.$cf nc) (ha : Nat.le (astExprW sp $a) na)
+      (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprW sp $e) n := nat_add1_le hc ha hs
+  theorem $nmQ (qOp : O.Op → Bool) $bs* (ha : exprQFree qOp $a = true) :
+      exprQFree qOp $e = true := ha)
+
+local macro "mk_el1k" nmM:ident nmW:ident nmQ:ident cf:ident k:ident a:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc na n}
+      (hc : Nat.le (sp.$cf $k) nc) (ha : Nat.le (astExprM sp $a) na)
+      (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp $e) n := nat_add1_le hc ha hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc na n}
+      (hc : Nat.le (sp.$cf $k) nc) (ha : Nat.le (astExprW sp $a) na)
+      (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprW sp $e) n := nat_add1_le hc ha hs
+  theorem $nmQ (qOp : O.Op → Bool) $bs* (ha : exprQFree qOp $a = true) :
+      exprQFree qOp $e = true := ha)
+
+local macro "mk_el2" nmM:ident nmW:ident nmQ:ident cf:ident a:ident b:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc na nb n}
+      (hc : Nat.le sp.$cf nc) (ha : Nat.le (astExprM sp $a) na) (hb : Nat.le (astExprM sp $b) nb)
+      (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp $e) n := nat_add2_le hc ha hb hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc na nb n}
+      (hc : Nat.le sp.$cf nc) (ha : Nat.le (astExprW sp $a) na) (hb : Nat.le (astExprW sp $b) nb)
+      (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprW sp $e) n := nat_add2_le hc ha hb hs
+  theorem $nmQ (qOp : O.Op → Bool) $bs* (ha : exprQFree qOp $a = true) (hb : exprQFree qOp $b = true) :
+      exprQFree qOp $e = true := exprQFree_and2_true ha hb)
+
+local macro "mk_el2w" nmM:ident nmW:ident nmQ:ident cf:ident k:ident a:ident b:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc na nb n}
+      (hc : Nat.le (sp.$cf $k) nc) (ha : Nat.le (astExprM sp $a) na) (hb : Nat.le (astExprM sp $b) nb)
+      (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp $e) n := nat_add2_le hc ha hb hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc na nb n}
+      (hc : Nat.le (sp.$cf $k) nc) (ha : Nat.le (astExprW sp $a) na) (hb : Nat.le (astExprW sp $b) nb)
+      (hs : Nat.le (Nat.add (Nat.add nc na) (Nat.mul $k nb)) n) :
+      Nat.le (astExprW sp $e) n := nat_add_mul_le hc ha hb hs
+  theorem $nmQ (qOp : O.Op → Bool) $bs* (ha : exprQFree qOp $a = true) (hb : exprQFree qOp $b = true) :
+      exprQFree qOp $e = true := exprQFree_and2_true ha hb)
+
+local macro "mk_el3b" nmM:ident nmW:ident nmQ:ident cf:ident a:ident b:ident c:ident bs:bracketedBinder* ":" e:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc na nb nd n}
+      (hc : Nat.le sp.$cf nc) (ha : Nat.le (astExprM sp $a) na) (hb : Nat.le (astExprM sp $b) nb)
+      (hd : Nat.le (astExprM sp $c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) :
+      Nat.le (astExprM sp $e) n := nat_add3_le hc ha hb hd hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc na nb nd nm n}
+      (hc : Nat.le sp.$cf nc) (ha : Nat.le (astExprW sp $a) na) (hb : Nat.le (astExprW sp $b) nb)
+      (hd : Nat.le (astExprW sp $c) nd) (hm1 : Nat.le nb nm) (hm2 : Nat.le nd nm)
+      (hs : Nat.le (Nat.add (Nat.add nc na) nm) n) :
+      Nat.le (astExprW sp $e) n := nat_add_max2_le hc ha hb hd hm1 hm2 hs
+  theorem $nmQ (qOp : O.Op → Bool) $bs* (ha : exprQFree qOp $a = true) (hb : exprQFree qOp $b = true)
+      (hc : exprQFree qOp $c = true) : exprQFree qOp $e = true := exprQFree_and3_true ha hb hc)
+
+mk_el0 astExprM_var_nle astExprW_var_nle exprQFree_var_true cVar {Γ t} (v : Var Γ t) : (.var v)
+mk_el0 astExprM_unit_nle astExprW_unit_nle exprQFree_unit_true cUnit {Γ} : (.unit (O := O) (Γ := Γ))
+mk_el0 astExprM_bool_nle astExprW_bool_nle exprQFree_bool_true cBool {Γ} (b : Bool) : (.bool (O := O) (Γ := Γ) b)
+theorem astExprM_nat_nle {sp : AstCostSpec S O I} {Γ} (k : Nat) {n} (h : Nat.le (sp.cNat k) n) :
+    Nat.le (astExprM sp (.nat (O := O) (Γ := Γ) k)) n := h
+theorem astExprW_nat_nle {sp : AstCostSpec S O I} {Γ} (k : Nat) {n} (h : Nat.le (sp.cNat k) n) :
+    Nat.le (astExprW sp (.nat (O := O) (Γ := Γ) k)) n := h
+theorem exprQFree_nat_true (qOp : O.Op → Bool) {Γ} (k : Nat) :
+    exprQFree qOp (.nat (O := O) (Γ := Γ) k) = true := rfl
+mk_el0 astExprM_none_nle astExprW_none_nle exprQFree_none_true cNone {Γ t} : (.none (O := O) (Γ := Γ) (t := t))
+mk_el0 astExprM_nil_nle astExprW_nil_nle exprQFree_nil_true cNil {Γ t} : (.nil (O := O) (Γ := Γ) (t := t))
+
+theorem astExprM_op_nle {sp : AstCostSpec S O I} {Γ} (o : O.Op) (a : Expr O Γ (O.dom o)) {nc na n}
+    (hc : Nat.le (sp.cOp o) nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) :
+    Nat.le (astExprM sp (.op o a)) n := nat_add1_le hc ha hs
+theorem astExprW_op_nle {sp : AstCostSpec S O I} {Γ} (o : O.Op) (a : Expr O Γ (O.dom o)) {nc na n}
+    (hc : Nat.le (sp.cOp o) nc) (ha : Nat.le (astExprW sp a) na) (hs : Nat.le (Nat.add nc na) n) :
+    Nat.le (astExprW sp (.op o a)) n := nat_add1_le hc ha hs
+mk_el1 astExprM_not_nle astExprW_not_nle exprQFree_not_true cNot a {Γ} (a : Expr O Γ .bool) : (.not a)
+mk_el1 astExprM_fst_nle astExprW_fst_nle exprQFree_fst_true cFst a {Γ t u} (a : Expr O Γ (.prod t u)) : (.fst a)
+mk_el1 astExprM_snd_nle astExprW_snd_nle exprQFree_snd_true cSnd a {Γ t u} (a : Expr O Γ (.prod t u)) : (.snd a)
+mk_el1 astExprM_inl_nle astExprW_inl_nle exprQFree_inl_true cInl a {Γ t u} (a : Expr O Γ t) : (.inl (u := u) a)
+mk_el1 astExprM_inr_nle astExprW_inr_nle exprQFree_inr_true cInr a {Γ t u} (a : Expr O Γ u) : (.inr (t := t) a)
+mk_el1 astExprM_some_nle astExprW_some_nle exprQFree_some_true cSome a {Γ t} (a : Expr O Γ t) : (.some a)
+mk_el1 astExprM_len_nle astExprW_len_nle exprQFree_len_true cLen a {Γ t} (a : Expr O Γ (.list t)) : (.len a)
+mk_el1 astExprM_tconst_nle astExprW_tconst_nle exprQFree_tconst_true cTconst a {Γ t} (a : Expr O Γ t) : (.tconst a)
+mk_el1k astExprM_mulK_nle astExprW_mulK_nle exprQFree_mulK_true cMulK k a {Γ} (k : Nat) (a : Expr O Γ .nat) : (.mulK k a)
+mk_el1k astExprM_divK_nle astExprW_divK_nle exprQFree_divK_true cDivK k a {Γ} (k : Nat) (a : Expr O Γ .nat) : (.divK k a)
+mk_el1k astExprM_modK_nle astExprW_modK_nle exprQFree_modK_true cModK k a {Γ} (k : Nat) (a : Expr O Γ .nat) : (.modK k a)
+
+mk_el2 astExprM_add_nle astExprW_add_nle exprQFree_add_true cAdd a b {Γ} (a b : Expr O Γ .nat) : (.add a b)
+mk_el2 astExprM_sub_nle astExprW_sub_nle exprQFree_sub_true cSub a b {Γ} (a b : Expr O Γ .nat) : (.sub a b)
+mk_el2 astExprM_lt_nle astExprW_lt_nle exprQFree_lt_true cLt a b {Γ} (a b : Expr O Γ .nat) : (.lt a b)
+mk_el2 astExprM_eqN_nle astExprW_eqN_nle exprQFree_eqN_true cEqN a b {Γ} (a b : Expr O Γ .nat) : (.eqN a b)
+mk_el2 astExprM_and_nle astExprW_and_nle exprQFree_and_true cAnd a b {Γ} (a b : Expr O Γ .bool) : (.and a b)
+mk_el2 astExprM_pair_nle astExprW_pair_nle exprQFree_pair_true cPair a b {Γ t u} (a : Expr O Γ t) (b : Expr O Γ u) : (.pair a b)
+mk_el2 astExprM_cons_nle astExprW_cons_nle exprQFree_cons_true cCons a b {Γ t} (a : Expr O Γ t) (b : Expr O Γ (.list t)) : (.cons a b)
+mk_el2 astExprM_take_nle astExprW_take_nle exprQFree_take_true cTake a b {Γ t} (a : Expr O Γ .nat) (b : Expr O Γ (.list t)) : (.take a b)
+mk_el2 astExprM_tget_nle astExprW_tget_nle exprQFree_tget_true cTget a b {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) : (.tget a b)
+mk_el2 astExprM_letE_nle astExprW_letE_nle exprQFree_letE_true cLetE a b {Γ t u} (a : Expr O Γ t) (b : Expr O (t :: Γ) u) : (.letE a b)
+theorem astExprM_appendL_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (a b : Expr O Γ (.list t)) {nc na nb n}
+    (hc : Nat.le (sp.cAppendL k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb)
+    (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.appendL k a b)) n := nat_add2_le hc ha hb hs
+theorem astExprW_appendL_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (a b : Expr O Γ (.list t)) {nc na nb n}
+    (hc : Nat.le (sp.cAppendL k) nc) (ha : Nat.le (astExprW sp a) na) (hb : Nat.le (astExprW sp b) nb)
+    (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprW sp (.appendL k a b)) n := nat_add2_le hc ha hb hs
+theorem exprQFree_appendL_true (qOp : O.Op → Bool) {Γ t} (k : Nat) (a b : Expr O Γ (.list t))
+    (ha : exprQFree qOp a = true) (hb : exprQFree qOp b = true) : exprQFree qOp (.appendL k a b) = true := exprQFree_and2_true ha hb
+mk_el2w astExprM_findB_nle astExprW_findB_nle exprQFree_findB_true cFindB k a b {Γ t} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O (t :: Γ) .bool) : (.findB k a b)
+mk_el2w astExprM_anyB_nle astExprW_anyB_nle exprQFree_anyB_true cAnyB k a b {Γ t} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O (t :: Γ) .bool) : (.anyB k a b)
+mk_el2w astExprM_mapB_nle astExprW_mapB_nle exprQFree_mapB_true cMapB k a b {Γ t u} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O (t :: Γ) u) : (.mapB k a b)
+
+mk_el3b astExprM_ite_nle astExprW_ite_nle exprQFree_ite_ctor_true cIte a b c {Γ t} (a : Expr O Γ .bool) (b c : Expr O Γ t) : (.ite a b c)
+mk_el3b astExprM_caseOpt_nle astExprW_caseOpt_nle exprQFree_caseOpt_true cCaseOpt a b c {Γ t u} (a : Expr O Γ (.opt t)) (b : Expr O Γ u) (c : Expr O (t :: Γ) u) : (.caseOpt a b c)
+mk_el3b astExprM_caseSum_nle astExprW_caseSum_nle exprQFree_caseSum_true cCaseSum a b c {Γ t₁ t₂ u} (a : Expr O Γ (.sum t₁ t₂)) (b : Expr O (t₁ :: Γ) u) (c : Expr O (t₂ :: Γ) u) : (.caseSum a b c)
+theorem astExprM_tset_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) (c : Expr O Γ t) {nc na nb nd n}
+    (hc : Nat.le sp.cTset nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb)
+    (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) :
+    Nat.le (astExprM sp (.tset a b c)) n := nat_add3_le hc ha hb hd hs
+theorem astExprW_tset_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) (c : Expr O Γ t) {nc na nb nd n}
+    (hc : Nat.le sp.cTset nc) (ha : Nat.le (astExprW sp a) na) (hb : Nat.le (astExprW sp b) nb)
+    (hd : Nat.le (astExprW sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) :
+    Nat.le (astExprW sp (.tset a b c)) n := nat_add3_le hc ha hb hd hs
+theorem exprQFree_tset_true (qOp : O.Op → Bool) {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) (c : Expr O Γ t)
+    (ha : exprQFree qOp a = true) (hb : exprQFree qOp b = true) (hc : exprQFree qOp c = true) :
+    exprQFree qOp (.tset a b c) = true := exprQFree_and3_true ha hb hc
+theorem astExprM_foldrB_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O Γ u) (c : Expr O (t :: u :: Γ) u) {nc na nb nd n}
+    (hc : Nat.le (sp.cFoldrB k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb)
+    (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) :
+    Nat.le (astExprM sp (.foldrB k a b c)) n := nat_add3_le hc ha hb hd hs
+theorem astExprW_foldrB_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O Γ u) (c : Expr O (t :: u :: Γ) u) {nc na nb nd n}
+    (hc : Nat.le (sp.cFoldrB k) nc) (ha : Nat.le (astExprW sp a) na) (hb : Nat.le (astExprW sp b) nb)
+    (hd : Nat.le (astExprW sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) (Nat.mul k nd)) n) :
+    Nat.le (astExprW sp (.foldrB k a b c)) n := nat_add2_mul_le hc ha hb hd hs
+theorem exprQFree_foldrB_true (qOp : O.Op → Bool) {Γ t u} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O Γ u) (c : Expr O (t :: u :: Γ) u)
+    (ha : exprQFree qOp a = true) (hb : exprQFree qOp b = true) (hc : exprQFree qOp c = true) :
+    exprQFree qOp (.foldrB k a b c) = true := exprQFree_and3_true ha hb hc
+
+local macro "mk_cm1" nmM:ident nmW:ident nmQ:ident cf:ident a0:ident e:ident bs:bracketedBinder* ":" cm:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc ne n}
+      (hc : Nat.le (sp.$cf $a0) nc) (he : Nat.le (astExprM sp $e) ne) (hs : Nat.le (Nat.add nc ne) n) :
+      Nat.le (astCompM sp $cm) n := nat_add1_le hc he hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc ne n}
+      (hc : Nat.le (sp.$cf $a0) nc) (he : Nat.le (astExprW sp $e) ne) (hs : Nat.le (Nat.add nc ne) n) :
+      Nat.le (astCompW sp $cm) n := nat_add1_le hc he hs
+  theorem $nmQ {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} $bs* {nc ne n}
+      (hc : Nat.le (spM.$cf $a0) nc) (he : Nat.le (astExprQF qOp spT spM $e) ne) (hs : Nat.le (Nat.add nc ne) n) :
+      Nat.le (astCompQF qOp spT spM $cm) n := nat_add1_le hc he hs)
+
+local macro "mk_cm3b" nmM:ident nmW:ident cf:ident e:ident c1:ident c2:ident bs:bracketedBinder* ":" cm:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc ne n1 n2 n}
+      (hc : Nat.le sp.$cf nc) (he : Nat.le (astExprM sp $e) ne) (h1 : Nat.le (astCompM sp $c1) n1)
+      (h2 : Nat.le (astCompM sp $c2) n2) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc ne) n1) n2) n) :
+      Nat.le (astCompM sp $cm) n := nat_add3_le hc he h1 h2 hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc ne n1 n2 nm n}
+      (hc : Nat.le sp.$cf nc) (he : Nat.le (astExprW sp $e) ne) (h1 : Nat.le (astCompW sp $c1) n1)
+      (h2 : Nat.le (astCompW sp $c2) n2) (hm1 : Nat.le n1 nm) (hm2 : Nat.le n2 nm)
+      (hs : Nat.le (Nat.add (Nat.add nc ne) nm) n) :
+      Nat.le (astCompW sp $cm) n := nat_add_max2_le hc he h1 h2 hm1 hm2 hs)
+
+local macro "mk_cm2l" nmM:ident nmW:ident cf:ident k:ident e:ident b:ident bs:bracketedBinder* ":" cm:term : command => `(
+  theorem $nmM {sp : AstCostSpec S O I} $bs* {nc ne nb n}
+      (hc : Nat.le (sp.$cf $k) nc) (he : Nat.le (astExprM sp $e) ne) (hb : Nat.le (astCompM sp $b) nb)
+      (hs : Nat.le (Nat.add (Nat.add nc ne) nb) n) : Nat.le (astCompM sp $cm) n := nat_add2_le hc he hb hs
+  theorem $nmW {sp : AstCostSpec S O I} $bs* {nc ne nb n}
+      (hc : Nat.le (sp.$cf $k) nc) (he : Nat.le (astExprW sp $e) ne) (hb : Nat.le (astCompW sp $b) nb)
+      (hs : Nat.le (Nat.add (Nat.add nc ne) (Nat.mul $k nb)) n) :
+      Nat.le (astCompW sp $cm) n := nat_add_mul_le hc he hb hs)
+
+theorem astCompM_ret_nle {sp : AstCostSpec S O I} {Γ t} (e : Expr O Γ t) {nc ne n}
+    (hc : Nat.le sp.cRet nc) (he : Nat.le (astExprM sp e) ne) (hs : Nat.le (Nat.add nc ne) n) :
+    Nat.le (astCompM sp (.ret e)) n := nat_add1_le hc he hs
+theorem astCompW_ret_nle {sp : AstCostSpec S O I} {Γ t} (e : Expr O Γ t) {nc ne n}
+    (hc : Nat.le sp.cRet nc) (he : Nat.le (astExprW sp e) ne) (hs : Nat.le (Nat.add nc ne) n) :
+    Nat.le (astCompW sp (.ret e)) n := nat_add1_le hc he hs
+theorem astCompQF_ret_nle {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} {Γ t} (e : Expr O Γ t) {nc ne n}
+    (hc : Nat.le spM.cRet nc) (he : Nat.le (astExprQF qOp spT spM e) ne) (hs : Nat.le (Nat.add nc ne) n) :
+    Nat.le (astCompQF qOp spT spM (.ret e)) n := nat_add1_le hc he hs
+mk_cm1 astCompM_sample_nle astCompW_sample_nle astCompQF_sample_nle cSample s0 e {Γ} (s0 : I.smp.Samp) (e : Expr O Γ (I.smp.sDom s0)) : (.sample s0 e)
+mk_cm1 astCompM_query_nle astCompW_query_nle astCompQF_query_nle cQuery g e {Γ} (g : I.Tag) (e : Expr O Γ (I.dom g)) : (.query g e)
+theorem astCompM_bind_nle {sp : AstCostSpec S O I} {Γ t u} (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {nc n1 n2 n}
+    (hc : Nat.le sp.cBind nc) (h1 : Nat.le (astCompM sp c) n1) (h2 : Nat.le (astCompM sp k) n2)
+    (hs : Nat.le (Nat.add (Nat.add nc n1) n2) n) : Nat.le (astCompM sp (.bind c k)) n := nat_add2_le hc h1 h2 hs
+theorem astCompW_bind_nle {sp : AstCostSpec S O I} {Γ t u} (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {nc n1 n2 n}
+    (hc : Nat.le sp.cBind nc) (h1 : Nat.le (astCompW sp c) n1) (h2 : Nat.le (astCompW sp k) n2)
+    (hs : Nat.le (Nat.add (Nat.add nc n1) n2) n) : Nat.le (astCompW sp (.bind c k)) n := nat_add2_le hc h1 h2 hs
+theorem astCompQF_bind_nle {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} {Γ t u} (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {nc n1 n2 n}
+    (hc : Nat.le spM.cBind nc) (h1 : Nat.le (astCompQF qOp spT spM c) n1) (h2 : Nat.le (astCompQF qOp spT spM k) n2)
+    (hs : Nat.le (Nat.add (Nat.add nc n1) n2) n) : Nat.le (astCompQF qOp spT spM (.bind c k)) n := nat_add2_le hc h1 h2 hs
+
+mk_cm3b astCompM_ite_nle astCompW_ite_nle cCIte e c1 c2 {Γ t} (e : Expr O Γ .bool) (c1 c2 : Comp O I Γ t) : (.ite e c1 c2)
+mk_cm3b astCompM_caseOpt_nle astCompW_caseOpt_nle cCCaseOpt e c1 c2 {Γ t u} (e : Expr O Γ (.opt t)) (c1 : Comp O I Γ u) (c2 : Comp O I (t :: Γ) u) : (.caseOpt e c1 c2)
+mk_cm3b astCompM_caseSum_nle astCompW_caseSum_nle cCCaseSum e c1 c2 {Γ t₁ t₂ u} (e : Expr O Γ (.sum t₁ t₂)) (c1 : Comp O I (t₁ :: Γ) u) (c2 : Comp O I (t₂ :: Γ) u) : (.caseSum e c1 c2)
+
+mk_cm2l astCompM_iter_nle astCompW_iter_nle cIter k e b {Γ t} (k : Nat) (e : Expr O Γ t) (b : Comp O I (t :: Γ) t) : (.iter k e b)
+mk_cm2l astCompM_findM_nle astCompW_findM_nle cFindM k e b {Γ t} (k : Nat) (e : Expr O Γ (.list t)) (b : Comp O I (t :: Γ) .bool) : (.findM k e b)
+mk_cm2l astCompM_anyM_nle astCompW_anyM_nle cAnyM k e b {Γ t} (k : Nat) (e : Expr O Γ (.list t)) (b : Comp O I (t :: Γ) .bool) : (.anyM k e b)
+mk_cm2l astCompM_mapM_nle astCompW_mapM_nle cMapM k e b {Γ t u} (k : Nat) (e : Expr O Γ (.list t)) (b : Comp O I (t :: Γ) u) : (.mapM k e b)
+
+theorem astCompM_consumeFirstM_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (l : Expr O Γ (.list t))
+    (p : Comp O I (t :: Γ) .bool) (mk : Expr O (t :: Γ) t) {nc nl np nm n}
+    (hc : Nat.le (sp.cConsumeFirstM k) nc) (hl : Nat.le (astExprM sp l) nl)
+    (hp : Nat.le (astCompM sp p) np) (hm : Nat.le (astExprM sp mk) nm)
+    (hs : Nat.le (Nat.add (Nat.add (Nat.add nc nl) np) nm) n) :
+    Nat.le (astCompM sp (.consumeFirstM k l p mk)) n := nat_add3_le hc hl hp hm hs
+theorem astCompW_consumeFirstM_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (l : Expr O Γ (.list t))
+    (p : Comp O I (t :: Γ) .bool) (mk : Expr O (t :: Γ) t) {nc nl np nm n}
+    (hc : Nat.le (sp.cConsumeFirstM k) nc) (hl : Nat.le (astExprW sp l) nl)
+    (hp : Nat.le (astCompW sp p) np) (hm : Nat.le (astExprW sp mk) nm)
+    (hs : Nat.le (Nat.add (Nat.add nc nl) (Nat.mul k (Nat.add np nm))) n) :
+    Nat.le (astCompW sp (.consumeFirstM k l p mk)) n := nat_add_mul_add_le hc hl hp hm hs
+theorem astCompM_foldM_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (l : Expr O Γ (.list t))
+    (z : Expr O Γ u) (f : Comp O I (t :: u :: Γ) u) {nc nl nz nf n}
+    (hc : Nat.le (sp.cFoldM k) nc) (hl : Nat.le (astExprM sp l) nl)
+    (hz : Nat.le (astExprM sp z) nz) (hf : Nat.le (astCompM sp f) nf)
+    (hs : Nat.le (Nat.add (Nat.add (Nat.add nc nl) nz) nf) n) :
+    Nat.le (astCompM sp (.foldM k l z f)) n := nat_add3_le hc hl hz hf hs
+theorem astCompW_foldM_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (l : Expr O Γ (.list t))
+    (z : Expr O Γ u) (f : Comp O I (t :: u :: Γ) u) {nc nl nz nf n}
+    (hc : Nat.le (sp.cFoldM k) nc) (hl : Nat.le (astExprW sp l) nl)
+    (hz : Nat.le (astExprW sp z) nz) (hf : Nat.le (astCompW sp f) nf)
+    (hs : Nat.le (Nat.add (Nat.add (Nat.add nc nl) nz) (Nat.mul k nf)) n) :
+    Nat.le (astCompW sp (.foldM k l z f)) n := nat_add2_mul_le hc hl hz hf hs
 
 end MetricDefs
 

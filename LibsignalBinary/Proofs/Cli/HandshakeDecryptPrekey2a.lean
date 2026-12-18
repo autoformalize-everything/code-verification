@@ -226,6 +226,7 @@ theorem mdpWin1858Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdp
       { offset := 0x298, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" false, addend := 0 },
       { offset := 0x2a4, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" false, addend := 0 },
       { offset := 0x2b8, kind := .call26, target := .sym "memcpy" false, addend := 0 }] }
+#derive_code_word_tree mdpWin189cAtom
 
 set_option maxRecDepth 200000 in
 theorem mdpWin189cAtom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin189cAtom 0x189c = true := by decide

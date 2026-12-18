@@ -284,6 +284,7 @@ set_option maxRecDepth 100000 in theorem mdpWin04b4Atom_ok : checkSubCodeAtom me
       { offset := 0xc, kind := .ldst128Lo12, target := .atom { unit := "libsignal_cli_handshake", idx := 140 } 0, addend := 0 },
       { offset := 0x120, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 }
     ] }
+#derive_code_word_tree mdpWin056cAtom
 set_option maxRecDepth 100000 in theorem mdpWin056cAtom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin056cAtom 0x56c = true := by decide
 @[expose] def mdpWin0774Atom : CodeAtom :=
   { id := { unit := "__mdp_front", idx := 0x774 }, align := 4, bytes := [ 0xf9419a75#32, 0x910fc3e8#32, 0xaa1503e0#32, 0x94000000#32, 0x394062a8#32, 0xf941fbf7#32, 0xd28000c9#32, 0xa94c67fc#32, 0xf2f00009#32, 0x391023e8#32, 0xf941fff4#32, 0xd348fee8#32, 0xb94403ea#32, 0xb94407ec#32, 0x91001936#32, 0xf94207fb#32, 0x910e03fa#32, 0x140003b2#32 ].flatMap leBytes32, relocs := [
@@ -299,6 +300,7 @@ set_option maxRecDepth 100000 in theorem mdpWin0800Atom_ok : checkSubCodeAtom me
       { offset := 0x34, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
       { offset := 0x9c, kind := .call26, target := .atom { unit := "libsignal_cli_handshake", idx := 2 } 0, addend := 0 }
     ] }
+#derive_code_word_tree mdpWin15b0Atom
 set_option maxRecDepth 100000 in theorem mdpWin15b0Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin15b0Atom 0x15b0 = true := by decide
 @[expose] def mdpWin1774Atom : CodeAtom :=
   { id := { unit := "__mdp_front", idx := 0x1774 }, align := 4, bytes := [ 0xad528660#32, 0x912a83e9#32, 0x3dc09e62#32, 0x90000008#32, 0x910883fb#32, 0xaa1903f4#32, 0xad000520#32, 0x3d800922#32, 0xf9400108#32, 0xb4000608#32 ].flatMap leBytes32, relocs := [

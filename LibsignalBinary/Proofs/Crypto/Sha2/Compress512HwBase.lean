@@ -267,4 +267,6 @@ theorem roData_lanon_allIterK (pl : LinkPlacement) :
     v4 := sha512KPair 0, v5 := sha512KPair 1, v6 := sha512KPair 2, v7 := sha512KPair 3,
     v16 := sha512KPair 4, v17 := sha512KPair 5, v18 := sha512KPair 6, v19 := sha512KPair 7 }
 
+#derive_code_word_tree LibsignalBinary.Generated.Crypto.rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom
+
 end LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwBase

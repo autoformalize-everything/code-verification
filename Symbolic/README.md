@@ -49,6 +49,8 @@ In the binary theorems (`comp_refines_cli` and `signal_session_secure`), two par
 
 ## Building and Checking
 
+See [`README.md`](../README.md#prerequisites) for toolchain and `libsignal` `v0.105.4` checkout prerequisites.
+
 ```bash
 # 1. Build default symbolic model, preservation, tests, and BugInjection spec-half proofs:
 lake build

@@ -58,6 +58,8 @@ open VerifiedLibraries.MuslRust.InitLibcInternal (
   sp_frame_aux_bound sp_frame_aligned16 pack_initLibcRustGlobalsPost
   freeze_libcPostInitCtx_and_threaded ptsTo_discarded_cons_split
   reaches_dup_pers reaches_dup_pers_pure reaches_dup_pers_exists zext64_beq_zero_ne_true)
+
+private #derive_code_word_tree init_libcAtom
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (
   transparentArgvStrBase transparentAuxvEntries TransparentExecveStackLayout
   tlsLibcOut staticInitTlsTidSpec initLibcTidSpec)

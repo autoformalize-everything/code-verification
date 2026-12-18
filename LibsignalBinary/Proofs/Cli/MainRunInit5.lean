@@ -156,6 +156,7 @@ theorem cliRunSub23f4Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub23f4Atom 0x2
     { offset := 0x2ac, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 }, { offset := 0x2c4, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
     { offset := 0x2dc, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 }, { offset := 0x2f0, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
     { offset := 0x318, kind := .call26, target := .atom cliDropGlueSpeAtom.id 0, addend := 0 }] }
+#derive_code_word_tree cliRunSub2740Atom
 set_option maxRecDepth 100000 in
 theorem cliRunSub2740Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub2740Atom 0x2740 = true := by decide
 

@@ -60,6 +60,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.StackProbe (probe_encapsulate2)
 
 abbrev encaps2Atom : AtomSep.ObjLink.CodeAtom :=
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom
+#derive_code_word_tree encaps2Atom
 
 set_option maxRecDepth 65536 in
 theorem encaps2_bytes_len : encaps2Atom.bytes.length = 11036 := rfl

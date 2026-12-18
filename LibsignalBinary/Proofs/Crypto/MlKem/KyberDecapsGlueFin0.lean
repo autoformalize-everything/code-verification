@@ -96,9 +96,22 @@ private theorem take_drop_of_window {α : Type} {xs win bs : List α} {base tota
     bs = (xs.drop start).take len := by
   subst hk; rw [hbs, ← hwin, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
 
+private theorem fast_slice_eq_symm {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    (xs.drop start).take len = sub := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private def decFinWin : List (BitVec 8) := kyber_slice_bytes% kyberDecapsNeonAtom 0xe544 0x0168
 private theorem decFinWin_eq :
-    (kyberDecapsNeonAtom.bytes.drop 0xe544).take 0x0168 = decFinWin := by decide +kernel
+    (kyberDecapsNeonAtom.bytes.drop 0xe544).take 0x0168 = decFinWin :=
+  fast_slice_eq_symm rfl rfl
 
 theorem subslice_dfinA (pl : LinkPlacement) :
     CodeAtomLoaded kyberDecapsNeonAtom pl ⊢

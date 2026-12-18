@@ -46,6 +46,7 @@ attribute [local simp] fmtWriteStrSpec_frameX16 fmtWriteStrSpec_frameX30
   fmtBytesArgSpec_frameX16 fmtBytesArgSpec_frameX30
 
 private abbrev fmtWriteAtom := rNvNtCs2kXltWtc1W_4core3fmt5writeAtom
+private #derive_code_word_tree rNvNtCs2kXltWtc1W_4core3fmt5writeAtom
 
 /-! ## 1. Low-Level Bit & Stack-Formatter Helpers -/
 

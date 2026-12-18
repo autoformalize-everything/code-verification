@@ -2194,7 +2194,7 @@ private theorem espec_testedInitSessionsFreshE {S : Setup} (nInst nSend nId nSpk
     (especE2E_notT (especE2E_eAny_opFree nRecv rfl fun re hre =>
       especE2E_notT (especE2E_orE (especE2E_notT
         (espec_keyIndPartnerE hPow8 _ _ rfl hieS rfl (hresp re (List.mem_of_mem_take hre))))
-        especE2E_opFree_true))))) (by bound_solve)
+        especE2E_opFree_true))))) (by clear * -; omega)
 
 end FreshnessPt
 

@@ -16,6 +16,9 @@ public import Computational.Proofs.WordRAM.Compile.PqMFNodesAuth1  -- proof-setu
 public import Computational.Proofs.WordRAM.Compile.PqMFTightRawAuth  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.PqQueriesInLift  -- proof-setup: allow-public-import
 
+import Computational.Proofs.WordRAM.Compile.LenAIRfl
+import Computational.Proofs.WordRAM.Form1.PqOpsShadowAuth
+
 /-!
 # Shared Compile-Stats & Static-Filter Combinators for Audit-M5 Reductions (`PqMFAuthM5Base`)
 -/
@@ -27,33 +30,40 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Compile.PqMFAuthM5Base
 
 open OracleSpec
-open CodeSize (compNodes)
+open CodeSize (compNodes exprNodes)
 open CompCompileOn (QueriesIn)
-open CompOpsBLemmas (compOpsB_bind compOpsB_rename)
+open CompOpsBLemmas (compOpsB_bind compOpsB_caseSum compOpsB_iteD compOpsB_rename exprOpsB_rename)
 open CompileSim2On (RedQueriesIn2)
 open CompileSimOn (RedQueriesIn)
-open Computational.Proofs.SignalPqxdh.AtomicLift (AtomicIface TagLift compRename embedTy mapComp
-  mapSamp mapSampH)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (authQueryAtomicTy
-  authRespAtomicTy dispatchAuthQ roBothAvlTy roRootShadowStepC roShadowStepC syncRoBothC
-  syncRoHeadB192C syncRoHeadPair32C)
+open Computational.Proofs.SignalPqxdh.AtomicLift (AtomicIface TagLift compRename embedTy mapAuthPrimQuery
+  mapComp mapExpr mapOpExpr mapSamp mapSampH tlAuthGapDh tlAuthPrim tlAuthSigDdh tlPrfHmac tlPrfMk)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (aDrKeyAtomicE
+  aNoneAtomicE aRootKdfAtomicE authQueryAtomicTy authRespAtomicTy dispatchAuthQ roBothAvlTy
+  roRootShadowStepC roShadowStepC syncRoBothC syncRoHeadB192C syncRoHeadPair32C)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (authM5AtomicTy
-  authM5ShadowStTy liftM5Comp1 liftM5PrimChal1 roM5ShadowArmC roRootM5ShadowArmC
-  syncM5ShadowRespC)
+  authM5ShadowStTy liftM5Comp1 liftM5PrimChal1 m5HasWonE m5RoCacheE m5RootRoCacheE m5SetRoCacheE
+  m5SetRootRoCacheE roM5ShadowArmC roRootM5ShadowArmC syncM5ShadowRespC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapH (shadowArmC
   shadowBindC shadowFstC shadowInitC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (avlInsertAtPathC
-  avlSearchB192C avlSearchPair32C)
-open Form1.Pqxdh.Desc (compQueries compSamps)
-open PqMFNodesKeyInd (compNB compNB_bind compNB_mono compNB_rename exprNB)
-open PqMFTightAuth (authPhaseB authPhaseB_bind authPhaseB_mono authPhaseB_rename exprLenB
-  of_authPhaseB of_exprLenB pqAuthTightCompLen)
+  avlPathItemTy avlSearchB192C avlSearchPair32C avlTy)
+open Form1.Pqxdh.Desc (compQueries compSamps isPqMFTbl0Op)
+open PqAuthMFTable (pqAuthExtraOpB pqAuthMFOpB)
+open PqMFNodesAuth1 (compNB_roRootShadowStepC compNB_roShadowStepC compNB_syncRoBothC
+  legMapNodes_liftPrimComp)
+open PqMFNodesKeyInd (compNB compNB_bind compNB_mapComp_tlAuthGapDh compNB_mapComp_tlAuthPrim
+  compNB_mapComp_tlAuthSigDdh compNB_mapComp_tlPrfHmac compNB_mapComp_tlPrfMk compNB_mono
+  compNB_rename compNB_ret exprNB exprNodes_rename legMapNB legMapNodes)
+open PqMFTable (pqLitK pqMFOpB)
+open PqMFTightAuth (authPhaseB authPhaseB_bind authPhaseB_caseOpt authPhaseB_mono authPhaseB_rename
+  compQueries_rename compSamps_rename exprLenB of_authPhaseB of_exprLenB pqAuthTightCompLen
+  pqAuthTightCompLen_rename pqAuthTightExprLen pqAuthTightExprLen_rename pqAuthTightOpLen)
 open PqQueriesInLift (qin_compRename qin_mapComp)
 open SitesBudgetV (compOpsB exprOpsB)
 open _root_.ReductionDsl (Comp CostedReduction Expr GameCodec Iface Ops PB Sig
   TwoStageCostedReduction Ty Var pqAtomicOps pqAtomicSig)
-open _root_.SignalPqxdh.LegacyCosted (ChallengerOracle pqChalIface pqPrimIface pqSamplers pqSig
-  pqxdhOps)
+open _root_.SignalPqxdh.LegacyCosted (ChallengerOracle PSamp pqChalIface pqPrimIface pqSamplers
+  pqSig pqxdhOps)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (liftPrimComp)
 
 section Lifts
@@ -349,5 +359,1373 @@ theorem compQueriesB_roRootM5ShadowArmC {ι : Type} {T : OracleSpec ι} (A : Ato
     (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))) :
     compQueriesB p (roRootM5ShadowArmC A checkAuth cap msE inpE) = true :=
   compQueriesB_of_queriesIn (qin_roRootM5ShadowArmC A checkAuth cap msE inpE)
+
+/-! ## Legacy-AST Transfer Combinators (`compNB`, `authPhaseB`, `compOpsB`, `compQueriesB`) -/
+
+section LegacyTransfer
+
+local macro "base_rfl" : tactic => `(tactic| as_aux_lemma => kernel_rfl)
+
+/-! ### 1. Legacy `compNB` M5 lifts & shadow helpers -/
+
+theorem legMapNB_liftPrimComp {C : ChallengerOracle} {K : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface Γ t} (hc : legMapNB K c = true) :
+    legMapNB K (liftPrimComp (C := C) c) = true := by
+  simp only [legMapNB, legMapNodes_liftPrimComp]; exact hc
+
+theorem compNB_liftM5Comp1_tlAuthPrim {K Ke : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprNB Ke e = true) (hc : legMapNB K c = true) :
+    compNB (K + Ke + 5) (liftM5Comp1 tlAuthPrim c e) = true :=
+  compNB_liftM5Comp1 tlAuthPrim he (compNB_mapComp_tlAuthPrim hc)
+
+theorem compNB_liftM5Comp1_tlPrfMk {K Ke : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprNB Ke e = true) (hc : legMapNB K c = true) :
+    compNB (K + Ke + 5) (liftM5Comp1 tlPrfMk c e) = true :=
+  compNB_liftM5Comp1 tlPrfMk he (compNB_mapComp_tlPrfMk hc)
+
+theorem compNB_liftM5Comp1_tlPrfHmac {K Ke : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprNB Ke e = true) (hc : legMapNB K c = true) :
+    compNB (K + Ke + 5) (liftM5Comp1 tlPrfHmac c e) = true :=
+  compNB_liftM5Comp1 tlPrfHmac he (compNB_mapComp_tlPrfHmac hc)
+
+theorem compNB_liftM5PrimChal1_tlPrfMk {K Ke : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprNB Ke e = true) (hc : legMapNB K c = true) :
+    compNB (K + Ke + 5) (liftM5PrimChal1 tlPrfMk c e) = true :=
+  compNB_liftM5Comp1_tlPrfMk he (legMapNB_liftPrimComp hc)
+
+theorem compNB_liftM5PrimChal1_tlPrfHmac {K Ke : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprNB Ke e = true) (hc : legMapNB K c = true) :
+    compNB (K + Ke + 5) (liftM5PrimChal1 tlPrfHmac c e) = true :=
+  compNB_liftM5Comp1_tlPrfHmac he (legMapNB_liftPrimComp hc)
+
+theorem compNB_syncM5ShadowRespC {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ} {rsmE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authM5AtomicTy)}
+    {roBothE : Expr pqAtomicOps Γ roBothAvlTy}
+    (hr : exprNB 20 rsmE = true) (hb : exprNB 20 roBothE = true) :
+    compNB 3800 (syncM5ShadowRespC (I := I) cap rsmE roBothE) = true := by
+  unfold syncM5ShadowRespC
+  refine compNB_mono (K := 60 + (3600 + 30 + 1) + 1) (by decide) (compNB_bind ?_ (compNB_bind ?_ ?_))
+  · exact compNB_mono (K := 59 + 1) (by decide) (compNB_ret (Nat.ble_eq_true_of_le (by
+      have := Nat.le_of_ble_eq_true hr; have := Nat.le_of_ble_eq_true hb; simp only [exprNodes]; omega)))
+  · exact compNB_syncRoBothC cap (by base_rfl) (by base_rfl) (by base_rfl)
+  · exact compNB_mono (K := 29 + 1) (by decide) (compNB_ret (by base_rfl))
+
+theorem compNB_roM5ShadowArmC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    (checkAuth : Bool) (cap : Nat) {Γ}
+    {msE : Expr pqAtomicOps Γ authM5ShadowStTy} {secE : Expr pqAtomicOps Γ (PB 192)}
+    (hm : exprNB 30 msE = true) (hs : exprNB 20 secE = true) :
+    compNB 2500 (roM5ShadowArmC A checkAuth cap msE secE) = true := by
+  unfold roM5ShadowArmC
+  refine compNB_mono (K := 60 + 2400 + 1) (by decide) (compNB_bind (K1 := 60) (K2 := 2400) ?_ ?_)
+  · exact compNB_mono (K := 59 + 1) (by decide) (compNB_ret (Nat.ble_eq_true_of_le (by
+      have := Nat.le_of_ble_eq_true hm; have := Nat.le_of_ble_eq_true hs; simp only [exprNodes]; omega)))
+  · cases checkAuth
+    · exact compNB_mono (K := 1800 + 300 + 1) (by decide)
+        (compNB_bind (K1 := 1800) (K2 := 300) (compNB_roShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl))
+          (compNB_mono (K := 299 + 1) (by decide) (compNB_ret (by base_rfl))))
+    · exact compNB_mono (K := 80 + 20 + 2200 + 1) (by decide)
+        (compNB_ite 80 20 2200 (by base_rfl) (by base_rfl)
+          (compNB_mono (K := 1800 + 300 + 1) (by decide)
+            (compNB_bind (K1 := 1800) (K2 := 300) (compNB_roShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl))
+              (compNB_mono (K := 299 + 1) (by decide) (compNB_ret (by base_rfl))))))
+
+theorem compNB_roRootM5ShadowArmC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    (checkAuth : Bool) (cap : Nat) {Γ}
+    {msE : Expr pqAtomicOps Γ authM5ShadowStTy} {inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))}
+    (hm : exprNB 30 msE = true) (hi : exprNB 20 inpE = true) :
+    compNB 2500 (roRootM5ShadowArmC A checkAuth cap msE inpE) = true := by
+  unfold roRootM5ShadowArmC
+  refine compNB_mono (K := 60 + 2400 + 1) (by decide) (compNB_bind (K1 := 60) (K2 := 2400) ?_ ?_)
+  · exact compNB_mono (K := 59 + 1) (by decide) (compNB_ret (Nat.ble_eq_true_of_le (by
+      have := Nat.le_of_ble_eq_true hm; have := Nat.le_of_ble_eq_true hi; simp only [exprNodes]; omega)))
+  · cases checkAuth
+    · exact compNB_mono (K := 1800 + 300 + 1) (by decide)
+        (compNB_bind (K1 := 1800) (K2 := 300) (compNB_roRootShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl))
+          (compNB_mono (K := 299 + 1) (by decide) (compNB_ret (by base_rfl))))
+    · exact compNB_mono (K := 80 + 20 + 2200 + 1) (by decide)
+        (compNB_ite 80 20 2200 (by base_rfl) (by base_rfl)
+          (compNB_mono (K := 1800 + 300 + 1) (by decide)
+            (compNB_bind (K1 := 1800) (K2 := 300) (compNB_roRootShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl))
+              (compNB_mono (K := 299 + 1) (by decide) (compNB_ret (by base_rfl))))))
+
+/-! ### 2. Legacy `authPhaseB` (exact `pqAuthTightCompLen`, `compSamps`, `compQueries` on legacy AST) -/
+
+@[expose] def legAuthOpLen : pqxdhOps.Op → Nat
+  | .inl (.widen _ _) | .inl (.len _) | .inl (.eq _ _)
+  | .inr .ofNat | .inr .toNat | .inr .eq => 48
+  | _ => 98
+
+@[expose] def legAuthExprLen : {Γ : List (Ty pqSig)} → {t : Ty pqSig} → Expr pqxdhOps Γ t → Nat
+  | _, _, .var _ => 6
+  | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none => 4
+  | _, _, .add a b | _, _, .sub a b | _, _, .and a b => legAuthExprLen a + legAuthExprLen b + 10
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a => legAuthExprLen a + 8
+  | _, _, .lt a b => legAuthExprLen a + legAuthExprLen b + 11
+  | _, _, .eqN a b => legAuthExprLen a + legAuthExprLen b + 15
+  | _, _, .ite c a b => legAuthExprLen c + legAuthExprLen a + legAuthExprLen b + 6
+  | _, _, .pair a b => legAuthExprLen a + legAuthExprLen b + 18
+  | _, _, .fst a | _, _, .snd a => legAuthExprLen a + 9
+  | _, _, .inl a | _, _, .inr a | _, _, .some a => legAuthExprLen a + 16
+  | _, _, .caseOpt e n s => legAuthExprLen e + legAuthExprLen n + legAuthExprLen s + 21
+  | _, _, .caseSum e l r => legAuthExprLen e + legAuthExprLen l + legAuthExprLen r + 39
+  | _, _, .letE x b => legAuthExprLen x + legAuthExprLen b + 6
+  | _, _, .op o a => legAuthExprLen a + legAuthOpLen o
+  | _, _, .nil => 11
+  | _, _, .cons x l => legAuthExprLen x + legAuthExprLen l + 28
+  | _, _, .len l => legAuthExprLen l + 5
+  | _, _, .take n l => legAuthExprLen n + legAuthExprLen l + 19
+  | _, _, .appendL _ a b => legAuthExprLen a + legAuthExprLen b + 37
+  | _, _, .findB _ l q | _, _, .anyB _ l q | _, _, .mapB _ l q => legAuthExprLen l + legAuthExprLen q + 98
+  | _, _, .foldrB _ l z f => legAuthExprLen l + legAuthExprLen z + legAuthExprLen f + 98
+  | _, _, .tconst a => legAuthExprLen a + 13
+  | _, _, .tget m i => legAuthExprLen m + legAuthExprLen i + 26
+  | _, _, .tset m i a => legAuthExprLen m + legAuthExprLen i + legAuthExprLen a + 52
+
+@[expose] def legAuthExprLenB (L : Nat) {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) : Bool :=
+  Nat.ble (legAuthExprLen e) L
+
+@[expose] def legSampLen : PSamp → Nat
+  | .bool | .index _ => 51
+  | .bytes32 => 161
+  | .random64 => 438
+  | .drKey96 => 519
+  | .msgKeys80 => 567
+
+@[expose] def legSampCount : PSamp → Nat
+  | .bool | .index _ | .bytes32 => 1
+  | .random64 => 2
+  | .drKey96 | .msgKeys80 => 3
+
+@[expose] def legAuthCompLen {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (hsmp : I.smp = pqSamplers := by rfl) :
+    {Γ : List (Ty pqSig)} → {t : Ty pqSig} → Comp pqxdhOps I Γ t → Nat
+  | _, _, .ret e => legAuthExprLen e
+  | _, _, .bind c k => legAuthCompLen hsmp c + legAuthCompLen hsmp k + 6
+  | _, _, .ite b c d => legAuthExprLen b + legAuthCompLen hsmp c + legAuthCompLen hsmp d + 6
+  | _, _, .caseOpt e n s => legAuthExprLen e + legAuthCompLen hsmp n + legAuthCompLen hsmp s + 21
+  | _, _, .caseSum e l r => legAuthExprLen e + legAuthCompLen hsmp l + legAuthCompLen hsmp r + 39
+  | _, _, .sample s _ => legSampLen (cast (congrArg _root_.ReductionDsl.Samplers.Samp hsmp) s)
+  | _, _, .query _ e => legAuthExprLen e + 1145
+  | _, _, .iter _ e b => legAuthExprLen e + legAuthCompLen hsmp b + 28
+  | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => legAuthExprLen e + legAuthCompLen hsmp b + 52
+  | _, _, .consumeFirstM _ l p mk => legAuthExprLen l + legAuthCompLen hsmp p + legAuthExprLen mk + 104
+  | _, _, .foldM _ l z f => legAuthExprLen l + legAuthExprLen z + legAuthCompLen hsmp f + 47
+
+@[expose] def legAuthSamps {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (hsmp : I.smp = pqSamplers := by rfl) :
+    {Γ : List (Ty pqSig)} → {t : Ty pqSig} → Comp pqxdhOps I Γ t → Nat
+  | _, _, .ret _ | _, _, .query _ _ => 0
+  | _, _, .sample s _ => legSampCount (cast (congrArg _root_.ReductionDsl.Samplers.Samp hsmp) s)
+  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
+      legAuthSamps hsmp c + legAuthSamps hsmp k
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => legAuthSamps hsmp b
+
+@[expose] def legAuthPhaseB {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (L S Q : Nat) {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t)
+    (hsmp : I.smp = pqSamplers := by rfl) : Bool :=
+  Nat.ble (legAuthCompLen hsmp c) L && Nat.ble (legAuthSamps hsmp c) S && Nat.ble (compQueries c) Q
+
+theorem pqAuthTightExprLen_mapOpExpr (o : pqxdhOps.Op) {Γ : List (Ty pqAtomicSig)}
+    (a : Expr pqAtomicOps Γ (embedTy (pqxdhOps.dom o))) :
+    pqAuthTightExprLen (mapOpExpr o a) = pqAuthTightExprLen a + legAuthOpLen o := by
+  rcases o with o | o <;> cases o <;> rfl
+
+theorem pqAuthTightExprLen_mapExpr {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) :
+    pqAuthTightExprLen (mapExpr e) = legAuthExprLen e := by
+  induction e <;> simp only [mapExpr, pqAuthTightExprLen, legAuthExprLen, pqAuthTightExprLen_mapOpExpr, *]
+
+theorem pqAuthTightCompLen_mapSamp_eq {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    {Γ : List (Ty pqAtomicSig)} (s : PSamp) :
+    pqAuthTightCompLen (mapSamp A (Γ := Γ) s) = legSampLen s ∧
+      compSamps (mapSamp A (Γ := Γ) s) = legSampCount s ∧
+      compQueries (mapSamp A (Γ := Γ) s) = 0 := by
+  cases s <;> simp only [mapSamp, Computational.Proofs.SignalPqxdh.AtomicLift.aop,
+    pqAuthTightCompLen, pqAuthTightExprLen, pqAuthTightOpLen, isPqMFTbl0Op, pqAuthExtraOpB,
+    compSamps, compQueries, legSampLen, legSampCount, Expr.v0, Expr.v1, Expr.v2,
+    Bool.false_eq_true, ↓reduceIte] <;> decide
+
+theorem pqAuthTightCompLen_mapSampH_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (A : AtomicIface T) (hsmp : I.smp = pqSamplers) {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
+    pqAuthTightCompLen (mapSampH A hsmp (Γ := Γ) s) = legSampLen (cast (congrArg _root_.ReductionDsl.Samplers.Samp hsmp) s) ∧
+      compSamps (mapSampH A hsmp (Γ := Γ) s) = legSampCount (cast (congrArg _root_.ReductionDsl.Samplers.Samp hsmp) s) ∧
+      compQueries (mapSampH A hsmp (Γ := Γ) s) = 0 := by
+  revert hsmp s; rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩; intro hsmp
+  dsimp only at hsmp ⊢; cases hsmp; intro s
+  exact pqAuthTightCompLen_mapSamp_eq A s
+
+theorem authStats_mapComp_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : TagLift I A)
+    (hq : ∀ {Γ' : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ' (embedTy (I.dom g))),
+      pqAuthTightCompLen (tl.mapQuery g e) ≤ pqAuthTightExprLen e + 1145 ∧
+      compSamps (tl.mapQuery g e) = 0 ∧
+      compQueries (tl.mapQuery g e) ≤ 1) :
+    ∀ {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t),
+      pqAuthTightCompLen (mapComp tl c) ≤ legAuthCompLen tl.hsmp c ∧
+      compSamps (mapComp tl c) ≤ legAuthSamps tl.hsmp c ∧
+      compQueries (mapComp tl c) ≤ compQueries c
+  | _, _, .ret e => by
+      simp only [mapComp, pqAuthTightCompLen, legAuthCompLen, pqAuthTightExprLen_mapExpr,
+        compSamps, legAuthSamps, compQueries]; exact ⟨le_rfl, le_rfl, le_rfl⟩
+  | _, _, .sample s _ => by
+      obtain ⟨h1, h2, h3⟩ := pqAuthTightCompLen_mapSampH_eq A tl.hsmp s
+      exact ⟨le_of_eq h1, le_of_eq h2, le_of_eq h3⟩
+  | _, _, .query g e => by
+      obtain ⟨h1, h2, h3⟩ := hq g (mapExpr e)
+      rw [pqAuthTightExprLen_mapExpr] at h1
+      exact ⟨h1, le_of_eq h2, h3⟩
+  | _, _, .bind c k => by
+      obtain ⟨c1, c2, c3⟩ := authStats_mapComp_le tl hq c
+      obtain ⟨k1, k2, k3⟩ := authStats_mapComp_le tl hq k
+      simp only [mapComp, pqAuthTightCompLen, legAuthCompLen, compSamps, legAuthSamps, compQueries]
+      exact ⟨by omega, by omega, by omega⟩
+  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
+      obtain ⟨c1, c2, c3⟩ := authStats_mapComp_le tl hq c
+      obtain ⟨d1, d2, d3⟩ := authStats_mapComp_le tl hq d
+      simp only [mapComp, pqAuthTightCompLen, legAuthCompLen, pqAuthTightExprLen_mapExpr,
+        compSamps, legAuthSamps, compQueries]
+      exact ⟨by omega, by omega, by omega⟩
+  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
+      obtain ⟨b1, b2, b3⟩ := authStats_mapComp_le tl hq b
+      simp only [mapComp, pqAuthTightCompLen, legAuthCompLen, pqAuthTightExprLen_mapExpr,
+        compSamps, legAuthSamps, compQueries]
+      exact ⟨by omega, by omega, by omega⟩
+  | _, _, .consumeFirstM _ l p mk => by
+      obtain ⟨p1, p2, p3⟩ := authStats_mapComp_le tl hq p
+      simp only [mapComp, pqAuthTightCompLen, legAuthCompLen, pqAuthTightExprLen_mapExpr,
+        compSamps, legAuthSamps, compQueries]
+      exact ⟨by omega, by omega, by omega⟩
+  | _, _, .foldM _ l z f => by
+      obtain ⟨f1, f2, f3⟩ := authStats_mapComp_le tl hq f
+      simp only [mapComp, pqAuthTightCompLen, legAuthCompLen, pqAuthTightExprLen_mapExpr,
+        compSamps, legAuthSamps, compQueries]
+      exact ⟨by omega, by omega, by omega⟩
+
+private theorem authStats_mapAuthPrimQuery {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
+    {Γ : List (Ty pqAtomicSig)}
+    (inj : ∀ (t : _root_.SignalPqxdh.Costed.AuthPTag),
+      Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps A.toIface Γ t.cod)
+    (hinj : ∀ t e, pqAuthTightCompLen (inj t e) = pqAuthTightExprLen e + 1145 ∧
+      compSamps (inj t e) = 0 ∧ compQueries (inj t e) = 1)
+    (g : _root_.SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
+    pqAuthTightCompLen (mapAuthPrimQuery inj g e) ≤ pqAuthTightExprLen e + 1145 ∧
+      compSamps (mapAuthPrimQuery inj g e) = 0 ∧
+      compQueries (mapAuthPrimQuery inj g e) ≤ 1 := by
+  cases g <;> (simp only [mapAuthPrimQuery, hinj]; exact ⟨le_rfl, trivial, le_rfl⟩)
+
+private theorem authPhaseB_of_legAuthPhaseB_gen {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqSig T} {A : AtomicIface T} (tl : TagLift I A)
+    (hq : ∀ {Γ' : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ' (embedTy (I.dom g))),
+      pqAuthTightCompLen (tl.mapQuery g e) ≤ pqAuthTightExprLen e + 1145 ∧
+      compSamps (tl.mapQuery g e) = 0 ∧
+      compQueries (tl.mapQuery g e) ≤ 1)
+    {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig} {c : Comp pqxdhOps I Γ t}
+    (hc : legAuthPhaseB L S Q c tl.hsmp = true) : authPhaseB L S Q (mapComp tl c) = true := by
+  simp only [legAuthPhaseB, Bool.and_eq_true] at hc
+  obtain ⟨h1, h2, h3⟩ := authStats_mapComp_le tl hq c
+  simp only [authPhaseB, Bool.and_eq_true]
+  exact ⟨⟨Nat.ble_eq_true_of_le (h1.trans (Nat.le_of_ble_eq_true hc.1.1)),
+    Nat.ble_eq_true_of_le (h2.trans (Nat.le_of_ble_eq_true hc.1.2))⟩,
+    Nat.ble_eq_true_of_le (h3.trans (Nat.le_of_ble_eq_true hc.2))⟩
+
+theorem authPhaseB_mapComp_tlAuthPrim {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface Γ t} (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB L S Q (mapComp tlAuthPrim c) = true :=
+  authPhaseB_of_legAuthPhaseB_gen tlAuthPrim
+    (fun g e => authStats_mapAuthPrimQuery _ (fun _ _ => ⟨rfl, rfl, rfl⟩) g e) hc
+
+theorem authPhaseB_mapComp_tlPrfMk {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface Γ t}
+    (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB L S Q (mapComp tlPrfMk c) = true :=
+  authPhaseB_of_legAuthPhaseB_gen tlPrfMk
+    (fun g e => by
+      rcases g with g | _
+      · dsimp only [tlPrfMk]; exact authStats_mapAuthPrimQuery _ (fun _ _ => ⟨rfl, rfl, rfl⟩) g e
+      · exact ⟨le_rfl, rfl, le_rfl⟩) hc
+
+theorem authPhaseB_mapComp_tlPrfHmac {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t}
+    (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB L S Q (mapComp tlPrfHmac c) = true :=
+  authPhaseB_of_legAuthPhaseB_gen tlPrfHmac
+    (fun g e => by
+      rcases g with g | _
+      · dsimp only [tlPrfHmac]; exact authStats_mapAuthPrimQuery _ (fun _ _ => ⟨rfl, rfl, rfl⟩) g e
+      · exact ⟨le_rfl, rfl, le_rfl⟩) hc
+
+theorem authPhaseB_mapComp_tlAuthSigDdh {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface Γ t}
+    (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB L S Q (mapComp tlAuthSigDdh c) = true :=
+  authPhaseB_of_legAuthPhaseB_gen tlAuthSigDdh
+    (fun g e => by
+      rcases g with g | (_ | _)
+      · dsimp only [tlAuthSigDdh]; exact authStats_mapAuthPrimQuery _ (fun _ _ => ⟨rfl, rfl, rfl⟩) g e
+      · exact ⟨le_rfl, rfl, le_rfl⟩
+      · exact ⟨le_rfl, rfl, le_rfl⟩) hc
+
+theorem authPhaseB_mapComp_tlAuthGapDh {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t}
+    (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB L S Q (mapComp tlAuthGapDh c) = true :=
+  authPhaseB_of_legAuthPhaseB_gen tlAuthGapDh
+    (fun g e => by
+      rcases g with g | _
+      · dsimp only [tlAuthGapDh]; exact authStats_mapAuthPrimQuery _ (fun _ _ => ⟨rfl, rfl, rfl⟩) g e
+      · exact ⟨le_rfl, rfl, le_rfl⟩) hc
+
+theorem legAuthPhaseB_liftPrimComp {C : ChallengerOracle} {L S Q : Nat} {Γ : List (Ty pqSig)}
+    {t : Ty pqSig} {c : Comp pqxdhOps pqPrimIface Γ t} (hc : legAuthPhaseB L S Q c = true) :
+    legAuthPhaseB L S Q (liftPrimComp (C := C) c) = true := by
+  have h1 : ∀ {Γ t} (c : Comp pqxdhOps pqPrimIface Γ t),
+      legAuthCompLen rfl (liftPrimComp (C := C) c) = legAuthCompLen rfl c ∧
+      legAuthSamps rfl (liftPrimComp (C := C) c) = legAuthSamps rfl c ∧
+      compQueries (liftPrimComp (C := C) c) = compQueries c := by
+    intro Γ t c
+    induction c <;> simp [liftPrimComp, legAuthCompLen, legAuthSamps, compQueries, *]; rfl
+  obtain ⟨e1, e2, e3⟩ := h1 c
+  simp only [legAuthPhaseB, e1, e2, e3]; exact hc
+
+theorem legAuthPhaseB_liftGdhComp {L S Q : Nat} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t}
+    (hc : legAuthPhaseB L S Q c = true) :
+    legAuthPhaseB L S Q (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) = true := by
+  have h1 : ∀ {Γ t} (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t),
+      legAuthCompLen rfl (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) = legAuthCompLen rfl c ∧
+      legAuthSamps rfl (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) = legAuthSamps rfl c ∧
+      compQueries (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) = compQueries c := by
+    intro Γ t c
+    induction c with
+    | query g _ => cases g <;> exact ⟨rfl, rfl, rfl⟩
+    | _ => simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp,
+        legAuthCompLen, legAuthSamps, compQueries, *]
+  obtain ⟨e1, e2, e3⟩ := h1 c
+  simp only [legAuthPhaseB, e1, e2, e3]; exact hc
+
+theorem authPhaseB_liftM5Comp1_tlAuthPrim {L S Q Le : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprLenB Le e = true) (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB (L + Le + 10) S Q (liftM5Comp1 tlAuthPrim c e) = true :=
+  authPhaseB_liftM5Comp1 tlAuthPrim he (authPhaseB_mapComp_tlAuthPrim hc)
+
+theorem authPhaseB_liftM5Comp1_tlPrfMk {L S Q Le : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprLenB Le e = true) (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB (L + Le + 10) S Q (liftM5Comp1 tlPrfMk c e) = true :=
+  authPhaseB_liftM5Comp1 tlPrfMk he (authPhaseB_mapComp_tlPrfMk hc)
+
+theorem authPhaseB_liftM5Comp1_tlPrfHmac {L S Q Le : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprLenB Le e = true) (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB (L + Le + 10) S Q (liftM5Comp1 tlPrfHmac c e) = true :=
+  authPhaseB_liftM5Comp1 tlPrfHmac he (authPhaseB_mapComp_tlPrfHmac hc)
+
+theorem authPhaseB_liftM5PrimChal1_tlPrfMk {L S Q Le : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprLenB Le e = true) (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB (L + Le + 10) S Q (liftM5PrimChal1 tlPrfMk c e) = true :=
+  authPhaseB_liftM5Comp1_tlPrfMk he (legAuthPhaseB_liftPrimComp hc)
+
+theorem authPhaseB_liftM5PrimChal1_tlPrfHmac {L S Q Le : Nat} {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprLenB Le e = true) (hc : legAuthPhaseB L S Q c = true) :
+    authPhaseB (L + Le + 10) S Q (liftM5PrimChal1 tlPrfHmac c e) = true :=
+  authPhaseB_liftM5Comp1_tlPrfHmac he (legAuthPhaseB_liftPrimComp hc)
+
+private theorem ap_bind {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {L S Q L1 S1 Q1 L2 S2 Q2 : Nat} {Γ a t}
+    {c : Comp pqAtomicOps I Γ a} {k : Comp pqAtomicOps I (a :: Γ) t}
+    (hc : authPhaseB L1 S1 Q1 c = true) (hk : authPhaseB L2 S2 Q2 k = true)
+    (hL : L1 + L2 + 6 ≤ L := by decide) (hS : S1 + S2 ≤ S := by decide)
+    (hQ : Q1 + Q2 ≤ Q := by decide) : authPhaseB L S Q (.bind c k) = true :=
+  authPhaseB_mono hL hS hQ (authPhaseB_bind hc hk)
+
+private theorem ap_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {L S Q L0 L1 S1 Q1 L2 S2 Q2 : Nat} {Γ a t}
+    {e : Expr pqAtomicOps Γ (.opt a)} {n : Comp pqAtomicOps I Γ t} {s : Comp pqAtomicOps I (a :: Γ) t}
+    (he : exprLenB L0 e = true) (hn : authPhaseB L1 S1 Q1 n = true)
+    (hs : authPhaseB L2 S2 Q2 s = true) (hL : L0 + L1 + L2 + 21 ≤ L := by decide)
+    (hS : S1 + S2 ≤ S := by decide) (hQ : Q1 + Q2 ≤ Q := by decide) :
+    authPhaseB L S Q (.caseOpt e n s) = true :=
+  authPhaseB_mono hL hS hQ (authPhaseB_caseOpt he hn hs)
+
+theorem authPhaseB_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {L : Nat} {Γ t} {e : Expr pqAtomicOps Γ t} (he : exprLenB L e = true) :
+    authPhaseB L 0 0 (.ret (I := I) e) = true := by
+  simp only [authPhaseB, Bool.and_eq_true]
+  exact ⟨⟨Nat.ble_eq_true_of_le (of_exprLenB he), Nat.ble_eq_true_of_le le_rfl⟩,
+    Nat.ble_eq_true_of_le le_rfl⟩
+
+private theorem authPhaseB_avlSearchB192C {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {V : Ty pqAtomicSig} {Γ}
+    {tE : Expr pqAtomicOps Γ (avlTy (_root_.ReductionDsl.B 192) V)}
+    {kE : Expr pqAtomicOps Γ (_root_.ReductionDsl.B 192)}
+    (ht : exprLenB 200 tE = true) (hk : exprLenB 200 kE = true) :
+    authPhaseB 4000 0 0 (avlSearchB192C (I := I) cap tE kE) = true := by
+  have := of_exprLenB ht; have := of_exprLenB hk; unfold avlSearchB192C
+  exact ap_bind (L1 := 450) (S1 := 0) (Q1 := 0) (L2 := 3500) (S2 := 0) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega))) (by base_rfl)
+
+private theorem authPhaseB_avlSearchPair32C {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {V : Ty pqAtomicSig} {Γ}
+    {tE : Expr pqAtomicOps Γ (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V)}
+    {kE : Expr pqAtomicOps Γ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))}
+    (ht : exprLenB 200 tE = true) (hk : exprLenB 200 kE = true) :
+    authPhaseB 4000 0 0 (avlSearchPair32C (I := I) cap tE kE) = true := by
+  have := of_exprLenB ht; have := of_exprLenB hk; unfold avlSearchPair32C
+  exact ap_bind (L1 := 450) (S1 := 0) (Q1 := 0) (L2 := 3500) (S2 := 0) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega))) (by base_rfl)
+
+private theorem authPhaseB_avlInsertAtPathC {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {K V : Ty pqAtomicSig} {Γ}
+    {tE : Expr pqAtomicOps Γ (avlTy K V)} {pE : Expr pqAtomicOps Γ (.list avlPathItemTy)}
+    {kE : Expr pqAtomicOps Γ K} {vE : Expr pqAtomicOps Γ V}
+    (ht : exprLenB 200 tE = true) (hp : exprLenB 200 pE = true)
+    (hk : exprLenB 200 kE = true) (hv : exprLenB 200 vE = true) :
+    authPhaseB 12000 0 0 (avlInsertAtPathC (I := I) cap tE pE kE vE) = true := by
+  have := of_exprLenB ht; have := of_exprLenB hp; have := of_exprLenB hk; have := of_exprLenB hv
+  unfold avlInsertAtPathC
+  exact ap_bind (L1 := 900) (S1 := 0) (Q1 := 0) (L2 := 11000) (S2 := 0) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega))) (by base_rfl)
+
+private theorem authPhaseB_mapSamp_exact {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    {Γ : List (Ty pqAtomicSig)} (s : PSamp) :
+    authPhaseB (legSampLen s) (legSampCount s) 0 (mapSamp A (Γ := Γ) s) = true := by
+  obtain ⟨h1, h2, h3⟩ := pqAuthTightCompLen_mapSamp_eq A (Γ := Γ) s
+  simp only [authPhaseB, h1, h2, h3, Nat.ble_eq_true_of_le le_rfl, Bool.and_self]
+
+theorem authPhaseB_roShadowStepC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : Nat)
+    {Γ} {roE : Expr pqAtomicOps Γ _} {tblE : Expr pqAtomicOps Γ _} {secE : Expr pqAtomicOps Γ _}
+    (hr : exprLenB 600 roE = true) (ht : exprLenB 200 tblE = true) (hs : exprLenB 200 secE = true) :
+    authPhaseB 20000 3 0 (roShadowStepC A cap roE tblE secE) = true := by
+  have := of_exprLenB hr; have := of_exprLenB ht; have := of_exprLenB hs; unfold roShadowStepC
+  refine ap_bind (L1 := 1500) (S1 := 0) (Q1 := 0) (L2 := 18400) (S2 := 3) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by
+      simp only [pqAuthTightExprLen, pqAuthTightOpLen, isPqMFTbl0Op, ↓reduceIte]; omega))) ?_
+  refine ap_bind (L1 := 4000) (S1 := 0) (Q1 := 0) (L2 := 14300) (S2 := 3) (Q2 := 0)
+    (authPhaseB_avlSearchB192C cap (by base_rfl) (by base_rfl)) ?_
+  refine ap_caseOpt (L0 := 100) (L1 := 13800) (S1 := 3) (Q1 := 0) (L2 := 200) (S2 := 0) (Q2 := 0)
+    (by base_rfl) ?_ (by base_rfl)
+  exact ap_bind (L1 := 519) (S1 := 3) (Q1 := 0) (L2 := 13000) (S2 := 0) (Q2 := 0)
+    (authPhaseB_mapSamp_exact A .drKey96)
+    (ap_bind (L1 := 12000) (S1 := 0) (Q1 := 0) (L2 := 500) (S2 := 0) (Q2 := 0)
+      (authPhaseB_avlInsertAtPathC cap (by base_rfl) (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl))
+
+theorem authPhaseB_roRootShadowStepC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : Nat)
+    {Γ} {roE : Expr pqAtomicOps Γ _} {tblE : Expr pqAtomicOps Γ _} {inpE : Expr pqAtomicOps Γ _}
+    (hr : exprLenB 600 roE = true) (ht : exprLenB 200 tblE = true) (hi : exprLenB 200 inpE = true) :
+    authPhaseB 20000 3 0 (roRootShadowStepC A cap roE tblE inpE) = true := by
+  have := of_exprLenB hr; have := of_exprLenB ht; have := of_exprLenB hi; unfold roRootShadowStepC
+  refine ap_bind (L1 := 1600) (S1 := 0) (Q1 := 0) (L2 := 18300) (S2 := 3) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by
+      simp only [pqAuthTightExprLen, pqAuthTightOpLen, isPqMFTbl0Op, Expr.v0, ↓reduceIte]; omega))) ?_
+  refine ap_bind (L1 := 4000) (S1 := 0) (Q1 := 0) (L2 := 14200) (S2 := 3) (Q2 := 0)
+    (authPhaseB_avlSearchPair32C cap (by base_rfl) (by base_rfl)) ?_
+  refine ap_caseOpt (L0 := 100) (L1 := 13800) (S1 := 3) (Q1 := 0) (L2 := 200) (S2 := 0) (Q2 := 0)
+    (by base_rfl) ?_ (by base_rfl)
+  exact ap_bind (L1 := 1250) (S1 := 2) (Q1 := 0) (L2 := 12520) (S2 := 0) (Q2 := 0)
+    (ap_bind (L1 := 161) (S1 := 1) (Q1 := 0) (L2 := 600) (S2 := 1) (Q2 := 0)
+      (authPhaseB_mapSamp_exact A .bytes32)
+      (ap_bind (L1 := 161) (S1 := 1) (Q1 := 0) (L2 := 60) (S2 := 0) (Q2 := 0)
+        (authPhaseB_mapSamp_exact A .bytes32) (by base_rfl)))
+    (ap_bind (L1 := 12000) (S1 := 0) (Q1 := 0) (L2 := 500) (S2 := 0) (Q2 := 0)
+      (authPhaseB_avlInsertAtPathC cap (by base_rfl) (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl))
+
+theorem authPhaseB_syncRoBothC {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ} {roE : Expr pqAtomicOps Γ _} {rootE : Expr pqAtomicOps Γ _}
+    {bothE : Expr pqAtomicOps Γ _}
+    (hr : exprLenB 800 roE = true) (hrr : exprLenB 800 rootE = true) (hb : exprLenB 200 bothE = true) :
+    authPhaseB 36000 0 0 (syncRoBothC (I := I) cap roE rootE bothE) = true := by
+  have h1 : ∀ {Δ : List (Ty pqAtomicSig)} (rE tE : Expr pqAtomicOps Δ _),
+      exprLenB 200 rE = true → exprLenB 200 tE = true →
+      authPhaseB 17000 0 0 (syncRoHeadB192C (I := I) cap rE tE) = true := by
+    intro Δ rE tE hre hte; have := of_exprLenB hre; have := of_exprLenB hte; unfold syncRoHeadB192C
+    exact ap_bind (L1 := 500) (S1 := 0) (Q1 := 0) (L2 := 16400) (S2 := 0) (Q2 := 0)
+      (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega)))
+      (ap_caseOpt (L0 := 300) (L1 := 100) (S1 := 0) (Q1 := 0) (L2 := 15900) (S2 := 0) (Q2 := 0)
+        (by base_rfl) (by base_rfl)
+        (ap_bind (L1 := 300) (S1 := 0) (Q1 := 0) (L2 := 15500) (S2 := 0) (Q2 := 0) (by base_rfl)
+          (ap_bind (L1 := 4000) (S1 := 0) (Q1 := 0) (L2 := 11400) (S2 := 0) (Q2 := 0)
+            (authPhaseB_avlSearchB192C cap (by base_rfl) (by base_rfl))
+            (ap_caseOpt (L0 := 100) (L1 := 11100) (S1 := 0) (Q1 := 0) (L2 := 100) (S2 := 0) (Q2 := 0)
+              (by base_rfl)
+              (by unfold avlInsertAtPathC; exact ap_bind (L1 := 900) (S1 := 0) (Q1 := 0)
+                    (L2 := 10100) (S2 := 0) (Q2 := 0) (by base_rfl) (by base_rfl))
+              (by base_rfl)))))
+  have h2 : ∀ {Δ : List (Ty pqAtomicSig)} (rE tE : Expr pqAtomicOps Δ _),
+      exprLenB 200 rE = true → exprLenB 200 tE = true →
+      authPhaseB 17000 0 0 (syncRoHeadPair32C (I := I) cap rE tE) = true := by
+    intro Δ rE tE hre hte; have := of_exprLenB hre; have := of_exprLenB hte; unfold syncRoHeadPair32C
+    exact ap_bind (L1 := 500) (S1 := 0) (Q1 := 0) (L2 := 16400) (S2 := 0) (Q2 := 0)
+      (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega)))
+      (ap_caseOpt (L0 := 300) (L1 := 100) (S1 := 0) (Q1 := 0) (L2 := 15900) (S2 := 0) (Q2 := 0)
+        (by base_rfl) (by base_rfl)
+        (ap_bind (L1 := 400) (S1 := 0) (Q1 := 0) (L2 := 15400) (S2 := 0) (Q2 := 0) (by base_rfl)
+          (ap_bind (L1 := 4000) (S1 := 0) (Q1 := 0) (L2 := 11300) (S2 := 0) (Q2 := 0)
+            (authPhaseB_avlSearchPair32C cap (by base_rfl) (by base_rfl))
+            (ap_caseOpt (L0 := 100) (L1 := 11000) (S1 := 0) (Q1 := 0) (L2 := 100) (S2 := 0) (Q2 := 0)
+              (by base_rfl)
+              (by unfold avlInsertAtPathC; exact ap_bind (L1 := 900) (S1 := 0) (Q1 := 0)
+                    (L2 := 10000) (S2 := 0) (Q2 := 0) (by base_rfl) (by base_rfl))
+              (by base_rfl)))))
+  have := of_exprLenB hr; have := of_exprLenB hrr; have := of_exprLenB hb; unfold syncRoBothC
+  exact ap_bind (L1 := 1900) (S1 := 0) (Q1 := 0) (L2 := 34090) (S2 := 0) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega)))
+    (ap_bind (L1 := 17000) (S1 := 0) (Q1 := 0) (L2 := 17084) (S2 := 0) (Q2 := 0)
+      (h1 _ _ (by base_rfl) (by base_rfl))
+      (ap_bind (L1 := 17000) (S1 := 0) (Q1 := 0) (L2 := 78) (S2 := 0) (Q2 := 0)
+        (h2 _ _ (by base_rfl) (by base_rfl)) (by base_rfl)))
+
+theorem authPhaseB_syncM5ShadowRespC {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ} {rsmE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authM5AtomicTy)}
+    {roBothE : Expr pqAtomicOps Γ roBothAvlTy}
+    (hr : exprLenB 200 rsmE = true) (hb : exprLenB 200 roBothE = true) :
+    authPhaseB 37000 0 0 (syncM5ShadowRespC (I := I) cap rsmE roBothE) = true := by
+  have := of_exprLenB hr; have := of_exprLenB hb; unfold syncM5ShadowRespC
+  exact ap_bind (L1 := 500) (S1 := 0) (Q1 := 0) (L2 := 36400) (S2 := 0) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega)))
+    (ap_bind (L1 := 36000) (S1 := 0) (Q1 := 0) (L2 := 300) (S2 := 0) (Q2 := 0)
+      (authPhaseB_syncRoBothC cap (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl))
+
+theorem authPhaseB_roM5ShadowArmC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    (checkAuth : Bool) (cap : Nat) {Γ}
+    {msE : Expr pqAtomicOps Γ authM5ShadowStTy} {secE : Expr pqAtomicOps Γ (PB 192)}
+    (hm : exprLenB 300 msE = true) (hs : exprLenB 200 secE = true) :
+    authPhaseB 26000 3 0 (roM5ShadowArmC A checkAuth cap msE secE) = true := by
+  have := of_exprLenB hm; have := of_exprLenB hs; unfold roM5ShadowArmC
+  refine ap_bind (L1 := 600) (S1 := 0) (Q1 := 0) (L2 := 25000) (S2 := 3) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega))) ?_
+  cases checkAuth
+  · exact ap_bind (L1 := 20000) (S1 := 3) (Q1 := 0) (L2 := 2800) (S2 := 0) (Q2 := 0)
+      (authPhaseB_roShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl)
+  · exact authPhaseB_mono (L := 800 + 300 + 23000 + 20) (S := 0 + 3) (Q := 0 + 0)
+      (by decide) (by decide) (by decide)
+      (authPhaseB_ite (Lc := 800) (Lt := 300) (St := 0) (Qt := 0) (Le := 23000) (Se := 3) (Qe := 0)
+        (by base_rfl) (by base_rfl)
+        (ap_bind (L1 := 20000) (S1 := 3) (Q1 := 0) (L2 := 2800) (S2 := 0) (Q2 := 0)
+          (authPhaseB_roShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl)))
+
+theorem authPhaseB_roRootM5ShadowArmC {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    (checkAuth : Bool) (cap : Nat) {Γ}
+    {msE : Expr pqAtomicOps Γ authM5ShadowStTy} {inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))}
+    (hm : exprLenB 300 msE = true) (hi : exprLenB 200 inpE = true) :
+    authPhaseB 26000 3 0 (roRootM5ShadowArmC A checkAuth cap msE inpE) = true := by
+  have := of_exprLenB hm; have := of_exprLenB hi; unfold roRootM5ShadowArmC
+  refine ap_bind (L1 := 600) (S1 := 0) (Q1 := 0) (L2 := 25000) (S2 := 3) (Q2 := 0)
+    (authPhaseB_ret (Nat.ble_eq_true_of_le (by dsimp only [pqAuthTightExprLen]; omega))) ?_
+  cases checkAuth
+  · exact ap_bind (L1 := 20000) (S1 := 3) (Q1 := 0) (L2 := 2800) (S2 := 0) (Q2 := 0)
+      (authPhaseB_roRootShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl)
+  · exact authPhaseB_mono (L := 800 + 300 + 23000 + 20) (S := 0 + 3) (Q := 0 + 0)
+      (by decide) (by decide) (by decide)
+      (authPhaseB_ite (Lc := 800) (Lt := 300) (St := 0) (Qt := 0) (Le := 23000) (Se := 3) (Qe := 0)
+        (by base_rfl) (by base_rfl)
+        (ap_bind (L1 := 20000) (S1 := 3) (Q1 := 0) (L2 := 2800) (S2 := 0) (Q2 := 0)
+          (authPhaseB_roRootShadowStepC A cap (by base_rfl) (by base_rfl) (by base_rfl)) (by base_rfl)))
+
+/-! ### 3. Legacy `compOpsB pqAuthMFOpB` transfer & shadow helpers -/
+
+@[expose] def legacyLitMFB : pqxdhOps.Op → Bool
+  | .inl (.lit _ v) => decide (v.length ≤ pqLitK)
+  | _ => true
+
+theorem exprOpsB_mapOpExpr_pqAuthMF (o : pqxdhOps.Op) {Γ : List (Ty pqAtomicSig)}
+    (a : Expr pqAtomicOps Γ (embedTy (pqxdhOps.dom o))) :
+    exprOpsB pqAuthMFOpB (mapOpExpr o a) = (legacyLitMFB o && exprOpsB pqAuthMFOpB a) := by
+  rcases o with o | o <;> cases o <;> first
+    | rfl
+    | (dsimp only [mapOpExpr, Computational.Proofs.SignalPqxdh.AtomicLift.aop, exprOpsB,
+        pqAuthMFOpB, pqMFOpB, pqAuthExtraOpB, legacyLitMFB]
+       simp; rfl)
+
+theorem exprOpsB_mapExpr_pqAuthMF {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) :
+    exprOpsB pqAuthMFOpB (mapExpr e) = exprOpsB legacyLitMFB e := by
+  induction e <;> simp [mapExpr, exprOpsB, exprOpsB_mapOpExpr_pqAuthMF, *]
+
+theorem compOpsB_mapSamp_pqAuthMF {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    {Γ : List (Ty pqAtomicSig)} (s : PSamp) :
+    compOpsB pqAuthMFOpB (mapSamp A (Γ := Γ) s) = true := by
+  cases s <;> rfl
+
+theorem compOpsB_mapSampH_pqAuthMF {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (A : AtomicIface T) (hsmp : I.smp = pqSamplers) {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
+    compOpsB pqAuthMFOpB (mapSampH A hsmp (Γ := Γ) s) = true := by
+  revert hsmp s; rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩; intro hsmp
+  dsimp only at hsmp ⊢; cases hsmp; intro s
+  exact compOpsB_mapSamp_pqAuthMF A s
+
+theorem compOpsB_mapComp_pqAuthMF {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {A : AtomicIface T} (tl : TagLift I A)
+    (hq : ∀ {Γ' : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ' (embedTy (I.dom g))),
+      compOpsB pqAuthMFOpB (tl.mapQuery g e) = exprOpsB pqAuthMFOpB e) :
+    ∀ {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t),
+      compOpsB legacyLitMFB c = true → compOpsB pqAuthMFOpB (mapComp tl c) = true := by
+  intro Γ t c
+  induction c with
+  | sample s _ => intro _; exact compOpsB_mapSampH_pqAuthMF A tl.hsmp s
+  | query g e =>
+    intro h
+    exact (hq g (mapExpr e)).trans ((exprOpsB_mapExpr_pqAuthMF e).trans h)
+  | _ => simp_all [mapComp, compOpsB, exprOpsB_mapExpr_pqAuthMF]
+
+theorem compOpsB_mapComp_tlAuthPrim_pqAuthMF {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface Γ t} (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (mapComp tlAuthPrim c) = true :=
+  compOpsB_mapComp_pqAuthMF tlAuthPrim (fun g _ => by cases g <;> rfl) c hc
+
+theorem compOpsB_mapComp_tlPrfMk_pqAuthMF {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface Γ t}
+    (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (mapComp tlPrfMk c) = true :=
+  compOpsB_mapComp_pqAuthMF tlPrfMk (fun g _ => by rcases g with g | _ <;> first | (cases g <;> rfl) | rfl) c hc
+
+theorem compOpsB_mapComp_tlPrfHmac_pqAuthMF {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t}
+    (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (mapComp tlPrfHmac c) = true :=
+  compOpsB_mapComp_pqAuthMF tlPrfHmac (fun g _ => by rcases g with g | _ <;> first | (cases g <;> rfl) | rfl) c hc
+
+theorem compOpsB_mapComp_tlAuthSigDdh_pqAuthMF {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface Γ t}
+    (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (mapComp tlAuthSigDdh c) = true :=
+  compOpsB_mapComp_pqAuthMF tlAuthSigDdh
+    (fun g _ => by rcases g with g | (_ | _) <;> first | (cases g <;> rfl) | rfl) c hc
+
+theorem compOpsB_liftPrimComp_legacy {C : ChallengerOracle} {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps pqPrimIface Γ t) :
+    compOpsB legacyLitMFB (liftPrimComp (C := C) c) = compOpsB legacyLitMFB c := by
+  induction c <;> simp [liftPrimComp, compOpsB, *]; rfl
+
+theorem compOpsB_liftGdhComp_legacy {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t) :
+    compOpsB legacyLitMFB (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) =
+      compOpsB legacyLitMFB c := by
+  induction c with
+  | query g _ => cases g <;> rfl
+  | _ => simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp, compOpsB, *]
+
+theorem compOpsB_liftM5Comp1_tlAuthPrim_pqAuthMF {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprOpsB pqAuthMFOpB e = true) (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (liftM5Comp1 tlAuthPrim c e) = true :=
+  compOpsB_liftM5Comp1 tlAuthPrim pqAuthMFOpB he (compOpsB_mapComp_tlAuthPrim_pqAuthMF hc)
+
+theorem compOpsB_liftM5Comp1_tlPrfMk_pqAuthMF {a r : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprOpsB pqAuthMFOpB e = true) (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (liftM5Comp1 tlPrfMk c e) = true :=
+  compOpsB_liftM5Comp1 tlPrfMk pqAuthMFOpB he (compOpsB_mapComp_tlPrfMk_pqAuthMF hc)
+
+theorem compOpsB_liftM5Comp1_tlPrfHmac_pqAuthMF {a r : Ty pqSig}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprOpsB pqAuthMFOpB e = true) (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (liftM5Comp1 tlPrfHmac c e) = true :=
+  compOpsB_liftM5Comp1 tlPrfHmac pqAuthMFOpB he (compOpsB_mapComp_tlPrfHmac_pqAuthMF hc)
+
+theorem compOpsB_liftM5PrimChal1_tlPrfMk_pqAuthMF {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprOpsB pqAuthMFOpB e = true) (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (liftM5PrimChal1 tlPrfMk c e) = true :=
+  compOpsB_liftM5Comp1_tlPrfMk_pqAuthMF he ((compOpsB_liftPrimComp_legacy c).trans hc)
+
+theorem compOpsB_liftM5PrimChal1_tlPrfHmac_pqAuthMF {a r : Ty pqSig}
+    {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (he : exprOpsB pqAuthMFOpB e = true) (hc : compOpsB legacyLitMFB c = true) :
+    compOpsB pqAuthMFOpB (liftM5PrimChal1 tlPrfHmac c e) = true :=
+  compOpsB_liftM5Comp1_tlPrfHmac_pqAuthMF he ((compOpsB_liftPrimComp_legacy c).trans hc)
+
+theorem compOpsB_caseOpt {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {p : O.Op → Bool} {Γ a t} {e : Expr O Γ (.opt a)}
+    {n : Comp O I Γ t} {s : Comp O I (a :: Γ) t}
+    (he : exprOpsB p e = true) (hn : compOpsB p n = true) (hs : compOpsB p s = true) :
+    compOpsB p (.caseOpt e n s) = true := by
+  simp [compOpsB, he, hn, hs]
+
+private theorem compOpsB_avlSearchB192C {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {V : Ty pqAtomicSig} {Γ}
+    {tE : Expr pqAtomicOps Γ (avlTy (_root_.ReductionDsl.B 192) V)}
+    {kE : Expr pqAtomicOps Γ (_root_.ReductionDsl.B 192)}
+    (ht : exprOpsB pqAuthMFOpB tE = true) (hk : exprOpsB pqAuthMFOpB kE = true) :
+    compOpsB pqAuthMFOpB (avlSearchB192C (I := I) cap tE kE) = true := by
+  unfold avlSearchB192C; exact compOpsB_bind (by simp [compOpsB, exprOpsB, ht, hk]) (by base_rfl)
+
+private theorem compOpsB_avlSearchPair32C {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {V : Ty pqAtomicSig} {Γ}
+    {tE : Expr pqAtomicOps Γ (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V)}
+    {kE : Expr pqAtomicOps Γ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))}
+    (ht : exprOpsB pqAuthMFOpB tE = true) (hk : exprOpsB pqAuthMFOpB kE = true) :
+    compOpsB pqAuthMFOpB (avlSearchPair32C (I := I) cap tE kE) = true := by
+  unfold avlSearchPair32C; exact compOpsB_bind (by simp [compOpsB, exprOpsB, ht, hk]) (by base_rfl)
+
+private theorem compOpsB_avlInsertAtPathC {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {K V : Ty pqAtomicSig} {Γ}
+    {tE : Expr pqAtomicOps Γ (avlTy K V)} {pE : Expr pqAtomicOps Γ (.list avlPathItemTy)}
+    {kE : Expr pqAtomicOps Γ K} {vE : Expr pqAtomicOps Γ V}
+    (ht : exprOpsB pqAuthMFOpB tE = true) (hp : exprOpsB pqAuthMFOpB pE = true)
+    (hk : exprOpsB pqAuthMFOpB kE = true) (hv : exprOpsB pqAuthMFOpB vE = true) :
+    compOpsB pqAuthMFOpB (avlInsertAtPathC (I := I) cap tE pE kE vE) = true := by
+  unfold avlInsertAtPathC; exact compOpsB_bind (by simp [compOpsB, exprOpsB, ht, hp, hk, hv]) (by base_rfl)
+
+theorem compOpsB_roShadowStepC_pqAuthMF {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : Nat)
+    {Γ} {roE : Expr pqAtomicOps Γ _} {tblE : Expr pqAtomicOps Γ _} {secE : Expr pqAtomicOps Γ _}
+    (hr : exprOpsB pqAuthMFOpB roE = true) (ht : exprOpsB pqAuthMFOpB tblE = true)
+    (hs : exprOpsB pqAuthMFOpB secE = true) :
+    compOpsB pqAuthMFOpB (roShadowStepC A cap roE tblE secE) = true := by
+  unfold roShadowStepC
+  refine compOpsB_bind (by simp [compOpsB, exprOpsB, hr, ht, hs, pqAuthMFOpB, pqMFOpB])
+    (compOpsB_bind (compOpsB_avlSearchB192C cap rfl rfl) ?_)
+  exact compOpsB_caseOpt rfl (compOpsB_bind (compOpsB_mapSamp_pqAuthMF A .drKey96)
+    (compOpsB_bind (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl)) rfl
+
+theorem compOpsB_roRootShadowStepC_pqAuthMF {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) (cap : Nat)
+    {Γ} {roE : Expr pqAtomicOps Γ _} {tblE : Expr pqAtomicOps Γ _} {inpE : Expr pqAtomicOps Γ _}
+    (hr : exprOpsB pqAuthMFOpB roE = true) (ht : exprOpsB pqAuthMFOpB tblE = true)
+    (hi : exprOpsB pqAuthMFOpB inpE = true) :
+    compOpsB pqAuthMFOpB (roRootShadowStepC A cap roE tblE inpE) = true := by
+  unfold roRootShadowStepC
+  refine compOpsB_bind (by simp [compOpsB, exprOpsB, hr, ht, hi, pqAuthMFOpB, pqMFOpB, Expr.v0])
+    (compOpsB_bind (compOpsB_avlSearchPair32C cap rfl rfl) ?_)
+  exact compOpsB_caseOpt rfl
+    (compOpsB_bind
+      (compOpsB_bind (compOpsB_mapSamp_pqAuthMF A .bytes32)
+        (compOpsB_bind (compOpsB_mapSamp_pqAuthMF A .bytes32) rfl))
+      (compOpsB_bind (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl)) rfl
+
+theorem compOpsB_syncRoBothC_pqAuthMF {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ} {roE : Expr pqAtomicOps Γ _} {rootE : Expr pqAtomicOps Γ _}
+    {bothE : Expr pqAtomicOps Γ _}
+    (hr : exprOpsB pqAuthMFOpB roE = true) (hrr : exprOpsB pqAuthMFOpB rootE = true)
+    (hb : exprOpsB pqAuthMFOpB bothE = true) :
+    compOpsB pqAuthMFOpB (syncRoBothC (I := I) cap roE rootE bothE) = true := by
+  have h1 : ∀ {Δ : List (Ty pqAtomicSig)} (rE : Expr pqAtomicOps Δ _) (tE : Expr pqAtomicOps Δ _),
+      exprOpsB pqAuthMFOpB rE = true → exprOpsB pqAuthMFOpB tE = true →
+      compOpsB pqAuthMFOpB (syncRoHeadB192C (I := I) cap rE tE) = true := by
+    intro Δ rE tE hre hte; unfold syncRoHeadB192C
+    refine compOpsB_bind (by simp [compOpsB, exprOpsB, hre, hte]) ?_
+    refine compOpsB_caseOpt rfl rfl (compOpsB_bind (by base_rfl) ?_)
+    exact compOpsB_bind (compOpsB_avlSearchB192C cap rfl rfl)
+      (compOpsB_caseOpt rfl (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl)
+  have h2 : ∀ {Δ : List (Ty pqAtomicSig)} (rE : Expr pqAtomicOps Δ _) (tE : Expr pqAtomicOps Δ _),
+      exprOpsB pqAuthMFOpB rE = true → exprOpsB pqAuthMFOpB tE = true →
+      compOpsB pqAuthMFOpB (syncRoHeadPair32C (I := I) cap rE tE) = true := by
+    intro Δ rE tE hre hte; unfold syncRoHeadPair32C
+    refine compOpsB_bind (by simp [compOpsB, exprOpsB, hre, hte]) ?_
+    refine compOpsB_caseOpt rfl rfl (compOpsB_bind (by base_rfl) ?_)
+    exact compOpsB_bind (compOpsB_avlSearchPair32C cap rfl rfl)
+      (compOpsB_caseOpt rfl (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl)
+  unfold syncRoBothC
+  exact compOpsB_bind (by simp [compOpsB, exprOpsB, hr, hrr, hb])
+    (compOpsB_bind (h1 _ _ rfl rfl) (compOpsB_bind (h2 _ _ rfl rfl) rfl))
+
+theorem compOpsB_syncM5ShadowRespC_pqAuthMF {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ} {rsmE : Expr pqAtomicOps Γ (.prod authRespAtomicTy authM5AtomicTy)}
+    {roBothE : Expr pqAtomicOps Γ roBothAvlTy}
+    (hr : exprOpsB pqAuthMFOpB rsmE = true) (hb : exprOpsB pqAuthMFOpB roBothE = true) :
+    compOpsB pqAuthMFOpB (syncM5ShadowRespC (I := I) cap rsmE roBothE) = true := by
+  unfold syncM5ShadowRespC
+  exact compOpsB_bind (by simp [compOpsB, exprOpsB, hr, hb])
+    (compOpsB_bind (compOpsB_syncRoBothC_pqAuthMF cap (by base_rfl) (by base_rfl) rfl) rfl)
+
+theorem compOpsB_roM5ShadowArmC_pqAuthMF {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    (checkAuth : Bool) (cap : Nat) {Γ}
+    {msE : Expr pqAtomicOps Γ authM5ShadowStTy} {secE : Expr pqAtomicOps Γ (PB 192)}
+    (hm : exprOpsB pqAuthMFOpB msE = true) (hs : exprOpsB pqAuthMFOpB secE = true) :
+    compOpsB pqAuthMFOpB (roM5ShadowArmC A checkAuth cap msE secE) = true := by
+  unfold roM5ShadowArmC
+  refine compOpsB_bind (by simp [compOpsB, exprOpsB, hm, hs]) ?_
+  cases checkAuth
+  · exact compOpsB_bind (compOpsB_roShadowStepC_pqAuthMF A cap (by base_rfl) rfl rfl) (by base_rfl)
+  · exact compOpsB_iteD (by base_rfl) (by base_rfl)
+      (compOpsB_bind (compOpsB_roShadowStepC_pqAuthMF A cap (by base_rfl) rfl rfl) (by base_rfl))
+
+theorem compOpsB_roRootM5ShadowArmC_pqAuthMF {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+    (checkAuth : Bool) (cap : Nat) {Γ}
+    {msE : Expr pqAtomicOps Γ authM5ShadowStTy} {inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32))}
+    (hm : exprOpsB pqAuthMFOpB msE = true) (hi : exprOpsB pqAuthMFOpB inpE = true) :
+    compOpsB pqAuthMFOpB (roRootM5ShadowArmC A checkAuth cap msE inpE) = true := by
+  unfold roRootM5ShadowArmC
+  refine compOpsB_bind (by simp [compOpsB, exprOpsB, hm, hi]) ?_
+  cases checkAuth
+  · exact compOpsB_bind (compOpsB_roRootShadowStepC_pqAuthMF A cap (by base_rfl) rfl rfl) (by base_rfl)
+  · exact compOpsB_iteD (by base_rfl) (by base_rfl)
+      (compOpsB_bind (compOpsB_roRootShadowStepC_pqAuthMF A cap (by base_rfl) rfl rfl) (by base_rfl))
+
+/-! ### 4. Legacy `compQueriesB` helpers -/
+
+theorem compQueriesB_true {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {Γ t} (c : Comp O I Γ t) : compQueriesB (fun _ => true) c = true := by
+  induction c <;> simp [compQueriesB, *]
+
+theorem compQueriesB_liftPrimComp {C : ChallengerOracle}
+    {p : (pqChalIface C).Tag → Bool} {q : pqPrimIface.Tag → Bool}
+    (hpq : ∀ g, q g = true → p (.inl g) = true)
+    {Γ t} (c : Comp pqxdhOps pqPrimIface Γ t) (hc : compQueriesB q c = true) :
+    compQueriesB p (liftPrimComp (C := C) c) = true := by
+  induction c with
+  | ret _ | sample _ _ => rfl
+  | query _ _ => exact hpq _ hc
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      simp only [compQueriesB, Bool.and_eq_true] at hc
+      simp only [liftPrimComp, compQueriesB, ih1 hc.1, ih2 hc.2, Bool.and_self]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih hc
+
+theorem compQueriesB_liftM5Comp1_tlAuthPrim {p : _root_.SignalPqxdh.Costed.pqAuthPrimIface.Tag → Bool}
+    {q : pqPrimIface.Tag → Bool}
+    (hpq : ∀ g {Γ'} e', q g = true → compQueriesB p (tlAuthPrim.mapQuery (Γ := Γ') g e') = true)
+    {a r : Ty pqSig} {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (hc : compQueriesB q c = true) : compQueriesB p (liftM5Comp1 tlAuthPrim c e) = true :=
+  compQueriesB_liftM5Comp1 tlAuthPrim p (compQueriesB_mapComp tlAuthPrim p q hpq c hc)
+
+theorem compQueriesB_liftM5Comp1_tlPrfMk {p : _root_.SignalPqxdh.Costed.pqPrfMkIface.Tag → Bool}
+    {q : _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface.Tag → Bool}
+    (hpq : ∀ g {Γ'} e', q g = true → compQueriesB p (tlPrfMk.mapQuery (Γ := Γ') g e') = true)
+    {a r : Ty pqSig} {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (hc : compQueriesB q c = true) : compQueriesB p (liftM5Comp1 tlPrfMk c e) = true :=
+  compQueriesB_liftM5Comp1 tlPrfMk p (compQueriesB_mapComp tlPrfMk p q hpq c hc)
+
+theorem compQueriesB_liftM5Comp1_tlPrfHmac {p : _root_.SignalPqxdh.Costed.pqPrfHmacIface.Tag → Bool}
+    {q : _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface.Tag → Bool}
+    (hpq : ∀ g {Γ'} e', q g = true → compQueriesB p (tlPrfHmac.mapQuery (Γ := Γ') g e') = true)
+    {a r : Ty pqSig} {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r} {Γ}
+    {e : Expr pqAtomicOps Γ (embedTy a)}
+    (hc : compQueriesB q c = true) : compQueriesB p (liftM5Comp1 tlPrfHmac c e) = true :=
+  compQueriesB_liftM5Comp1 tlPrfHmac p (compQueriesB_mapComp tlPrfHmac p q hpq c hc)
+
+theorem compQueriesB_liftM5PrimChal1_tlPrfMk {p : _root_.SignalPqxdh.Costed.pqPrfMkIface.Tag → Bool}
+    {q : pqPrimIface.Tag → Bool}
+    (hpq : ∀ g {Γ'} e', q g = true → compQueriesB p (tlPrfMk.mapQuery (Γ := Γ') (.inl g) e') = true)
+    {a r : Ty pqSig} {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (hc : compQueriesB q c = true) : compQueriesB p (liftM5PrimChal1 tlPrfMk c e) = true :=
+  compQueriesB_liftM5Comp1_tlPrfMk (q := fun g => match g with | .inl g => q g | .inr _ => false)
+    (fun g _ e' h => by cases g with | inl g => exact hpq g e' h | inr _ => cases h)
+    (compQueriesB_liftPrimComp (fun _ h => h) c hc)
+
+theorem compQueriesB_liftM5PrimChal1_tlPrfHmac {p : _root_.SignalPqxdh.Costed.pqPrfHmacIface.Tag → Bool}
+    {q : pqPrimIface.Tag → Bool}
+    (hpq : ∀ g {Γ'} e', q g = true → compQueriesB p (tlPrfHmac.mapQuery (Γ := Γ') (.inl g) e') = true)
+    {a r : Ty pqSig} {c : Comp pqxdhOps pqPrimIface [a] r} {Γ} {e : Expr pqAtomicOps Γ (embedTy a)}
+    (hc : compQueriesB q c = true) : compQueriesB p (liftM5PrimChal1 tlPrfHmac c e) = true :=
+  compQueriesB_liftM5Comp1_tlPrfHmac (q := fun g => match g with | .inl g => q g | .inr _ => false)
+    (fun g _ e' h => by cases g with | inl g => exact hpq g e' h | inr _ => cases h)
+    (compQueriesB_liftPrimComp (fun _ h => h) c hc)
+
+/-! ### 5. Unified 3-in-1 Legacy Bound Bundle (`ExprOk`, `LegOk`) -/
+
+structure ExprOk (K L : Nat) {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) : Prop where
+  nb : exprNB K e = true
+  pb : legAuthExprLenB L e = true
+  ops : exprOpsB legacyLitMFB e = true
+
+structure LegOk {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (K L S Q : Nat) {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t)
+    (hsmp : I.smp = pqSamplers := by rfl) : Prop where
+  nb : legMapNB K c = true
+  pb : legAuthPhaseB L S Q c hsmp = true
+  ops : compOpsB legacyLitMFB c = true
+
+theorem ExprOk.le {K K' L L' : Nat} {Γ t} {e : Expr pqxdhOps Γ t} (he : ExprOk K L e)
+    (hK : K ≤ K' := by decide) (hL : L ≤ L' := by decide) : ExprOk K' L' e :=
+  ⟨Nat.ble_eq_true_of_le ((Nat.le_of_ble_eq_true he.nb).trans hK),
+   Nat.ble_eq_true_of_le ((Nat.le_of_ble_eq_true he.pb).trans hL), he.ops⟩
+
+theorem ExprOk.var {Γ t} (x : Var Γ t) : ExprOk 1 6 (.var (O := pqxdhOps) x) := ⟨rfl, rfl, rfl⟩
+
+theorem LegOk.le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K K' L L' S S' Q Q' : Nat} {Γ t} {c : Comp pqxdhOps I Γ t}
+    (hc : LegOk K L S Q c hsmp) (hK : K ≤ K' := by decide) (hL : L ≤ L' := by decide)
+    (hS : S ≤ S' := by decide) (hQ : Q ≤ Q' := by decide) : LegOk K' L' S' Q' c hsmp := by
+  have hpb := hc.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at hpb
+  exact ⟨Nat.ble_eq_true_of_le ((Nat.le_of_ble_eq_true hc.nb).trans hK), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le ((Nat.le_of_ble_eq_true hpb.1.1).trans hL),
+      Nat.ble_eq_true_of_le ((Nat.le_of_ble_eq_true hpb.1.2).trans hS)⟩,
+      Nat.ble_eq_true_of_le ((Nat.le_of_ble_eq_true hpb.2).trans hQ)⟩, hc.ops⟩
+
+theorem LegOk.ret {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K L : Nat} {Γ t} {e : Expr pqxdhOps Γ t}
+    (he : ExprOk K L e) : LegOk (K + 1) L 0 0 (.ret (I := I) e) hsmp := by
+  have := Nat.le_of_ble_eq_true he.nb; have := Nat.le_of_ble_eq_true he.pb
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, legAuthCompLen, legAuthSamps, compQueries, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by omega), rfl⟩, rfl⟩, he.ops⟩
+
+theorem LegOk.query {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K L : Nat} {Γ} (g : I.Tag) {e : Expr pqxdhOps Γ (I.dom g)}
+    (he : ExprOk K L e) : LegOk (K + 1) (L + 1145) 0 1 (.query g e) hsmp := by
+  have := Nat.le_of_ble_eq_true he.nb; have := Nat.le_of_ble_eq_true he.pb
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, legAuthCompLen, legAuthSamps, compQueries, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by omega), rfl⟩, rfl⟩, he.ops⟩
+
+theorem LegOk.samplePrim {Γ} (s : PSamp) :
+    LegOk 20 (legSampLen s) (legSampCount s) 0
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.samplePrim (Γ := Γ) s) rfl := by
+  cases s <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem LegOk.bind {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K1 L1 S1 Q1 K2 L2 S2 Q2 : Nat} {Γ a t}
+    {c : Comp pqxdhOps I Γ a} {k : Comp pqxdhOps I (a :: Γ) t}
+    (hc : LegOk K1 L1 S1 Q1 c hsmp) (hk : LegOk K2 L2 S2 Q2 k hsmp) :
+    LegOk (K1 + K2 + 1) (L1 + L2 + 6) (S1 + S2) (Q1 + Q2) (.bind c k) hsmp := by
+  have h1 := hc.pb; have h2 := hk.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at h1 h2
+  have := Nat.le_of_ble_eq_true hc.nb; have := Nat.le_of_ble_eq_true hk.nb
+  have := Nat.le_of_ble_eq_true h1.1.1; have := Nat.le_of_ble_eq_true h1.1.2; have := Nat.le_of_ble_eq_true h1.2
+  have := Nat.le_of_ble_eq_true h2.1.1; have := Nat.le_of_ble_eq_true h2.1.2; have := Nat.le_of_ble_eq_true h2.2
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by dsimp only [legAuthCompLen]; omega),
+      Nat.ble_eq_true_of_le (by dsimp only [legAuthSamps]; omega)⟩,
+      Nat.ble_eq_true_of_le (by dsimp only [compQueries]; omega)⟩,
+    by simp only [compOpsB, hc.ops, hk.ops, Bool.and_self]⟩
+
+theorem LegOk.letV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 : Nat} {Γ a t}
+    {e : Expr pqxdhOps Γ a} {k : Comp pqxdhOps I (a :: Γ) t}
+    (he : ExprOk K0 L0 e) (hk : LegOk K1 L1 S1 Q1 k hsmp) :
+    LegOk (K0 + 1 + K1 + 1) (L0 + L1 + 6) S1 Q1 (.bind (.ret e) k) hsmp := by
+  simpa only [Nat.zero_add] using LegOk.bind (LegOk.ret (hsmp := hsmp) he) hk
+
+theorem LegOk.ite {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 K2 L2 S2 Q2 : Nat} {Γ t}
+    {b : Expr pqxdhOps Γ .bool} {c d : Comp pqxdhOps I Γ t}
+    (hb : ExprOk K0 L0 b) (hc : LegOk K1 L1 S1 Q1 c hsmp) (hd : LegOk K2 L2 S2 Q2 d hsmp) :
+    LegOk (K0 + K1 + K2 + 1) (L0 + L1 + L2 + 6) (S1 + S2) (Q1 + Q2) (.ite b c d) hsmp := by
+  have h1 := hc.pb; have h2 := hd.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at h1 h2
+  have := Nat.le_of_ble_eq_true hb.nb; have := Nat.le_of_ble_eq_true hb.pb
+  have := Nat.le_of_ble_eq_true hc.nb; have := Nat.le_of_ble_eq_true hd.nb
+  have := Nat.le_of_ble_eq_true h1.1.1; have := Nat.le_of_ble_eq_true h1.1.2; have := Nat.le_of_ble_eq_true h1.2
+  have := Nat.le_of_ble_eq_true h2.1.1; have := Nat.le_of_ble_eq_true h2.1.2; have := Nat.le_of_ble_eq_true h2.2
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by dsimp only [legAuthCompLen]; omega),
+      Nat.ble_eq_true_of_le (by dsimp only [legAuthSamps]; omega)⟩,
+      Nat.ble_eq_true_of_le (by dsimp only [compQueries]; omega)⟩,
+    by simp only [compOpsB, hb.ops, hc.ops, hd.ops, Bool.and_self]⟩
+
+theorem LegOk.caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 K2 L2 S2 Q2 : Nat} {Γ a t}
+    {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps I Γ t} {s : Comp pqxdhOps I (a :: Γ) t}
+    (he : ExprOk K0 L0 e) (hn : LegOk K1 L1 S1 Q1 n hsmp) (hs : LegOk K2 L2 S2 Q2 s hsmp) :
+    LegOk (K0 + K1 + K2 + 1) (L0 + L1 + L2 + 21) (S1 + S2) (Q1 + Q2) (.caseOpt e n s) hsmp := by
+  have h1 := hn.pb; have h2 := hs.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at h1 h2
+  have := Nat.le_of_ble_eq_true he.nb; have := Nat.le_of_ble_eq_true he.pb
+  have := Nat.le_of_ble_eq_true hn.nb; have := Nat.le_of_ble_eq_true hs.nb
+  have := Nat.le_of_ble_eq_true h1.1.1; have := Nat.le_of_ble_eq_true h1.1.2; have := Nat.le_of_ble_eq_true h1.2
+  have := Nat.le_of_ble_eq_true h2.1.1; have := Nat.le_of_ble_eq_true h2.1.2; have := Nat.le_of_ble_eq_true h2.2
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by dsimp only [legAuthCompLen]; omega),
+      Nat.ble_eq_true_of_le (by dsimp only [legAuthSamps]; omega)⟩,
+      Nat.ble_eq_true_of_le (by dsimp only [compQueries]; omega)⟩,
+    by simp only [compOpsB, he.ops, hn.ops, hs.ops, Bool.and_self]⟩
+
+theorem LegOk.caseSum {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 K2 L2 S2 Q2 : Nat} {Γ a b t}
+    {e : Expr pqxdhOps Γ (.sum a b)} {l : Comp pqxdhOps I (a :: Γ) t} {r : Comp pqxdhOps I (b :: Γ) t}
+    (he : ExprOk K0 L0 e) (hl : LegOk K1 L1 S1 Q1 l hsmp) (hr : LegOk K2 L2 S2 Q2 r hsmp) :
+    LegOk (K0 + K1 + K2 + 1) (L0 + L1 + L2 + 39) (S1 + S2) (Q1 + Q2) (.caseSum e l r) hsmp := by
+  have h1 := hl.pb; have h2 := hr.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at h1 h2
+  have := Nat.le_of_ble_eq_true he.nb; have := Nat.le_of_ble_eq_true he.pb
+  have := Nat.le_of_ble_eq_true hl.nb; have := Nat.le_of_ble_eq_true hr.nb
+  have := Nat.le_of_ble_eq_true h1.1.1; have := Nat.le_of_ble_eq_true h1.1.2; have := Nat.le_of_ble_eq_true h1.2
+  have := Nat.le_of_ble_eq_true h2.1.1; have := Nat.le_of_ble_eq_true h2.1.2; have := Nat.le_of_ble_eq_true h2.2
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by dsimp only [legAuthCompLen]; omega),
+      Nat.ble_eq_true_of_le (by dsimp only [legAuthSamps]; omega)⟩,
+      Nat.ble_eq_true_of_le (by dsimp only [compQueries]; omega)⟩,
+    by simp only [compOpsB, he.ops, hl.ops, hr.ops, Bool.and_self]⟩
+
+theorem LegOk.findM {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 : Nat} (n : Nat) {Γ a}
+    {e : Expr pqxdhOps Γ (.list a)} {b : Comp pqxdhOps I (a :: Γ) .bool}
+    (he : ExprOk K0 L0 e) (hb : LegOk K1 L1 S1 Q1 b hsmp) :
+    LegOk (K0 + K1 + 1) (L0 + L1 + 52) S1 Q1 (.findM n e b) hsmp := by
+  have h1 := hb.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at h1
+  have := Nat.le_of_ble_eq_true he.nb; have := Nat.le_of_ble_eq_true he.pb
+  have := Nat.le_of_ble_eq_true hb.nb; have := Nat.le_of_ble_eq_true h1.1.1
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by dsimp only [legAuthCompLen]; omega), h1.1.2⟩, h1.2⟩,
+    by simp only [compOpsB, he.ops, hb.ops, Bool.and_self]⟩
+
+theorem LegOk.consumeFirstM {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 K2 L2 : Nat} (n : Nat) {Γ a}
+    {l : Expr pqxdhOps Γ (.list a)} {p : Comp pqxdhOps I (a :: Γ) .bool}
+    {mk : Expr pqxdhOps (a :: Γ) a}
+    (hl : ExprOk K0 L0 l) (hp : LegOk K1 L1 S1 Q1 p hsmp) (hmk : ExprOk K2 L2 mk) :
+    LegOk (K0 + K1 + K2 + 1) (L0 + L1 + L2 + 104) S1 Q1 (.consumeFirstM n l p mk) hsmp := by
+  have h1 := hp.pb; simp only [legAuthPhaseB, Bool.and_eq_true] at h1
+  have := Nat.le_of_ble_eq_true hl.nb; have := Nat.le_of_ble_eq_true hl.pb
+  have := Nat.le_of_ble_eq_true hp.nb; have := Nat.le_of_ble_eq_true h1.1.1
+  have := Nat.le_of_ble_eq_true hmk.nb; have := Nat.le_of_ble_eq_true hmk.pb
+  exact ⟨Nat.ble_eq_true_of_le (by dsimp only [legMapNodes]; omega), by
+    simp only [legAuthPhaseB, Bool.and_eq_true]
+    exact ⟨⟨Nat.ble_eq_true_of_le (by dsimp only [legAuthCompLen]; omega), h1.1.2⟩, h1.2⟩,
+    by simp only [compOpsB, hl.ops, hp.ops, hmk.ops, Bool.and_self]⟩
+
+theorem LegOk.liftPrimComp {C : ChallengerOracle} {K L S Q : Nat} {Γ t}
+    {c : Comp pqxdhOps pqPrimIface Γ t} (hc : LegOk K L S Q c) :
+    LegOk K L S Q (liftPrimComp (C := C) c) :=
+  ⟨legMapNB_liftPrimComp hc.nb, legAuthPhaseB_liftPrimComp hc.pb,
+   (compOpsB_liftPrimComp_legacy c).trans hc.ops⟩
+
+theorem legMapNodes_liftGdhComp {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t) :
+    legMapNodes (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) = legMapNodes c := by
+  induction c with
+  | query g _ => cases g <;> rfl
+  | _ => simp [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp, legMapNodes, *]
+
+theorem LegOk.liftGdhComp {K L S Q : Nat} {Γ t}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t} (hc : LegOk K L S Q c) :
+    LegOk K L S Q (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) :=
+  ⟨by simpa only [legMapNB, legMapNodes_liftGdhComp] using hc.nb,
+   legAuthPhaseB_liftGdhComp hc.pb, (compOpsB_liftGdhComp_legacy c).trans hc.ops⟩
+
+/-! ### 6. Shared M5 Building-Block `LegOk` Lemmas -/
+
+local macro "eok_rfl" : tactic => `(tactic| exact ⟨by base_rfl, by base_rfl, by base_rfl⟩)
+local macro "lok_rfl" : tactic => `(tactic| exact ⟨by base_rfl, by base_rfl, by base_rfl⟩)
+
+section SharedM5LegOk
+
+open _root_.SignalPqxdh (Setup authMaxMsgLen authMaxWireLen)
+open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext PT v letV bindV caseOptV caseSumV
+  findMV consumeFirstMV drKeyTy msgKeysTy idealShadowTy sendQTy recvQTy recvFinishTagTy
+  sessionIdTy findHonestC findHonestHC koskBundleOkHC koskSenderOkC resolveSigPkHC
+  hkdfRoC rootRoC checkBundleProvenanceExactHC checkBundleSpkHonIdealHC matchIdealHC)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (RSM5
+  authM5StateTy evalCorruptedTailKC evalIdealRootCacheKC evalMkSaltCacheKC evalRecvScheduleG3_7KC
+  finalizeAuthM5BodyKC finalizeAuthM5ClosedKC finalizeAuthM5HybKC finishAuthM5RecvKC
+  finishRecvG3_7TailKC idealRootCacheTy m5MkSaltCacheTy m5RecvSchedResTy preparedM5RecvTy
+  preparedM5SendTy roCacheLegTy rootRoCacheLegTy)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH (
+  finishAuthM5SendNoPHC finishNonIdealSendHC finishUnifSendHC prepareAuthM5RecvHC
+  prepareAuthM5SendHC)
+
+theorem legOk_finishAuthM5SendNoPHC {Ka La : Nat} {Γ : List PT}
+    {p : Expr pqxdhOps Γ preparedM5SendTy}
+    {mkSeed ck1_1 : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 32)}
+    {spqrSalt? : Expr pqxdhOps Γ (.opt (_root_.SignalPqxdh.LegacyCosted.B 32))}
+    {pqMsg : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B authMaxWireLen)}
+    {mk : Expr pqxdhOps Γ msgKeysTy}
+    {ad : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 8318)}
+    {aeadCt : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B authMaxWireLen)}
+    {msgPlain : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B authMaxMsgLen)}
+    {mst : Expr pqxdhOps Γ authM5StateTy} {sh : Expr pqxdhOps Γ idealShadowTy}
+    (hargs : ExprOk Ka La (.pair p (.pair mst (.pair sh (.pair mkSeed (.pair ck1_1 (.pair spqrSalt?
+      (.pair pqMsg (.pair mk (.pair ad (.pair aeadCt msgPlain))))))))))) :
+    LegOk (Ka + 1600) (La + 28000) 0 3
+      (finishAuthM5SendNoPHC p mkSeed ck1_1 spqrSalt? pqMsg mk ad aeadCt msgPlain mst sh) := by
+  unfold finishAuthM5SendNoPHC
+  exact (LegOk.letV hargs (⟨by base_rfl, by base_rfl, by base_rfl⟩ : LegOk 1590 27990 0 3 _)).le
+    (by omega) (by omega) (by decide) (by decide)
+
+theorem LegOk.iteOpt (flag : Bool) {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K0 L0 K1 L1 S1 Q1 : Nat} {Γ a}
+    {cond : Expr pqxdhOps Γ .bool} {body : Comp pqxdhOps I Γ (.opt a)}
+    (hc : ExprOk K0 L0 cond) (hb : LegOk K1 L1 S1 Q1 body hsmp) :
+    LegOk (K0 + 5 + K1 + 1) (L0 + 10 + L1 + 6) S1 Q1
+      ((if flag then fun b => .ite cond (.ret .none) b else id) body) hsmp := by
+  cases flag
+  · exact hb.le (by omega) (by omega) le_rfl le_rfl
+  · exact (LegOk.ite hc (LegOk.ret (⟨rfl, rfl, rfl⟩ : ExprOk 4 10 .none)) hb).le
+      (by omega) (by omega) (by omega) (by omega)
+
+theorem LegOk.ifBool (flag : Bool) {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {hsmp : I.smp = pqSamplers} {K L S Q : Nat} {Γ t} {c1 c2 : Comp pqxdhOps I Γ t}
+    (h1 : LegOk K L S Q c1 hsmp) (h2 : LegOk K L S Q c2 hsmp) :
+    LegOk K L S Q (if flag then c1 else c2) hsmp := by
+  cases flag <;> assumption
+
+theorem legOk_finishNonIdealSendHC {Γ₁ Γ₂ Γ₃ Δ : List PT}
+    (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) (sh : Var Γ₃ idealShadowTy)
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
+    LegOk 2500 48000 0 8 (finishNonIdealSendHC (Δ := Δ) p mst sh) := by
+  unfold finishNonIdealSendHC
+  exact (LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 400 _)) <|
+    LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 350 6000 0 0 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 200 4000 _) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 400 _)) <|
+    legOk_finishAuthM5SendNoPHC (by eok_rfl : ExprOk 80 1200 _)).le
+
+theorem legOk_finishUnifSendHC {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
+    (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy)
+    (nonB2 : Var Γ₃ (.list (_root_.SignalPqxdh.LegacyCosted.B 32))) (sh : Var Γ₄ idealShadowTy)
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] :
+    LegOk 4500 84000 6 12 (finishUnifSendHC (Δ := Δ) p mst nonB2 sh) := by
+  unfold finishUnifSendHC
+  exact (LegOk.letV (by eok_rfl : ExprOk 40 500 _) <|
+    LegOk.bind (by lok_rfl : LegOk 150 4000 2 2 _) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 400 _)) <|
+    LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 350 6000 0 0 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 200 4000 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 30 300 _)
+      (LegOk.bind (LegOk.samplePrim .msgKeys80) <|
+       LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 400 _)) <|
+       LegOk.bind (LegOk.samplePrim .bytes32) <|
+       LegOk.letV (by eok_rfl : ExprOk 80 1200 _) <|
+       LegOk.bind (legOk_finishAuthM5SendNoPHC (by eok_rfl : ExprOk 80 1200 _))
+         (by lok_rfl : LegOk 30 400 0 0 _))
+      (LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+       LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 400 _)) <|
+       LegOk.bind (legOk_finishAuthM5SendNoPHC (by eok_rfl : ExprOk 80 1200 _))
+         (by lok_rfl : LegOk 30 400 0 0 _))).le
+
+theorem legOk_prepareAuthM5SendHC (checkAuth : Bool) (S : Setup) (K_on K_ro : Nat) (opk : Bool)
+    {Γ₁ Γ₂ Δ : List PT} {Ka La : Nat} {idealFreshAead : Expr pqxdhOps Δ .bool}
+    (hid : ExprOk Ka La idealFreshAead)
+    (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
+    LegOk (Ka + 5200) (La + 135000) 14 48
+      (prepareAuthM5SendHC (Δ := Δ) checkAuth S K_on K_ro opk idealFreshAead mst x) := by
+  unfold prepareAuthM5SendHC
+  exact (LegOk.letV hid <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.iteOpt checkAuth (by eok_rfl : ExprOk 30 300 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.letV (by cases opk <;> eok_rfl : ExprOk 20 200 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 40 500 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 120 2000 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.caseOpt (by eok_rfl : ExprOk 80 1200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.bind (by lok_rfl : LegOk 200 5000 0 4 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 40 500 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 40 600 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 40 600 _) <|
+    LegOk.bind (by lok_rfl : LegOk 800 28000 0 14 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 20 200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.bind (LegOk.samplePrim .bytes32) <| LegOk.bind (LegOk.samplePrim .bytes32) <|
+    LegOk.bind (LegOk.samplePrim .bytes32) <| LegOk.bind (LegOk.samplePrim .bytes32) <|
+    LegOk.bind (by lok_rfl : LegOk 200 5000 0 4 _) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 120 2000 _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 120 2000 _)) <|
+    LegOk.ite (by eok_rfl : ExprOk 20 200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+    LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.bind (LegOk.query _ (ExprOk.var _)) <|
+    LegOk.bind (by lok_rfl : LegOk 800 22000 0 10 _) <|
+    LegOk.bind (by lok_rfl : LegOk 600 16000 0 6 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 60 800 _) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+    LegOk.bind (by lok_rfl : LegOk 50 2000 0 1 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 250 4500 _) <|
+    LegOk.bind (LegOk.ite (ExprOk.var _) (by lok_rfl : LegOk 60 900 3 0 _) (by lok_rfl : LegOk 200 4000 3 0 _)) <|
+    LegOk.bind (LegOk.query _ (ExprOk.var _)) <|
+    LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+    LegOk.bind (LegOk.ite (ExprOk.var _) (by lok_rfl : LegOk 80 800 2 0 _) (by lok_rfl : LegOk 200 4000 2 0 _)) <|
+    (by lok_rfl : LegOk 150 2000 0 0 _)).le
+    (by omega) (by dsimp only [legSampLen]; omega) (by decide) (by decide)
+
+theorem legOk_prepareAuthM5RecvHC (checkAuth : Bool) (S : Setup) (K_on : Nat) (opk : Bool)
+    {Γ₁ Γ₂ Γ₃ Δ : List PT}
+    (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ recvQTy) (sh : Var Γ₃ idealShadowTy)
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] :
+    LegOk 4200 105000 0 36 (prepareAuthM5RecvHC (Δ := Δ) checkAuth S K_on opk mst x sh) := by
+  unfold prepareAuthM5RecvHC
+  exact (LegOk.letV (by eok_rfl : ExprOk 20 200 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.iteOpt checkAuth (by eok_rfl : ExprOk 30 300 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+    LegOk.ite (by cases opk <;> eok_rfl : ExprOk 160 2800 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.ite (by cases opk <;> eok_rfl : ExprOk 120 2000 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.bind (by lok_rfl : LegOk 200 5000 0 5 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 20 200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.caseOpt (by eok_rfl : ExprOk 80 1200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.caseOpt (by eok_rfl : ExprOk 80 1200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 20 200 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 250 4500 _) <|
+    LegOk.ifBool opk (K := 3000) (L := 76000) (S := 0) (Q := 30)
+      (LegOk.caseOpt (by eok_rfl : ExprOk 80 1200 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+        LegOk.ite (by eok_rfl : ExprOk 30 300 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+        LegOk.ite (by eok_rfl : ExprOk 40 500 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 60 800 _) <| LegOk.letV (by eok_rfl : ExprOk 60 800 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.letV (by eok_rfl : ExprOk 250 4500 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (by lok_rfl : LegOk 200 5000 0 4 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 40 500 _) <| LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 30 300 _) <| LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.bind (LegOk.findM _ (ExprOk.var _) (by lok_rfl : LegOk 800 22000 0 12 _)) <|
+        LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.bind (by lok_rfl : LegOk 60 4000 0 2 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 200 4000 _) <| LegOk.letV (by eok_rfl : ExprOk 60 800 _) <|
+        (by lok_rfl : LegOk 80 1000 0 0 _)).le
+      (LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 30 300 _)) <|
+        LegOk.ite (by eok_rfl : ExprOk 40 500 _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 5 10 0 0 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 60 800 _) <| LegOk.letV (by eok_rfl : ExprOk 60 800 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.letV (by eok_rfl : ExprOk 250 4500 _) <|
+        LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 40 500 _)) <|
+        LegOk.bind (by lok_rfl : LegOk 200 5000 0 4 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 40 500 _) <| LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 30 300 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.bind (LegOk.findM _ (ExprOk.var _) (by lok_rfl : LegOk 800 22000 0 12 _)) <|
+        LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+        LegOk.bind (by lok_rfl : LegOk 60 4000 0 2 _) <|
+        LegOk.letV (by eok_rfl : ExprOk 200 4000 _) <| LegOk.letV (by eok_rfl : ExprOk 60 800 _) <|
+        (by lok_rfl : LegOk 80 1000 0 0 _)).le).le
+
+theorem legOk_finishAuthM5RecvKC (checkAuth : Bool) (S : Setup) (K_on : Nat)
+    {Γ₁ Δ : List PT} {Ka La : Nat} (tag : Var Γ₁ recvFinishTagTy)
+    {schedRes : Expr pqxdhOps Δ m5RecvSchedResTy} (hsr : ExprOk Ka La schedRes) [Ext Γ₁ Δ] :
+    LegOk (Ka + 5200) (La + 102000) 0 26 (finishAuthM5RecvKC (Δ := Δ) checkAuth S K_on tag schedRes) := by
+  unfold finishAuthM5RecvKC
+  exact (LegOk.letV hsr <|
+    LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+    LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+    LegOk.caseSum (ExprOk.var _)
+      (LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+       LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 250 4000 0 0 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 200 3500 _) <|
+       LegOk.bind (by lok_rfl : LegOk 150 4500 0 3 _) <|
+       LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 350 5500 0 0 _) <|
+       LegOk.ite (by eok_rfl : ExprOk 30 300 _)
+         (LegOk.letV (by eok_rfl : ExprOk 100 1500 _) <|
+          LegOk.bind (LegOk.consumeFirstM _ (by eok_rfl : ExprOk 30 300 _)
+            (by lok_rfl : LegOk 400 16000 0 10 _) (by eok_rfl : ExprOk 60 800 _)) <|
+          LegOk.letV (by cases checkAuth <;> eok_rfl : ExprOk 40 600 _) <|
+          (by lok_rfl : LegOk 400 6500 0 0 _))
+         (by lok_rfl : LegOk 350 5500 0 0 _))
+      (LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 20 200 _) <|
+       LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 250 4000 0 0 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.letV (by eok_rfl : ExprOk 10 100 _) <| LegOk.letV (by eok_rfl : ExprOk 10 100 _) <|
+       LegOk.bind (by lok_rfl : LegOk 150 4500 0 3 _) <|
+       LegOk.caseOpt (ExprOk.var _) (by lok_rfl : LegOk 350 5500 0 0 _) <|
+       LegOk.ite (by eok_rfl : ExprOk 30 300 _)
+         (LegOk.letV (by eok_rfl : ExprOk 100 1500 _) <|
+          LegOk.bind (LegOk.consumeFirstM _ (by eok_rfl : ExprOk 30 300 _)
+            (by lok_rfl : LegOk 400 16000 0 10 _) (by eok_rfl : ExprOk 60 800 _)) <|
+          LegOk.letV (by cases checkAuth <;> eok_rfl : ExprOk 40 600 _) <|
+          (by lok_rfl : LegOk 400 6500 0 0 _))
+         (by lok_rfl : LegOk 350 5500 0 0 _))).le
+    (by omega) (by omega) (by decide) (by decide)
+
+theorem legOk_evalIdealRootCacheKC (K_on : Nat) {Ka La : Nat} {Γ : List PT}
+    {irc : Expr pqxdhOps Γ idealRootCacheTy} {sid : Expr pqxdhOps Γ sessionIdTy}
+    {dh : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 32)}
+    (hargs : ExprOk Ka La (.pair irc (.pair sid dh))) :
+    LegOk (Ka + 250) (La + 4000) 2 0 (evalIdealRootCacheKC K_on irc sid dh) := by
+  unfold evalIdealRootCacheKC
+  exact (LegOk.letV hargs (by lok_rfl : LegOk 245 3990 2 0 _)).le
+    (by omega) (by omega) (by decide) (by decide)
+
+theorem legOk_evalMkSaltCacheKC (K_on : Nat) {Ka La : Nat} {Γ : List PT}
+    {mkc : Expr pqxdhOps Γ m5MkSaltCacheTy} {sid : Expr pqxdhOps Γ sessionIdTy}
+    {effSalt : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 32)}
+    (hargs : ExprOk Ka La (.pair mkc (.pair sid effSalt))) :
+    LegOk (Ka + 250) (La + 4000) 3 0 (evalMkSaltCacheKC K_on mkc sid effSalt) := by
+  unfold evalMkSaltCacheKC
+  exact (LegOk.letV hargs (by lok_rfl : LegOk 245 3990 3 0 _)).le
+    (by omega) (by omega) (by decide) (by decide)
+
+theorem legOk_evalCorruptedTailKC {Ka La : Nat} {Γ : List PT}
+    {drKey : Expr pqxdhOps Γ drKeyTy}
+    {rk1 ck1_0 : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 32)}
+    {ad : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 8318)}
+    {pqMsg aeadCt : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B authMaxWireLen)}
+    (hargs : ExprOk Ka La (.pair drKey (.pair rk1 (.pair ck1_0 (.pair ad (.pair pqMsg aeadCt)))))) :
+    LegOk (Ka + 200) (La + 8500) 0 5 (evalCorruptedTailKC drKey rk1 ck1_0 ad pqMsg aeadCt) := by
+  unfold evalCorruptedTailKC
+  exact (LegOk.letV hargs (by lok_rfl : LegOk 195 8490 0 5 _)).le
+    (by omega) (by omega) (by decide) (by decide)
+
+theorem legOk_finishRecvG3_7TailKC {Ka La : Nat} {Γ : List PT}
+    {drKey : Expr pqxdhOps Γ drKeyTy}
+    {rk1 mkSeed ck1_1 : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 32)}
+    {ad : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B 8318)}
+    {pqMsg aeadCt : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B authMaxWireLen)}
+    {roC : Expr pqxdhOps Γ roCacheLegTy} {rootC : Expr pqxdhOps Γ rootRoCacheLegTy}
+    {irc : Expr pqxdhOps Γ idealRootCacheTy} {mkc : Expr pqxdhOps Γ m5MkSaltCacheTy}
+    (hargs : ExprOk Ka La (.pair drKey (.pair rk1 (.pair mkSeed (.pair ck1_1 (.pair ad (.pair pqMsg
+      (.pair aeadCt (.pair roC (.pair rootC (.pair irc mkc))))))))))) :
+    LegOk (Ka + 250) (La + 7500) 0 3
+      (finishRecvG3_7TailKC drKey rk1 mkSeed ck1_1 ad pqMsg aeadCt roC rootC irc mkc) := by
+  unfold finishRecvG3_7TailKC
+  exact (LegOk.letV hargs (by lok_rfl : LegOk 245 7490 0 3 _)).le
+    (by omega) (by omega) (by decide) (by decide)
+
+theorem legOk_evalRecvScheduleG3_7KC (K_on K_ro : Nat) {Γ₁ Γ₂ Δ : List PT}
+    (mst : Var Γ₁ authM5StateTy) (p : Var Γ₂ preparedM5RecvTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
+    LegOk 2300 54000 7 13 (evalRecvScheduleG3_7KC (Δ := Δ) K_on K_ro mst p) := by
+  unfold evalRecvScheduleG3_7KC
+  exact (LegOk.letV (by eok_rfl : ExprOk 30 300 _) <|
+    LegOk.caseOpt (by eok_rfl : ExprOk 30 300 _)
+      (LegOk.bind (by lok_rfl : LegOk 200 4000 3 0 _) <|
+       LegOk.bind (by lok_rfl : LegOk 200 4000 2 0 _) <|
+       LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 20 200 _)) <|
+       LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 20 200 _)) <|
+       legOk_finishRecvG3_7TailKC (by eok_rfl : ExprOk 180 2500 _))
+      (LegOk.ite (by eok_rfl : ExprOk 30 300 _)
+        (legOk_finishRecvG3_7TailKC (by eok_rfl : ExprOk 200 3000 _))
+        (LegOk.bind (legOk_evalIdealRootCacheKC K_on (by eok_rfl : ExprOk 60 800 _)) <|
+         LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 20 200 _)) <|
+         LegOk.bind (LegOk.query _ (by eok_rfl : ExprOk 20 200 _)) <|
+         legOk_finishRecvG3_7TailKC (by eok_rfl : ExprOk 200 3000 _)))).le
+
+theorem legOk_finalizeAuthM5ClosedKC (checkAuth : Bool) (S : Setup) (K_on : Nat) :
+    LegOk 1500 29000 3 10 (finalizeAuthM5ClosedKC checkAuth S K_on) := by
+  unfold finalizeAuthM5ClosedKC finalizeAuthM5HybKC finalizeAuthM5BodyKC
+  exact (LegOk.bind (by lok_rfl : LegOk 20 200 0 0 _) <|
+    LegOk.bind (by lok_rfl : LegOk 20 200 0 0 _) <|
+    LegOk.bind (by lok_rfl : LegOk 30 300 0 0 _) <|
+    LegOk.bind (by lok_rfl : LegOk 30 300 0 0 _) <|
+    LegOk.bind (by lok_rfl : LegOk 400 10000 0 10 _) <|
+    LegOk.ite (by eok_rfl : ExprOk 500 12000 _) (LegOk.samplePrim .bool)
+      (LegOk.ifBool checkAuth (K := 250) (L := 5000) (S := 2) (Q := 0)
+        (by lok_rfl) (by lok_rfl))).le
+
+end SharedM5LegOk
+
+end LegacyTransfer
 
 end Computational.Proofs.WordRAM.Compile.PqMFAuthM5Base

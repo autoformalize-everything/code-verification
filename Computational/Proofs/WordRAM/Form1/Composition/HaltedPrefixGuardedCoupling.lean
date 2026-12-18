@@ -1163,6 +1163,90 @@ private theorem prefixRedHalted_baseKeys_inv (S : Setup) (ℓ : ℕ) (P : Primit
 
 end
 
+private theorem twoStageRed_withHandles_eval1_and_eval2_eq
+    {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι} {I : Iface S T}
+    {G : OracleSpec κ} {Cd : GameCodec S G} {ctxT : Ty S}
+    (R : TwoStageCostedReduction O I G Cd .unit .unit .bool ctxT .bool .bool)
+    (hPre₁ : Comp O I [R.σ, Cd.Q] (.sum (.prod Cd.R R.σ) (.prod ctxT (.prod R.π R.σ))))
+    (hPost₁ : Comp O I [R.σ, Cd.Q] (.prod Cd.R R.σ))
+    (Inv : R.σ.denote → Prop)
+    (hInit : ∀ p ∈ support (R.init.eval (.cons () .nil)), Inv p.2)
+    (hPresPre : ∀ s t res, Inv s →
+      res ∈ support (R.handlePre.eval (.cons s (.cons (Cd.qenc t) .nil))) →
+      match res with | .inl (_, s') => Inv s' | .inr (_, _, s') => Inv s')
+    (hPresRes : ∀ s p y q, Inv s →
+      q ∈ support (R.resume.eval (.cons s (.cons p (.cons y .nil)))) → Inv q.2)
+    (hPresPost : ∀ s t p, Inv s →
+      p ∈ support (R.handlePost.eval (.cons s (.cons (Cd.qenc t) .nil))) → Inv p.2)
+    (hPreEq : ∀ s t, Inv s →
+      hPre₁.eval (.cons s (.cons (Cd.qenc t) .nil)) =
+        R.handlePre.eval (.cons s (.cons (Cd.qenc t) .nil)))
+    (hPostEq : ∀ s t, Inv s →
+      hPost₁.eval (.cons s (.cons (Cd.qenc t) .nil)) =
+        R.handlePost.eval (.cons s (.cons (Cd.qenc t) .nil)))
+    (qTot : ℕ) (Adv : Unit → OracleComp (unifSpec + G) Bool) (dflt : Bool) :
+    let Rg : TwoStageCostedReduction O I G Cd .unit .unit .bool ctxT .bool .bool :=
+      { R with handlePre := hPre₁, handlePost := hPost₁ }
+    Rg.eval1 Adv () qTot dflt = R.eval1 Adv () qTot dflt ∧
+    ∀ o ∈ support (R.eval1 Adv () qTot dflt), ∀ flip : Bool,
+      Rg.eval2 o.2 flip qTot dflt = R.eval2 o.2 flip qTot dflt := by
+  intro Rg
+  have hRun1 : ∀ oa fuel (s : R.σ.denote), Inv s →
+      Rg.run1 dflt oa fuel s = R.run1 dflt oa fuel s ∧
+      ∀ m ∈ support (R.run1 dflt oa fuel s),
+        match m with | .done _ s' => Inv s' | .paused _ _ _ s' _ => Inv s' := by
+    intro oa; induction oa using OracleComp.inductionOn with
+    | pure _ => intro _ s hs; exact ⟨rfl, fun _ hm => by simp [TwoStageCostedReduction.run1] at hm; subst hm; exact hs⟩
+    | query_bind q _ ih =>
+        intro fuel s hs; rcases q with u | t
+        · simp only [TwoStageCostedReduction.run1, construct_query_bind, Rg]
+          exact ⟨bind_congr fun v => (ih v fuel s hs).1, fun m hm => by
+            rw [mem_support_bind_iff] at hm; obtain ⟨v, -, hm'⟩ := hm; exact (ih v fuel s hs).2 m hm'⟩
+        · cases fuel with
+          | zero => exact ⟨rfl, fun _ hm => by simp [TwoStageCostedReduction.run1] at hm; subst hm; exact hs⟩
+          | succ f =>
+              simp only [TwoStageCostedReduction.run1, construct_query_bind]
+              refine ⟨(congrArg (· >>= _) (hPreEq s t hs)).trans
+                (OracleComp.bind_congr_of_forall_mem_support _ fun res hres => by
+                  rcases res with ⟨v, s'⟩ | _
+                  · exact (ih (Cd.rdec t v) f s' (hPresPre s t (.inl (v, s')) hs hres)).1
+                  · rfl), fun m hm => ?_⟩
+              rw [mem_support_bind_iff] at hm; obtain ⟨res, hres, hm'⟩ := hm
+              rcases res with ⟨v, s'⟩ | ⟨c, p, s'⟩
+              · exact (ih (Cd.rdec t v) f s' (hPresPre s t (.inl (v, s')) hs hres)).2 m hm'
+              · rw [support_pure, Set.mem_singleton_iff] at hm'; subst hm'
+                exact hPresPre s t (.inr (c, p, s')) hs hres
+  have hRunFuel : ∀ oa fuel (s : R.σ.denote), Inv s →
+      runFuel (C := Cd) hPost₁ dflt oa fuel s = runFuel (C := Cd) R.handlePost dflt oa fuel s := by
+    intro oa; induction oa using OracleComp.inductionOn with
+    | pure _ => intro _ _ _; rfl
+    | query_bind q _ ih =>
+        intro fuel s hs; rcases q with u | t
+        · simp only [runFuel, construct_query_bind]; exact bind_congr fun v => ih v fuel s hs
+        · cases fuel with
+          | zero => rfl
+          | succ f =>
+              simp only [runFuel, construct_query_bind]
+              exact (congrArg (· >>= _) (hPostEq s t hs)).trans
+                (OracleComp.bind_congr_of_forall_mem_support _ fun p hp =>
+                  ih (Cd.rdec t p.1) f p.2 (hPresPost s t p hs hp))
+  refine ⟨?_, ?_⟩
+  · unfold TwoStageCostedReduction.eval1
+    refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨a, s0⟩ hp0 => ?_
+    change (Rg.run1 dflt (Adv a) qTot s0 >>= _) = (R.run1 dflt (Adv a) qTot s0 >>= _)
+    rw [(hRun1 (Adv a) qTot s0 (hInit (a, s0) hp0)).1]; exact bind_congr fun m => by cases m <;> rfl
+  · intro o ho flip; unfold TwoStageCostedReduction.eval1 at ho
+    rw [mem_support_bind_iff] at ho; obtain ⟨⟨a, s0⟩, hp0, ho⟩ := ho
+    rw [mem_support_bind_iff] at ho; obtain ⟨m, hm, ho⟩ := ho
+    have hmInv := (hRun1 (Adv a) qTot s0 (hInit (a, s0) hp0)).2 m hm
+    rcases m with ⟨_, _⟩ | ⟨t, _, p_idx, s', cont⟩
+    · rw [mem_support_bind_iff] at ho; obtain ⟨_, -, ho⟩ := ho
+      rw [support_pure, Set.mem_singleton_iff] at ho; subst ho; rfl
+    · rw [support_pure, Set.mem_singleton_iff] at ho; subst ho
+      dsimp only [TwoStageCostedReduction.eval2, Rg]
+      exact OracleComp.bind_congr_of_forall_mem_support _ fun q hq =>
+        congrArg (· >>= _) (hRunFuel (cont (Cd.rdec t q.1)) qTot q.2 (hPresRes s' p_idx flip q hmInv hq))
+
 set_option linter.unusedSimpArgs false in
 private theorem guardOrig_prefixRedHalted_eval1_and_eval2_eq (S : Setup) (ℓ : ℕ)
     (P : Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
@@ -1230,65 +1314,11 @@ private theorem guardOrig_prefixRedHalted_eval1_and_eval2_eq (S : Setup) (ℓ : 
         (prefixHandlePostHalted subsP b_on qStart qInst qep (min k nInst)).eval
           (.cons sP (.cons ((e2eTargetGameCodec S ℓ Pt).qenc (.inl (.inl kq))) .nil))
       rw [prefixHandlePostHalted_eval_ki subsP]; exact (hKiBad sP kq hs hp).symm
-  have hRun1 : ∀ oa fuel (s : R_base.σ.denote), DrvBaseKeysInv P s.1 →
-      Rg.run1 dflt oa fuel s = R_base.run1 dflt oa fuel s ∧
-      ∀ m ∈ support (R_base.run1 dflt oa fuel s),
-        match m with | .done _ s' => DrvBaseKeysInv P s'.1 | .paused _ _ _ s' _ => DrvBaseKeysInv P s'.1 := by
-    intro oa; induction oa using OracleComp.inductionOn with
-    | pure _ => intro _ s hs; exact ⟨rfl, fun _ hm => by simp [TwoStageCostedReduction.run1] at hm; subst hm; exact hs⟩
-    | query_bind q _ ih =>
-        intro fuel s hs; rcases q with u | t
-        · simp only [TwoStageCostedReduction.run1, construct_query_bind, Rg, guardOrigPrefixRed2]
-          exact ⟨bind_congr fun v => (ih v fuel s hs).1, fun m hm => by
-            rw [mem_support_bind_iff] at hm; obtain ⟨v, -, hm'⟩ := hm; exact (ih v fuel s hs).2 m hm'⟩
-        · cases fuel with
-          | zero => exact ⟨rfl, fun _ hm => by simp [TwoStageCostedReduction.run1] at hm; subst hm; exact hs⟩
-          | succ f =>
-              simp only [TwoStageCostedReduction.run1, construct_query_bind]
-              refine ⟨(congrArg (· >>= _) (hPreEq s t hs)).trans
-                (OracleComp.bind_congr_of_forall_mem_support _ fun res hres => by
-                  rcases res with ⟨v, s'⟩ | _
-                  · exact (ih ((e2eTargetGameCodec S ℓ Pt).rdec t v) f s'
-                      (hPresPre s t (.inl (v, s')) hs hres)).1
-                  · rfl), fun m hm => ?_⟩
-              rw [mem_support_bind_iff] at hm; obtain ⟨res, hres, hm'⟩ := hm
-              rcases res with ⟨v, s'⟩ | ⟨c, p, s'⟩
-              · exact (ih ((e2eTargetGameCodec S ℓ Pt).rdec t v) f s'
-                  (hPresPre s t (.inl (v, s')) hs hres)).2 m hm'
-              · rw [support_pure, Set.mem_singleton_iff] at hm'; subst hm'
-                exact hPresPre s t (.inr (c, p, s')) hs hres
-  have hRunFuel : ∀ oa fuel (s : R_base.σ.denote), DrvBaseKeysInv P s.1 →
-      runFuel (C := e2eTargetGameCodec S ℓ Pt) Rg.handlePost dflt oa fuel s =
-        runFuel (C := e2eTargetGameCodec S ℓ Pt) R_base.handlePost dflt oa fuel s := by
-    intro oa; induction oa using OracleComp.inductionOn with
-    | pure _ => intro _ _ _; rfl
-    | query_bind q _ ih =>
-        intro fuel s hs; rcases q with u | t
-        · simp only [runFuel, construct_query_bind]; exact bind_congr fun v => ih v fuel s hs
-        · cases fuel with
-          | zero => rfl
-          | succ f =>
-              simp only [runFuel, construct_query_bind]
-              exact (congrArg (· >>= _) (hPostEq s t hs)).trans
-                (OracleComp.bind_congr_of_forall_mem_support _ fun p hp =>
-                  ih ((e2eTargetGameCodec S ℓ Pt).rdec t p.1) f p.2 (hPresPost s t p hs hp))
-  refine ⟨?_, ?_⟩
-  · unfold TwoStageCostedReduction.eval1
-    refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨a, s0⟩ hp0 => ?_
-    change (Rg.run1 dflt (Adv a) qTot s0 >>= _) = (R_base.run1 dflt (Adv a) qTot s0 >>= _)
-    rw [(hRun1 (Adv a) qTot s0 (hInit (a, s0) hp0)).1]; exact bind_congr fun m => by cases m <;> rfl
-  · intro o ho flip; unfold TwoStageCostedReduction.eval1 at ho
-    rw [mem_support_bind_iff] at ho; obtain ⟨⟨a, s0⟩, hp0, ho⟩ := ho
-    rw [mem_support_bind_iff] at ho; obtain ⟨m, hm, ho⟩ := ho
-    have hmInv := (hRun1 (Adv a) qTot s0 (hInit (a, s0) hp0)).2 m hm
-    rcases m with ⟨_, _⟩ | ⟨t, _, p_idx, s', cont⟩
-    · rw [mem_support_bind_iff] at ho; obtain ⟨_, -, ho⟩ := ho
-      rw [support_pure, Set.mem_singleton_iff] at ho; subst ho; rfl
-    · rw [support_pure, Set.mem_singleton_iff] at ho; subst ho
-      dsimp only [TwoStageCostedReduction.eval2, Rg, guardOrigPrefixRed2]
-      exact OracleComp.bind_congr_of_forall_mem_support _ fun q hq =>
-        congrArg (· >>= _) (hRunFuel (cont ((e2eTargetGameCodec S ℓ Pt).rdec t q.1)) qTot q.2
-          (hPresRes s' p_idx flip q hmInv hq))
+  exact twoStageRed_withHandles_eval1_and_eval2_eq R_base Rg.handlePre Rg.handlePost
+    (fun s => DrvBaseKeysInv P s.1) hInit
+    (fun s t res hs hr => by rcases res with ⟨_, _⟩ | ⟨_, _, _⟩ <;> exact hPresPre s t _ hs hr)
+    hPresRes
+    (fun s t p hs hp => hPresPost s t p hs hp) hPreEq hPostEq qTot Adv dflt
 
 end PrivSec34
 
@@ -1539,7 +1569,163 @@ private theorem reSampC_support_subset {Pt : Type} [BitCodec Pt]
       | nil => exact Set.Subset.rfl
       | cons x _ ihxs => exact hB (ih (.cons x (.cons acc ρ))) ihxs
 
+private theorem reSampC_prefixHandlePreHalted_eval_sm
+    {Pt : Type} [BitCodec Pt] {S : Setup} {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {SessH : Type}
+    (f : Compile.ReSamp.SampFn (e2eSessionTargetIface ℓ Pt))
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s : (drvHaltedTy subs).denote) (i : ℕ) (sq : (SessG ℓ).Domain) :
+    (reSampC f (prefixHandlePreHalted subs b qStart qDR qep k)).eval
+      (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil)) =
+      (reSampC f (subs.haltedStepLocalSmC b qStart qDR qep
+        (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subs,
+          (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
+        (.cons (i, smQenc sq)
+          (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil))) >>=
+      fun p => pure (Sum.inl (Sum.inr p.1, p.2)) := by
+  dsimp only [prefixHandlePreHalted, reSampC, Comp.eval, Expr.eval, Expr.v0, Expr.v1,
+    Env.get, env_get_zero, env_get_succ]
+  rfl
+
+private theorem reSampC_prefixHandlePostHalted_eval_sm_ne
+    {Pt : Type} [BitCodec Pt] {S : Setup} {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {SessH : Type}
+    (f : Compile.ReSamp.SampFn (e2eSessionTargetIface ℓ Pt))
+    (subs : HaltedPrefixSubprograms S (Pt := Pt) ℓ P C K decT encT SessH)
+    (b : QueryBudget) (qStart qDR qep k : ℕ)
+    (s : (drvHaltedTy subs).denote) (i : ℕ) (sq : (SessG ℓ).Domain)
+    (hne : decide (i = k) = false) :
+    (reSampC f (prefixHandlePostHalted subs b qStart qDR qep k)).eval
+      (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil)) =
+      (reSampC f (subs.haltedStepLocalSmC b qStart qDR qep
+        (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subs,
+          (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
+        (.cons (i, smQenc sq)
+          (.cons s (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (i, smQenc sq)) .nil))) >>=
+      fun p => pure (Sum.inr p.1, p.2) := by
+  simp only [prefixHandlePostHalted, reSampC, Comp.eval, Expr.eval, Expr.v0, Expr.v1,
+    Env.get, hne, Bool.false_eq_true, ↓reduceIte]
+
 set_option linter.unusedSimpArgs false in
+private theorem reSampC_haltedStepLocalSmGenC_ge_len
+    {Pt : Type} [BitCodec Pt] (S : Setup) (ℓ : ℕ) (P : Primitives) (C : Crypto) (K : MlKem)
+    (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (b_on : QueryBudget) (qStart qInst w : ℕ) (hw0 : 0 < w)
+    (s' : (Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))).denote)
+    (idx : ℕ) (sq : (SessG ℓ).Domain) (hidx : s'.1.2.2.2.1.length ≤ idx) :
+    let ops := haltedDrStepOps (Pt := Pt) ℓ P C K decT encT
+    let f := e2eSessionReSampFn ℓ Pt w hw0
+    (reSampC f (haltedStepLocalSmGenC ops (e2eSessionTargetIface ℓ Pt) rfl
+      b_on qStart qInst qep
+      (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
+        Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)),
+        (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
+      (.cons (idx, smQenc sq) (.cons s' (.cons (Sum.inr (idx, smQenc sq)) .nil))) =
+      pure ((none, (none, none)), s') := by
+  intro ops f
+  let nInst := min qStart (min b_on.q_total S.N_send_tot)
+  have hGetNone : ∀ (L i : ℕ), L ≤ i →
+      ∀ (ys : List (e2eModelInstTy S ℓ).denote),
+        (ys.foldr (fun x (acc : ℕ × Option _) =>
+          (acc.1 + 1, if decide (acc.1 + 1 + i = L) = true then some x else acc.2)) (0, none)).2 =
+        none := by
+    intro L i hle ys; induction ys with
+    | nil => rfl
+    | cons _ _ ih =>
+        dsimp only [List.foldr]; rw [decide_eq_false (by omega)]
+        simp only [Bool.false_eq_true, ↓reduceIte]; exact ih
+  unfold haltedStepLocalSmGenC
+  simp only [reSampC, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Ext.wk, Ext.refl, Ext.step,
+    Env.get, env_get_zero, env_get_succ, pure_bind]
+  let xIn := unliftVal (Pt := Pt) (t := prepLocalSmInTy S ℓ) (s'.1, (idx, smQenc sq))
+  let ρTop : Env [Ty.prod (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))) (.prod .nat (atomicSmQT ℓ Pt)),
+      Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
+      Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)), (e2eTargetGameCodec S ℓ Pt).Q] :=
+    .cons (s', (idx, smQenc sq)) (.cons (idx, smQenc sq)
+      (.cons s' (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (idx, smQenc sq)) .nil)))
+  have happ := ops.appLiftE_eval (prepLocalSmE2EE (S := S) nInst b_on.q_total b_on.q_total)
+    (.pair (.fst (.fst (.var .zero))) (.snd (.var .zero))) ρTop xIn
+    (by simp only [Expr.eval, Env.get, env_get_zero, ρTop]
+        exact (liftVal_unliftVal (t := prepLocalSmInTy S ℓ) _).symm)
+  have hxLen : xIn.1.2.2.2.1.length ≤ idx := by
+    dsimp only [xIn, prepLocalSmInTy]
+    rw [unliftVal_prod_fst, unliftVal_drvInsts_len]; exact hidx
+  have hx2 : xIn.2.1 = idx := by
+    dsimp only [xIn, prepLocalSmInTy]; rw [unliftVal_prod_snd, unliftVal_prod_fst]
+    exact unliftVal_liftVal (Pt := Pt) (t := .nat) idx
+  have hPrep : (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
+      (decT := decT) (encT := encT) nInst b_on.q_total b_on.q_total).eval (.cons xIn .nil) =
+      .inl ((none, (none, none)), xIn.1) := by
+    unfold prepLocalSmE2EE; simp only [Expr.eval, Expr.v0, Env.get, env_get_zero, env_get_succ]
+    split_ifs
+    · rfl
+    · have hNone : (listGetOptE (O := e2eOps ℓ P C K decT encT) nInst
+          (.fst (.snd (.snd (.snd (.fst (.var .zero))))))
+          (.fst (.snd (.var .zero)))).eval (.cons xIn .nil) = none := by
+        unfold listGetOptE
+        simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get, env_get_zero,
+          env_get_succ]
+        rw [hx2]; exact hGetNone xIn.1.2.2.2.1.length idx hxLen (xIn.1.2.2.2.1.take nInst)
+      rw [hNone]; rfl
+  rw [hPrep] at happ; rw [happ]
+  simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, Env.get, env_get_zero, env_get_succ]
+  have hx1 : liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) xIn.1 = s'.1 := by
+    dsimp only [xIn, prepLocalSmInTy]; rw [unliftVal_prod_fst, liftVal_unliftVal]
+  change pure ((none, (none, none)), (liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) xIn.1, s'.2)) = _
+  rw [hx1, Prod.eta s']
+
+private theorem guardOrig_withCodec2Sat_reSampR2_of_base {Pt : Type} [BitCodec Pt]
+    {S : Setup} {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (w : ℕ) (hw0 : 0 < w)
+    (R_base : TwoStageCostedReduction (atomicE2EOps ℓ P C K decT encT)
+      (e2eSessionTargetIface ℓ Pt) (BhG S ℓ) (e2eTargetGameCodec S ℓ Pt)
+      .unit .unit .bool (prefixCtxT (ℓ := ℓ) (Pt := Pt)) .bool .bool)
+    (Inv : R_base.σ.denote → Prop) (qTot : ℕ)
+    (Adv : Unit → OracleComp (unifSpec + BhG S ℓ) Bool) (dflt : Bool)
+    (hLenInit : ∀ p ∈ support (R_base.init.eval (.cons () .nil)), Inv p.2)
+    (hLenPre : ∀ s t res, Inv s →
+      res ∈ support (R_base.handlePre.eval (.cons s (.cons ((e2eTargetGameCodec S ℓ Pt).qenc t) .nil))) →
+      match res with | .inl (_, s') => Inv s' | .inr (_, _, s') => Inv s')
+    (hLenRes : ∀ s p y q, Inv s →
+      q ∈ support (R_base.resume.eval (.cons s (.cons p (.cons y .nil)))) → Inv q.2)
+    (hLenPost : ∀ s t p, Inv s →
+      p ∈ support (R_base.handlePost.eval (.cons s (.cons ((e2eTargetGameCodec S ℓ Pt).qenc t) .nil))) →
+      Inv p.2)
+    (hStepFromBase : ∀ s i sq, Inv s →
+      (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R_base).handlePre.eval
+        (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc (.inr (i, sq))) .nil)) =
+        (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R_base).handlePre.eval
+          (.cons s (.cons ((e2eTargetGameCodec S ℓ Pt).qenc (.inr (i, sq))) .nil)) ∧
+      (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R_base).handlePost.eval
+        (.cons s (.cons ((e2eTargetGameCodecSat S ℓ Pt w).qenc (.inr (i, sq))) .nil)) =
+        (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) R_base).handlePost.eval
+          (.cons s (.cons ((e2eTargetGameCodec S ℓ Pt).qenc (.inr (i, sq))) .nil))) :
+    let Rg := guardOrigPrefixRed2 (S := S) (ℓ := ℓ) rfl rfl R_base
+    let f := e2eSessionReSampFn ℓ Pt w hw0
+    (withCodec2Sat w (reSampR2 f Rg)).eval1 Adv () qTot dflt =
+      (reSampR2 f Rg).eval1 Adv () qTot dflt ∧
+    ∀ o ∈ support ((reSampR2 f Rg).eval1 Adv () qTot dflt), ∀ flip : Bool,
+      (withCodec2Sat w (reSampR2 f Rg)).eval2 o.2 flip qTot dflt =
+        (reSampR2 f Rg).eval2 o.2 flip qTot dflt :=
+  withCodec2Sat_eval1_and_eval2_eq_of_inv w
+    (reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (guardOrigPrefixRed2 (S := S) (ℓ := ℓ) rfl rfl R_base))
+    Inv () qTot qTot dflt
+    (fun p hp => hLenInit p (reSampC_support_subset R_base.init _ hp))
+    (fun s t hs => by rcases t with (_ | _) | ⟨i, sq⟩ <;> [rfl; rfl; exact (hStepFromBase s i sq hs).1])
+    (fun s t res hs hres => of_mem_support_ite_eval hres
+      (fun h1 => by
+        have h0 := hLenPre s t res hs (reSampC_support_subset R_base.handlePre _ h1)
+        rcases res with ⟨_, _⟩ | ⟨_, _, _⟩ <;> exact h0)
+      (fun h2 => of_mem_support_ret_eval h2 fun hEq => by rw [hEq]; exact hs))
+    (fun s p y q hs hq => hLenRes s p y q hs (reSampC_support_subset R_base.resume _ hq))
+    (fun s t hs => by rcases t with (_ | _) | ⟨i, sq⟩ <;> [rfl; rfl; exact (hStepFromBase s i sq hs).2])
+    (fun s t p hs hp => of_mem_support_ite_eval hp
+      (fun h1 => hLenPost s t p hs (reSampC_support_subset R_base.handlePost _ h1))
+      (fun h2 => of_mem_support_ret_eval h2 fun hEq => by rw [hEq]; exact hs))
+    Adv
+
 private theorem guardOrig_withCodec2Sat_reSampR2_eval1_and_eval2_aux {Pt : Type} [BitCodec Pt]
     (S : Setup) (ℓ : ℕ) (P : Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -1560,16 +1746,6 @@ private theorem guardOrig_withCodec2Sat_reSampR2_eval1_and_eval2_aux {Pt : Type}
   intro nInst subsP R_base Rg f
   obtain ⟨hLenInit, hLenPre, hLenRes, hLenPost⟩ :=
     prefixRedHalted_instsLen_inv S ℓ P C K qep decT encT b_on qStart qInst k
-  have hGetNone : ∀ (L idx : ℕ), L ≤ idx →
-      ∀ (ys : List (e2eModelInstTy S ℓ).denote),
-        (ys.foldr (fun x (acc : ℕ × Option _) =>
-          (acc.1 + 1, if decide (acc.1 + 1 + idx = L) = true then some x else acc.2)) (0, none)).2 =
-        none := by
-    intro L idx hle ys; induction ys with
-    | nil => rfl
-    | cons _ _ ih =>
-        dsimp only [List.foldr]; rw [decide_eq_false (by omega)]
-        simp only [Bool.false_eq_true, ↓reduceIte]; exact ih
   have hStepFromBase : ∀ (s : (drvHaltedTy subsP).denote) (i : ℕ) (sq : (SessG ℓ).Domain),
       InstsLenLe (S := S) (ℓ := ℓ) (Pt := Pt) nInst s →
       (reSampR2 f R_base).handlePre.eval
@@ -1583,101 +1759,33 @@ private theorem guardOrig_withCodec2Sat_reSampR2_eval1_and_eval2_aux {Pt : Type}
     intro s i sq hs
     by_cases hi : i ≤ 2 ^ (w - 2)
     · rw [e2eTargetGameCodecSat_qenc_inr_eq_of_le S ℓ Pt w hi sq]; exact ⟨rfl, rfl⟩
-    · let s' : (Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))).denote := s
-      have hs' : s'.1.2.2.2.1.length ≤ nInst + 1 := hs
-      have hi1 : s'.1.2.2.2.1.length ≤ min i (2 ^ (w - 2)) := by
+    · have hs' : s.1.2.2.2.1.length ≤ nInst + 1 := hs
+      have hi1 : s.1.2.2.2.1.length ≤ min i (2 ^ (w - 2)) := by
         rw [Nat.min_eq_right (by omega)]; exact hs'.trans hwInst
-      have hi2 : s'.1.2.2.2.1.length ≤ i := hi1.trans (Nat.min_le_left _ _)
+      have hi2 : s.1.2.2.2.1.length ≤ i := hi1.trans (Nat.min_le_left _ _)
       have hne1 : decide (min i (2 ^ (w - 2)) = min k nInst) = false := by
         rw [Nat.min_eq_right (by omega)]; have := Nat.min_le_right k nInst; exact decide_eq_false (by omega)
       have hne2 : decide (i = min k nInst) = false := by
         have := Nat.min_le_right k nInst; exact decide_eq_false (by omega)
-      have hSmGe : ∀ idx : ℕ, s'.1.2.2.2.1.length ≤ idx →
+      have hSmGe : ∀ idx : ℕ, s.1.2.2.2.1.length ≤ idx →
           (reSampC f (subsP.haltedStepLocalSmC b_on qStart qInst qep
             (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)), drvHaltedTy subsP,
               (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
             (.cons (idx, smQenc sq) (.cons s (.cons (Sum.inr (idx, smQenc sq)) .nil))) =
-          pure ((none, (none, none)), s) := by
-        intro idx hidx
-        let ops := haltedDrStepOps (Pt := Pt) ℓ P C K decT encT
-        change (reSampC f (haltedStepLocalSmGenC ops (e2eSessionTargetIface ℓ Pt) rfl
-          b_on qStart qInst qep
-          (Γ := [Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
-            Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)),
-            (e2eTargetGameCodec S ℓ Pt).Q]) .v1 (.fst .v0) (.snd .v0))).eval
-          (.cons (idx, smQenc sq) (.cons s' (.cons (Sum.inr (idx, smQenc sq)) .nil))) =
-          pure ((none, (none, none)), s')
-        unfold haltedStepLocalSmGenC
-        simp only [reSampC, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Ext.wk, Ext.refl, Ext.step,
-          Env.get, env_get_zero, env_get_succ, pure_bind]
-        let xIn := unliftVal (Pt := Pt) (t := prepLocalSmInTy S ℓ) (s'.1, (idx, smQenc sq))
-        let ρTop : Env [Ty.prod (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt))) (.prod .nat (atomicSmQT ℓ Pt)),
-            Ty.prod .nat (smQT (ℓ := ℓ) (Pt := Pt)),
-            Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)), (e2eTargetGameCodec S ℓ Pt).Q] :=
-          .cons (s', (idx, smQenc sq)) (.cons (idx, smQenc sq)
-            (.cons s' (.cons (t := (e2eTargetGameCodec S ℓ Pt).Q) (Sum.inr (idx, smQenc sq)) .nil)))
-        have happ := ops.appLiftE_eval (prepLocalSmE2EE (S := S) nInst b_on.q_total b_on.q_total)
-          (.pair (.fst (.fst (.var .zero))) (.snd (.var .zero))) ρTop xIn
-          (by simp only [Expr.eval, Env.get, env_get_zero, ρTop]
-              exact (liftVal_unliftVal (t := prepLocalSmInTy S ℓ) _).symm)
-        have hxLen : xIn.1.2.2.2.1.length ≤ idx := by
-          dsimp only [xIn, prepLocalSmInTy]
-          rw [unliftVal_prod_fst, unliftVal_drvInsts_len]; exact hidx
-        have hx2 : xIn.2.1 = idx := by
-          dsimp only [xIn, prepLocalSmInTy]; rw [unliftVal_prod_snd, unliftVal_prod_fst]
-          exact unliftVal_liftVal (Pt := Pt) (t := .nat) idx
-        have hPrep : (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
-            (decT := decT) (encT := encT) nInst b_on.q_total b_on.q_total).eval (.cons xIn .nil) =
-            .inl ((none, (none, none)), xIn.1) := by
-          unfold prepLocalSmE2EE; simp only [Expr.eval, Expr.v0, Env.get, env_get_zero, env_get_succ]
-          split_ifs
-          · rfl
-          · have hNone : (listGetOptE (O := e2eOps ℓ P C K decT encT) nInst
-                (.fst (.snd (.snd (.snd (.fst (.var .zero))))))
-                (.fst (.snd (.var .zero)))).eval (.cons xIn .nil) = none := by
-              unfold listGetOptE
-              simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get, env_get_zero,
-                env_get_succ]
-              rw [hx2]; exact hGetNone xIn.1.2.2.2.1.length idx hxLen (xIn.1.2.2.2.1.take nInst)
-            rw [hNone]; rfl
-        rw [hPrep] at happ; rw [happ]
-        simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, Env.get, env_get_zero, env_get_succ]
-        have hx1 : liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) xIn.1 = s'.1 := by
-          dsimp only [xIn, prepLocalSmInTy]; rw [unliftVal_prod_fst, liftVal_unliftVal]
-        change pure ((none, (none, none)), (liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) xIn.1, s'.2)) = _
-        rw [hx1, Prod.eta s']
+          pure ((none, (none, none)), s) := fun idx hidx =>
+        reSampC_haltedStepLocalSmGenC_ge_len S ℓ P C K qep decT encT b_on qStart qInst w hw0 s idx sq hidx
       rw [e2eTargetGameCodecSat_qenc_inr]
+      dsimp only [reSampR2, R_base, prefixRedHalted]
       refine ⟨?_, ?_⟩
-      · change ((reSampC f (subsP.haltedStepLocalSmC b_on qStart qInst qep .v1 (.fst .v0) (.snd .v0))).eval
-            (.cons (min i (2 ^ (w - 2)), smQenc sq) (.cons s (.cons _ .nil))) >>= _) =
-          ((reSampC f (subsP.haltedStepLocalSmC b_on qStart qInst qep .v1 (.fst .v0) (.snd .v0))).eval
-            (.cons (i, smQenc sq) (.cons s (.cons _ .nil))) >>= _)
-        rw [hSmGe _ hi1, hSmGe _ hi2, pure_bind, pure_bind]; rfl
-      · change (if decide (min i (2 ^ (w - 2)) = min k nInst) = true then _
-            else (reSampC f (subsP.haltedStepLocalSmC b_on qStart qInst qep .v1 (.fst .v0) (.snd .v0))).eval
-              (.cons (min i (2 ^ (w - 2)), smQenc sq) (.cons s (.cons _ .nil))) >>= _) =
-          (if decide (i = min k nInst) = true then _
-            else (reSampC f (subsP.haltedStepLocalSmC b_on qStart qInst qep .v1 (.fst .v0) (.snd .v0))).eval
-              (.cons (i, smQenc sq) (.cons s (.cons _ .nil))) >>= _)
-        rw [hne1, hne2]; simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [hSmGe _ hi1, hSmGe _ hi2, pure_bind, pure_bind]; rfl
-  refine withCodec2Sat_eval1_and_eval2_eq_of_inv w (reSampR2 f Rg) (InstsLenLe nInst)
-    () qTot qTot dflt
-    (fun p hp => hLenInit p (reSampC_support_subset R_base.init _ hp))
-    (fun s t hs => by rcases t with (_ | _) | ⟨i, sq⟩ <;> [rfl; rfl; exact (hStepFromBase s i sq hs).1])
-    (fun s t res hs hres => of_mem_support_ite_eval hres
-      (fun h1 => by
-        have h0 := hLenPre s t res hs (reSampC_support_subset R_base.handlePre _ h1)
-        rcases res with ⟨_, _⟩ | ⟨_, _, _⟩ <;> exact h0)
-      (fun h2 => of_mem_support_ret_eval h2 fun hEq => by
-        rw [hEq]; simp only [Expr.eval, Env.get, env_get_zero]; exact hs))
-    (fun s p y q hs hq => hLenRes s p y q hs (reSampC_support_subset R_base.resume _ hq))
-    (fun s t hs => by rcases t with (_ | _) | ⟨i, sq⟩ <;> [rfl; rfl; exact (hStepFromBase s i sq hs).2])
-    (fun s t p hs hp => of_mem_support_ite_eval hp
-      (fun h1 => hLenPost s t p hs (reSampC_support_subset R_base.handlePost _ h1))
-      (fun h2 => of_mem_support_ret_eval h2 fun hEq => by
-        rw [hEq]; simp only [Expr.eval, Env.get, env_get_zero]; exact hs))
-    Adv
+      · rw [reSampC_prefixHandlePreHalted_eval_sm f subsP,
+            reSampC_prefixHandlePreHalted_eval_sm f subsP,
+            hSmGe _ hi1, hSmGe _ hi2]
+      · rw [reSampC_prefixHandlePostHalted_eval_sm_ne f subsP (hne := hne1),
+            reSampC_prefixHandlePostHalted_eval_sm_ne f subsP (hne := hne2),
+            hSmGe _ hi1, hSmGe _ hi2]
+  exact guardOrig_withCodec2Sat_reSampR2_of_base w hw0 R_base (InstsLenLe nInst) qTot Adv dflt
+    hLenInit (fun s t res hs hres => by rcases res with ⟨_, _⟩ | ⟨_, _, _⟩ <;> exact hLenPre s t _ hs hres)
+    hLenRes hLenPost hStepFromBase
 
 namespace Internal
 

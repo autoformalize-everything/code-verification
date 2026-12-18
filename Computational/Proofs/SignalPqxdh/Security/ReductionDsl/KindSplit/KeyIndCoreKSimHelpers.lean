@@ -468,14 +468,53 @@ theorem shcrExtractLeg_eq_active (S : Setup) (b : QueryBudget)
           (_root_.SignalPqxdh.LegacyCosted.B 1568)])
         b.q_total .zero .zero).eval
         (.cons (fixShcrLegacySent S b sL) (.cons bOut (.cons y .nil))) := by
-  simp only [shcrExtractLeg, shcrExtractC, bindV, findMV, scRR, scTSk, scChosen, scTPk,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.rrCt,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optBytesEq,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.orE,
-    qKemDecaps, eqB, eCaseOpt, Ext.wk, fixShcrLegacySent, v,
-    Comp.eval, Expr.eval, Env.get,
-    List.take_of_length_le hRR, List.take_of_length_le (Nat.le_trans hRR hLe)]
-  rfl
+  rcases sL with ⟨s1, s2, s3, s4, s5, s6, s7, s8⟩
+  have hBind : ∀ {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+      {Γ : List PT} {α β : PT} (c : Comp pqxdhOps I Γ α)
+      (k : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) β) (ρ : Env Γ),
+      (bindV c k).eval ρ = c.eval ρ >>= fun a => (k .zero).eval (.cons a ρ) := fun _ _ _ => rfl
+  have hKem : ∀ {Γ : List PT}
+      (e1 e2 : Expr pqxdhOps Γ (.prod (_root_.SignalPqxdh.LegacyCosted.B 3168) (_root_.SignalPqxdh.LegacyCosted.B 1568)))
+      (ρ1 ρ2 : Env Γ),
+      e1.eval ρ1 = e2.eval ρ2 → (qKemDecaps e1).eval ρ1 = (qKemDecaps e2).eval ρ2 := by
+    intro Γ e1 e2 ρ1 ρ2 h
+    exact congrArg (fun x : (_root_.SignalPqxdh.LegacyCosted.B 3168 |>.prod (_root_.SignalPqxdh.LegacyCosted.B 1568)).denote =>
+      _root_.SignalPqxdh.LegacyCosted.pqPrimIface.dec _root_.SignalPqxdh.LegacyCosted.PTag.kemDecaps x <$>
+        liftM (OracleSpec.query (_root_.SignalPqxdh.LegacyCosted.pqPrimIface.enc _root_.SignalPqxdh.LegacyCosted.PTag.kemDecaps x))) h
+  have hEqB : ∀ {Γ : List PT} {n : ℕ+}
+      (a1 a2 b1 b2 : Expr pqxdhOps Γ (_root_.SignalPqxdh.LegacyCosted.B n)) (ρ1 ρ2 : Env Γ),
+      a1.eval ρ1 = a2.eval ρ2 → b1.eval ρ1 = b2.eval ρ2 →
+      (eqB a1 b1).eval ρ1 = (eqB a2 b2).eval ρ2 := by
+    intro Γ n a1 a2 b1 b2 ρ1 ρ2 h1 h2; unfold eqB; dsimp only [Expr.eval]; rw [h1, h2]
+  have hOptEq : ∀ {Γ : List PT} {n : ℕ+}
+      (a1 a2 b1 b2 : Expr pqxdhOps Γ (.opt (_root_.SignalPqxdh.LegacyCosted.B n))) (ρ1 ρ2 : Env Γ),
+      a1.eval ρ1 = a2.eval ρ2 → b1.eval ρ1 = b2.eval ρ2 →
+      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optBytesEq a1 b1).eval ρ1 =
+      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optBytesEq a2 b2).eval ρ2 := by
+    intro Γ n a1 a2 b1 b2 ρ1 ρ2 h1 h2
+    unfold _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.optBytesEq
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eLet2
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eLet eCaseOpt
+    dsimp only [Expr.eval, v, Ext.wk, Env.get]; rw [h1, h2]
+    cases a2.eval ρ2 <;> cases b2.eval ρ2 <;> rfl
+  unfold shcrExtractLeg shcrExtractC
+  dsimp only [fixShcrLegacySent]
+  rw [hBind, hBind]
+  refine congrArg₂ Bind.bind ?_ (funext fun found => ?_)
+  · dsimp only [findMV, Comp.eval]
+    refine congrArg₂ _root_.ReductionDsl.findML (funext fun r => ?_) ?_
+    · rw [hBind, hBind]
+      refine congrArg₂ Bind.bind (hKem _ _ _ _ rfl) (funext fun dec => ?_)
+      dsimp only [Comp.eval, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.orE, Expr.eval]
+      exact congrArg pure (congrArg₂ (· && ·)
+        (hOptEq _ _ _ _ _ _ rfl rfl)
+        (congrArg₂ (fun b1 b2 => if (!b1) = true then true else !b2)
+          (hEqB _ _ _ _ _ _ rfl rfl)
+          (hEqB _ _ _ _ _ _ rfl rfl)))
+    · change s7.take K_on = s7.take b.q_total
+      rw [List.take_of_length_le hRR, List.take_of_length_le (Nat.le_trans hRR hLe)]
+  · dsimp only [Comp.eval, eCaseOpt, Expr.eval]
+    cases found <;> rfl
 
 theorem embedVal_roList_eq (l : roListLegacyTy.denote) :
     embedVal roListLegacyTy l = l := by

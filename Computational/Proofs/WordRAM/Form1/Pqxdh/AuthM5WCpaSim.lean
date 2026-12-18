@@ -88,7 +88,7 @@ open Classical (propDecidable)
 open OracleComp OracleSpec
 open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits LawfulBitCodec RAMMacros RAMSnapshot
   ramRunPhase stepFuel)
-open _root_.ReductionDsl (AtomicPureOp Comp Env Expr PB Ty Var bits pqAtomicOps pqAtomicSig)
+open _root_.ReductionDsl (AtomicPureOp Comp Env Expr Iface PB Ty Var bits pqAtomicOps pqAtomicSig)
 open _root_.SignalPqxdh (AuthAdversary AuthQuery BoundedAdv Bytes Primitives QueryBudget Setup
   SetupFits32 authMaxAdLen authMaxMsgLen authMaxWireLen authPrimIfacePrimQueryWeight authSpec
   primBaseImpl primQueryBudget)
@@ -102,8 +102,9 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (Ext PT authHybridStateTy 
   idealAuthSessionTy idealShadowTy letV recvQTy sendQTy)
 open Computational.Proofs.MainSecurity.BitCodecProofs (encode_prod_length lawfulBitCodec_prod)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
-open Computational.Proofs.SignalPqxdh.AtomicLift (aiAuthPrim compRename embedCtx embedTy embedVar
-  mapComp mapExpr mapOpExpr one_le_authPTag_qCost projVal tlAuthPrim)
+open Computational.Proofs.SignalPqxdh.AtomicLift (AtomicIface TagLift aiAuthPrim aop compRename
+  embedCtx embedTy embedVar mapComp mapExpr mapOpExpr mapSamp one_le_authPTag_qCost projVal
+  tlAuthPrim)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels
   aDrKeyAtomicE aNoneAtomicE aRootKdfAtomicE authRecvQAtomicTy authRespAtomicTy authSendQAtomicTy
   emptyRoBothAvlE roBothAvlTy roRootShadowStepC roShadowStepC)
@@ -134,7 +135,7 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpa
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthShadowWrapH (shadowArmC
   shadowBindC shadowInitC)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bytes_len)
-open Computational.Proofs.WordRAM.Compile.Auto.AbsDomain (AbsVal BoolAbs SumTag)
+open Computational.Proofs.WordRAM.Compile.Auto.AbsDomain (AbsVal BoolAbs OptTag SumTag)
 open Computational.Proofs.WordRAM.Compile.AutoAbsIntV2.RelAbsDomain (pullEnv_get wireEval_renameM)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps)
 open Computational.Proofs.WordRAM.Compile.CompileCodec2 (desSerOKG_of_V)
@@ -150,7 +151,7 @@ open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW e
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.Phase (LayoutOK)
 open Computational.Proofs.WordRAM.Compile.PqAuthMFTable (pqAuthEMF pqAuthMFOpB)
-open Computational.Proofs.WordRAM.Compile.PqMFAuthM5CpaStats (cpaM5H_pqAuthMFOpB)
+open Computational.Proofs.WordRAM.Compile.PqMFAuthM5CpaStats (cpaM5H_inRange cpaM5H_pqAuthMFOpB)
 open Computational.Proofs.WordRAM.Compile.PqMFSampR (redOps2_of_redOps2B)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC totalQueries_reSampR2)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
@@ -192,13 +193,14 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeArms (CompOkAt authPTa
   prinShpW pullEnv_of_get r1 rawPrimLift1 recvKemRecShpW recvSh3 recvShH recvShShortH recvShW
   renHead respOffOutW respOffOutW_noDh_and_len respOnOutW respOnOutW_noDh_and_len roBothAvlShpW
   sendShH sendShW sidShp snap_touched_lt_max syncBodyC tsSync)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeComp (CompNatLitsOk compLoopCaps
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeComp (CompNatLitsOk RIfHooks compLoopCaps
   evalCompR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeDomain (FuelTag LinB NatB REnv RShp
-  pqBaseAbs sat_pbDom)
+  WorkP pqBaseAbs sat_pbDom)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeExpr (CapsOk RegimeCtx TagsSmall)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimePrim (AuthAtomicSmpOk AuthPTagDomQ
-  AuthPTagDomSmall HonestPrimAnsR RespFitR authAdv_isGameKindB_bounds authGame_kind_lt_two
+  AuthPTagDomSmall HonestPrimAnsR RespFitR authAdv_isGameKindB_bounds authAtomicSmpEval
+  authGame_kind_lt_two
   authQueryBaseShpH_sat authQueryOffShpC_sat authQueryOnShp3_sat authQueryRecvShortKemShpH_sat
   authQueryRecvShpH_sat authQuerySendShpH_sat bMaxM bundleShp canonPrimReSamp_queries_unit linOfM
   pqPrimHonestSiteD pqPrimHooksDom pqPrimHooksDom_sound_plus pqPrimHooksHonest
@@ -451,15 +453,1469 @@ private theorem cpaRoRootArm_eq {Γ : List (Ty pqAtomicSig)} (cap : ℕ) :
         (compRename (renHead (Γ := .prod (PB 32) (PB 32) :: m5CpaShadowStTy :: Γ))
           (cpaRoRootBodyC cap)) := rfl
 
+section FastRecEval
+
+private abbrev primI0 := _root_.SignalPqxdh.LegacyCosted.pqPrimIface
+
+private def castLegacySamp {ι : Type} {T : OracleSpec ι}
+    {I : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T}
+    (hsmp : I.smp = _root_.SignalPqxdh.LegacyCosted.pqSamplers)
+    (s : I.smp.Samp) : _root_.SignalPqxdh.LegacyCosted.PSamp :=
+  cast (congrArg _root_.ReductionDsl.Samplers.Samp hsmp) s
+
+private theorem castLegacySamp_ty {ι : Type} {T : OracleSpec ι}
+    {I : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T}
+    (hsmp : I.smp = _root_.SignalPqxdh.LegacyCosted.pqSamplers)
+    (s : I.smp.Samp) : (castLegacySamp hsmp s).ty = I.smp.sTy s := by
+  rcases I with ⟨Tag, dom, cod, smp, tagSpec, toQ, toR, qCost, hI⟩
+  dsimp only at hsmp s ⊢; subst hsmp; rfl
+
+private theorem opt_bind_congr {α β : Type} {x y : Option α} {f g : α → Option β}
+    (hxy : x = y) (hfg : ∀ a, f a = g a) : (x >>= f) = (y >>= g) := by
+  rw [hxy]; cases y with | none => rfl | some a => exact hfg a
+
+private theorem opt_bind_congr_map {α α' β γ : Type}
+    {x : Option (α' × WorkP × List FuelTag)} {y : Option (α × WorkP × List FuelTag)}
+    {f : α → α'} {g : α' × WorkP × List FuelTag → Option (β × WorkP × List FuelTag)}
+    {h : α × WorkP × List FuelTag → Option (γ × WorkP × List FuelTag)} {k : γ → β}
+    (hxy : x = y.map (fun (r : _ × WorkP × List FuelTag) => (f r.1, r.2)))
+    (hgh : ∀ a w ts, g (f a, w, ts) = (h (a, w, ts)).map (fun (r : _ × WorkP × List FuelTag) => (k r.1, r.2))) :
+    (x >>= g) = (y >>= h).map (fun (r : _ × WorkP × List FuelTag) => (k r.1, r.2)) := by
+  rw [hxy]; rcases y with _ | ⟨a, w, ts⟩
+  · rfl
+  · exact hgh a w ts
+
+private theorem opt_bind_congr_pop {α β γ : Type}
+    {x : Option α} {g : α → Option (β × WorkP × List FuelTag)}
+    {h : α → Option (γ × WorkP × List FuelTag)} {k : γ → β}
+    (hgh : ∀ a, g a = (h a).map (fun (r : _ × WorkP × List FuelTag) => (k r.1, r.2))) :
+    (x >>= g) = (x >>= h).map (fun (r : _ × WorkP × List FuelTag) => (k r.1, r.2)) := by
+  cases x with | none => rfl | some a => exact hgh a
+
+private theorem op_step_eq {α β : Type} (f : α → Option (β × WorkP))
+    (g : α → α) (h : β → β) (hg : ∀ a, g a = a) (hh : ∀ b, h b = b)
+    (sa : α) (wa : WorkP) (ts1 : List FuelTag) :
+    ((f (g sa)).bind fun r => some (r.1, wa.add r.2, ts1)) =
+    ((f sa).bind fun r => some (r.1, wa.add r.2, ts1)).map (fun (r : _ × WorkP × List FuelTag) => (h r.1, r.2)) := by
+  rw [hg sa]; cases f sa with
+  | none => rfl
+  | some r => simp only [Option.bind, Option.map, hh]
+
+private noncomputable def rBot (t : Ty pqAtomicSig) : RShp t :=
+  @Ty.rec pqAtomicSig RShp (fun b => PqAuthRegimeDomain.BaseShp.bot b) () BoolAbs.bot (NatB.const 0)
+    (fun _ r => (OptTag.bot, r)) (fun _ _ r1 r2 => (r1, r2))
+    (fun _ _ r1 r2 => (SumTag.bot, r1, r2)) (fun _ r => (NatB.const 0, r)) (fun _ r => r) t
+
+private noncomputable def rJoin (t : Ty pqAtomicSig) : RShp t → RShp t → RShp t :=
+  @Ty.rec pqAtomicSig (fun t => RShp t → RShp t → RShp t) (fun b => PqAuthRegimeDomain.BaseShp.join b)
+    (fun _ _ => ()) BoolAbs.join NatB.join
+    (fun _ r a b => (OptTag.join a.1 b.1, r a.2 b.2))
+    (fun _ _ r1 r2 a b => (r1 a.1 b.1, r2 a.2 b.2))
+    (fun _ _ r1 r2 a b => (SumTag.join a.1 b.1, r1 a.2.1 b.2.1, r2 a.2.2 b.2.2))
+    (fun _ r a b => (NatB.join a.1 b.1, r a.2 b.2)) (fun _ r => r) t
+
+private noncomputable def rLe (t : Ty pqAtomicSig) : RShp t → RShp t → Bool :=
+  @Ty.rec pqAtomicSig (fun t => RShp t → RShp t → Bool) (fun b => PqAuthRegimeDomain.BaseShp.le b)
+    (fun _ _ => true) PqAuthRegimeDomain.boolLeB NatB.le
+    (fun _ r a b => PqAuthRegimeDomain.optLeB a.1 b.1 && r a.2 b.2)
+    (fun _ _ r1 r2 a b => r1 a.1 b.1 && r2 a.2 b.2)
+    (fun _ _ r1 r2 a b => PqAuthRegimeDomain.sumLeB a.1 b.1 && r1 a.2.1 b.2.1 && r2 a.2.2 b.2.2)
+    (fun _ r a b => NatB.le a.1 b.1 && r a.2 b.2) (fun _ r => r) t
+
+private noncomputable def rLeStep (t : Ty pqAtomicSig) : RShp t → RShp t → Bool :=
+  @Ty.rec pqAtomicSig (fun t => RShp t → RShp t → Bool) (fun b => PqAuthRegimeDomain.BaseShp.le b)
+    (fun _ _ => true) PqAuthRegimeDomain.boolLeB NatB.leStep
+    (fun _ r a b => PqAuthRegimeDomain.optLeB a.1 b.1 && r a.2 b.2)
+    (fun _ _ r1 r2 a b => r1 a.1 b.1 && r2 a.2 b.2)
+    (fun _ _ r1 r2 a b => PqAuthRegimeDomain.sumLeB a.1 b.1 && r1 a.2.1 b.2.1 && r2 a.2.2 b.2.2)
+    (fun _ r a b => NatB.leStep a.1 b.1 && r a.2 b.2) (fun _ r => r) t
+
+private noncomputable def rBumpI (d : ℕ) (t : Ty pqAtomicSig) : RShp t → RShp t :=
+  @Ty.rec pqAtomicSig (fun t => RShp t → RShp t) (fun _ => id) id id (NatB.bumpI d)
+    (fun _ r a => (a.1, r a.2)) (fun _ _ r1 r2 a => (r1 a.1, r2 a.2))
+    (fun _ _ r1 r2 a => (a.1, r1 a.2.1, r2 a.2.2)) (fun _ r a => (NatB.bumpI d a.1, r a.2))
+    (fun _ r => r) t
+
+private noncomputable def rBumpDiff (t : Ty pqAtomicSig) : RShp t → RShp t → RShp t :=
+  @Ty.rec pqAtomicSig (fun t => RShp t → RShp t → RShp t) (fun _ _ a => a)
+    (fun _ _ => ()) (fun _ b => b) NatB.bumpDiff
+    (fun _ r s a => (a.1, r s.2 a.2)) (fun _ _ r1 r2 s a => (r1 s.1 a.1, r2 s.2 a.2))
+    (fun _ _ r1 r2 s a => (a.1, r1 s.2.1 a.2.1, r2 s.2.2 a.2.2))
+    (fun _ r s a => (NatB.bumpDiff s.1 a.1, r s.2 a.2)) (fun _ r => r) t
+
+private noncomputable def rCollapseI (tag : FuelTag) (t : Ty pqAtomicSig) : RShp t → RShp t :=
+  @Ty.rec pqAtomicSig (fun t => RShp t → RShp t) (fun _ => id) id id (FuelTag.collapseI tag)
+    (fun _ r a => (a.1, r a.2)) (fun _ _ r1 r2 a => (r1 a.1, r2 a.2))
+    (fun _ _ r1 r2 a => (a.1, r1 a.2.1, r2 a.2.2)) (fun _ r a => (FuelTag.collapseI tag a.1, r a.2))
+    (fun _ r => r) t
+
+private noncomputable def rEnvGet {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (ε : REnv Γ) (v : Var Γ t) : RShp t :=
+  @Var.rec pqAtomicSig (fun Γ t _ => REnv Γ → RShp t)
+    (fun {_ _} ε => match ε with | .cons a _ => a)
+    (fun {_ _ _} _ ih ε => match ε with | .cons _ ε' => ih ε') Γ t v ε
+
+private noncomputable def rEnvNoI {Γ : List (Ty pqAtomicSig)} (ε : REnv Γ) : Bool :=
+  @REnv.rec (fun _ _ => Bool) true
+    (fun {t _} a _ ih => rLe t a (rCollapseI (.const 0) t a) && ih) Γ ε
+
+private theorem rBot_eq (t : Ty pqAtomicSig) : RShp.bot t = rBot t := by
+  induction t <;> simp [RShp.bot, rBot, *]
+private theorem rJoin_eq (t : Ty pqAtomicSig) (a b : RShp t) : RShp.join t a b = rJoin t a b := by
+  induction t <;> simp [RShp.join, rJoin, *]
+private theorem rLe_eq (t : Ty pqAtomicSig) (a b : RShp t) : RShp.le t a b = rLe t a b := by
+  induction t <;> simp [RShp.le, rLe, *]
+private theorem rLeStep_eq (t : Ty pqAtomicSig) (a b : RShp t) :
+    RShp.leStep t a b = rLeStep t a b := by
+  induction t <;> simp [RShp.leStep, rLeStep, *]
+private theorem rBumpI_eq (d : ℕ) (t : Ty pqAtomicSig) (a : RShp t) :
+    RShp.bumpI d t a = rBumpI d t a := by
+  induction t <;> simp [RShp.bumpI, rBumpI, *]
+private theorem rBumpDiff_eq (t : Ty pqAtomicSig) (s a : RShp t) :
+    RShp.bumpDiff t s a = rBumpDiff t s a := by
+  induction t <;> simp [RShp.bumpDiff, rBumpDiff, *]
+private theorem rCollapseI_eq (tag : FuelTag) (t : Ty pqAtomicSig) (a : RShp t) :
+    RShp.collapseI tag t a = rCollapseI tag t a := by
+  induction t <;> simp [RShp.collapseI, rCollapseI, *]
+private theorem rEnvGet_eq {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (ε : REnv Γ) (v : Var Γ t) : ε.get v = rEnvGet ε v := by
+  induction v with
+  | zero => cases ε; rfl
+  | succ _ ih => cases ε; exact ih _
+private theorem rEnvNoI_eq {Γ : List (Ty pqAtomicSig)} (ε : REnv Γ) : ε.noI = rEnvNoI ε := by
+  induction ε <;> simp [REnv.noI, rEnvNoI, rLe_eq, rCollapseI_eq, *]
+
+private noncomputable def evalExprRec (litNat : Bool) {Γ : List (Ty pqAtomicSig)}
+    {t : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ t) :
+    List FuelTag → REnv Γ → Option (RShp t × WorkP × List FuelTag) :=
+  @Expr.rec pqAtomicSig pqAtomicOps
+    (fun Γ t _ => List FuelTag → REnv Γ → Option (RShp t × WorkP × List FuelTag))
+    (fun v ts ε => some (rEnvGet ε v, WorkP.zero, ts))
+    (fun ts _ => some ((), WorkP.zero, ts))
+    (fun b ts _ => some (BoolAbs.ofBool b, WorkP.zero, ts))
+    (fun k ts _ => some (if litNat then (if k ≤ 1024 then NatB.const k else NatB.ofN) else NatB.ofN, WorkP.zero, ts))
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 ε
+      let s := sa.add sb; if s.fitsOk then some (s, wa.add wb, ts2) else none)
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (_, wb, ts2) ← fb ts1 ε; some (sa, wa.add wb, ts2))
+    (fun _ _ fa ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let s := sa.smul 1024; if s.fitsOk then some (s, wa, ts1) else none)
+    (fun _ _ fa ts ε => fa ts ε) (fun _ _ fa ts ε => fa ts ε)
+    (fun _ _ fa fb ts ε => do
+      let (_, wa, ts1) ← fa ts ε; let (_, wb, ts2) ← fb ts1 ε; some (BoolAbs.top, wa.add wb, ts2))
+    (fun _ _ fa fb ts ε => do
+      let (_, wa, ts1) ← fa ts ε; let (_, wb, ts2) ← fb ts1 ε; some (BoolAbs.top, wa.add wb, ts2))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some (BoolAbs.not sa, wa, ts1))
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 ε; some (BoolAbs.and sa sb, wa.add wb, ts2))
+    (fun {_ t} _ _ _ fc fa fb ts ε => do
+      let (sc, wc, ts1) ← fc ts ε; let (sa, wa, ts2) ← fa ts1 ε; let (sb, wb, ts3) ← fb ts2 ε
+      match sc with
+      | BoolAbs.bot => some (rBot t, wc, ts3)
+      | _ => some (rJoin t sa sb, wc.add (wa.join wb), ts3))
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 ε; some ((sa, sb), wa.add wb, ts2))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some (sa.1, wa, ts1))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some (sa.2, wa, ts1))
+    (fun {_ _ b} _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some ((SumTag.inl, sa, rBot b), wa, ts1))
+    (fun {_ a _} _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some ((SumTag.inr, rBot a, sa), wa, ts1))
+    (fun {_ a} ts _ => some ((OptTag.none, rBot a), WorkP.zero, ts))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some ((OptTag.some, sa), wa, ts1))
+    (fun {_ _ t} _ _ _ fe fn fs ts ε => do
+      let ((tg, ae), we, ts1) ← fe ts ε; let (sn, wn, ts2) ← fn ts1 ε; let (ss, ws, ts3) ← fs ts2 (.cons ae ε)
+      match tg with
+      | .bot => some (rBot t, we, ts3) | .none => some (sn, we.add wn, ts3)
+      | .some => some (ss, we.add ws, ts3) | .any => some (rJoin t sn ss, we.add (wn.join ws), ts3))
+    (fun {_ _ _ t} _ _ _ fe fl fr ts ε => do
+      let ((tg, al, ar), we, ts1) ← fe ts ε; let (sl, wl, ts2) ← fl ts1 (.cons al ε); let (sr, wr, ts3) ← fr ts2 (.cons ar ε)
+      match tg with
+      | .bot => some (rBot t, we, ts3) | .inl => some (sl, we.add wl, ts3)
+      | .inr => some (sr, we.add wr, ts3) | .any => some (rJoin t sl sr, we.add (wl.join wr), ts3))
+    (fun _ _ fa fb ts ε => do let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 (.cons sa ε); some (sb, wa.add wb, ts2))
+    (fun o _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; let (s', wo) ← PqAuthRegimeDomain.pqOpEval o sa; some (s', wa.add wo, ts1))
+    (fun {_ a} ts _ => some ((NatB.const 0, rBot a), WorkP.zero, ts))
+    (fun {_ a} _ _ fx fl ts ε => do
+      let (sx, wx, ts1) ← fx ts ε; let ((ll, sl), wl, ts2) ← fl ts1 ε
+      let ll' := ll.add (NatB.const 1)
+      if ll'.fitsOk then some ((ll', rJoin a sx sl), wx.add wl, ts2) else none)
+    (fun _ fl ts ε => do let ((ll, _), wl, ts1) ← fl ts ε; some (ll, wl, ts1))
+    (fun _ _ fn fl ts ε => do
+      let (_, wn, ts1) ← fn ts ε; let ((ll, sl), wl, ts2) ← fl ts1 ε
+      some ((ll, sl), wn.add wl, ts2))
+    (fun {_ a} _ _ _ fa fb ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sa), wa, ts1) ← fa ts0 ε; let ((_, sb), wb, ts2) ← fb ts1 ε
+      some ((tg.toNatB, rJoin a sa sb), wa.add wb, ts2))
+    (fun _ _ _ fl fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← fl ts0 ε; let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some ((OptTag.any, sl), wl.add wt, ts2))
+    (fun _ _ _ fl fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← fl ts0 ε; let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some (BoolAbs.top, wl.add wt, ts2))
+    (fun _ _ _ fl ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((ll, sl), wl, ts1) ← fl ts0 ε; let (sf, wf, ts2) ← ff ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wf; some ((ll, sf), wl.add wt, ts2))
+    (fun {_ _ b} _ _ _ _ fl fz ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← fl ts0 ε; let (sz, wz, ts2) ← fz ts1 ε
+      let (sf1, wf1, ts3) ← ff ts2 (.cons sl (.cons sz ε))
+      if rLe b sf1 sz then let wt ← WorkP.mulTag tg wf1; some (sz, (wl.add wz).add wt, ts3)
+      else
+        let inv0 := rJoin b sz sf1
+        let (sf2, wf2, _) ← ff ts2 (.cons sl (.cons inv0 ε))
+        if rLe b sf2 inv0 then let wt ← WorkP.mulTag tg wf2; some (inv0, (wl.add wz).add wt, ts3)
+        else if rEnvNoI (.cons sl ε) then
+          let invI := rBumpDiff b sf2 inv0
+          let (sf3, wf3, _) ← ff ts2 (.cons sl (.cons invI ε))
+          if rLeStep b sf3 invI then
+            let wt ← WorkP.mulTag tg wf3; some (rCollapseI tg b invI, (wl.add wz).add wt, ts3)
+          else none
+        else none)
+    (fun _ fa ts ε => fa ts ε)
+    (fun _ _ fm fi ts ε => do let (sm, wm, ts1) ← fm ts ε; let (_, wi, ts2) ← fi ts1 ε; some (sm, wm.add wi, ts2))
+    (fun {_ t} _ _ _ fm fi fv ts ε => do
+      let (sm, wm, ts1) ← fm ts ε; let (_, wi, ts2) ← fi ts1 ε; let (sv, wv, ts3) ← fv ts2 ε
+      some (rJoin t sm sv, (wm.add wi).add wv, ts3))
+    Γ t e
+
+private noncomputable abbrev evalExprRecF (litNat : Bool) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (ts : List FuelTag) (ε : REnv Γ) (e : Expr pqAtomicOps Γ t) :=
+  evalExprRec litNat e ts ε
+
+private theorem evalExprRec_op (litNat : Bool) {Γ : List (Ty pqAtomicSig)}
+    (o : pqAtomicOps.Op) (a : Expr pqAtomicOps Γ (pqAtomicOps.dom o)) (ts : List FuelTag) (ε : REnv Γ) :
+    evalExprRecF litNat ts ε (.op o a) =
+      (do let (sa, wa, ts1) ← evalExprRecF litNat ts ε a
+          let (s', wo) ← PqAuthRegimeDomain.pqOpEval o sa
+          some (s', wa.add wo, ts1)) := rfl
+
+private theorem evalExprR_eq_rec (litNat : Bool) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) (ts : List FuelTag) (ε : REnv Γ) :
+    PqAuthRegimeExpr.evalExprR litNat ts ε e = evalExprRec litNat e ts ε := by
+  induction e generalizing ts with
+  | var v => exact congrArg (fun x => some (x, WorkP.zero, ts)) (rEnvGet_eq ε v)
+  | unit | bool _ | nat _ => rfl
+  | none => exact congrArg (fun x => some ((OptTag.none, x), WorkP.zero, ts)) (rBot_eq _)
+  | nil => exact congrArg (fun x => some ((NatB.const 0, x), WorkP.zero, ts)) (rBot_eq _)
+  | divK _ _ iha | modK _ _ iha | tconst _ iha => exact iha ts ε
+  | add _ _ iha ihb => exact opt_bind_congr (iha ts ε) fun ⟨_, _, ts1⟩ => opt_bind_congr (ihb ts1 ε) fun _ => rfl
+  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb | pair _ _ iha ihb
+  | take _ _ iha ihb | tget _ _ iha ihb =>
+      exact opt_bind_congr (iha ts ε) fun ⟨_, _, ts1⟩ => opt_bind_congr (ihb ts1 ε) fun _ => rfl
+  | mulK _ _ iha | not _ iha | fst _ iha | snd _ iha | some _ iha | op _ _ iha | len _ iha =>
+      exact opt_bind_congr (iha ts ε) fun _ => rfl
+  | inl _ iha => exact opt_bind_congr (iha ts ε) fun ⟨sa, wa, ts1⟩ => congrArg (fun x => some ((SumTag.inl, sa, x), wa, ts1)) (rBot_eq _)
+  | inr _ iha => exact opt_bind_congr (iha ts ε) fun ⟨sa, wa, ts1⟩ => congrArg (fun x => some ((SumTag.inr, x, sa), wa, ts1)) (rBot_eq _)
+  | letE _ _ iha ihb => exact opt_bind_congr (iha ts ε) fun ⟨sa, _, ts1⟩ => opt_bind_congr (ihb ts1 (.cons sa ε)) fun _ => rfl
+  | ite _ _ _ ihc iha ihb =>
+      exact opt_bind_congr (ihc ts ε) fun ⟨sc, _, ts1⟩ =>
+        opt_bind_congr (iha ts1 ε) fun ⟨_, _, ts2⟩ =>
+          opt_bind_congr (ihb ts2 ε) fun ⟨_, _, _⟩ => by dsimp only; cases sc <;> simp only [rBot_eq, rJoin_eq]
+  | caseOpt _ _ _ ihe ihn ihs =>
+      exact opt_bind_congr (ihe ts ε) fun ⟨⟨tg, ae⟩, _, ts1⟩ =>
+        opt_bind_congr (ihn ts1 ε) fun ⟨_, _, ts2⟩ =>
+          opt_bind_congr (ihs ts2 (.cons ae ε)) fun ⟨_, _, _⟩ => by dsimp only; cases tg <;> simp only [rBot_eq, rJoin_eq]
+  | caseSum _ _ _ ihe ihl ihr =>
+      exact opt_bind_congr (ihe ts ε) fun ⟨⟨tg, al, ar⟩, _, ts1⟩ =>
+        opt_bind_congr (ihl ts1 (.cons al ε)) fun ⟨_, _, ts2⟩ =>
+          opt_bind_congr (ihr ts2 (.cons ar ε)) fun ⟨_, _, _⟩ => by dsimp only; cases tg <;> simp only [rBot_eq, rJoin_eq]
+  | cons _ _ ihx ihl =>
+      exact opt_bind_congr (ihx ts ε) fun ⟨sx, _, ts1⟩ =>
+        opt_bind_congr (ihl ts1 ε) fun ⟨⟨ll, sl⟩, _, _⟩ => by dsimp only; simp only [rJoin_eq]
+  | appendL _ _ _ iha ihb =>
+      exact opt_bind_congr rfl fun ⟨_, ts0⟩ =>
+        opt_bind_congr (iha ts0 ε) fun ⟨_, _, ts1⟩ =>
+          opt_bind_congr (ihb ts1 ε) fun ⟨_, _, _⟩ => by dsimp only; simp only [rJoin_eq]
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+      exact opt_bind_congr rfl fun ⟨_, ts0⟩ =>
+        opt_bind_congr (ihl ts0 ε) fun ⟨⟨_, sl⟩, _, ts1⟩ =>
+          opt_bind_congr (ihp ts1 (.cons sl ε)) fun _ => rfl
+  | foldrB _ _ _ _ ihl ihz ihf =>
+      exact opt_bind_congr rfl fun ⟨tg, ts0⟩ =>
+        opt_bind_congr (ihl ts0 ε) fun ⟨⟨_, sl⟩, _, ts1⟩ =>
+          opt_bind_congr (ihz ts1 ε) fun ⟨sz, _, ts2⟩ =>
+            opt_bind_congr (ihf ts2 (.cons sl (.cons sz ε))) fun ⟨sf1, _, _⟩ => by
+              dsimp only; simp only [rLe_eq, rJoin_eq, rEnvNoI_eq, rBumpDiff_eq, rLeStep_eq, rCollapseI_eq]
+              split
+              · rfl
+              · exact opt_bind_congr (ihf ts2 (.cons sl (.cons (rJoin _ sz sf1) ε))) fun ⟨sf2, _, _⟩ => by
+                  dsimp only; split
+                  · rfl
+                  · split
+                    · exact opt_bind_congr (ihf ts2 (.cons sl (.cons (rBumpDiff _ sf2 (rJoin _ sz sf1)) ε))) fun _ => rfl
+                    · rfl
+  | tset _ _ _ ihm ihi ihv =>
+      exact opt_bind_congr (ihm ts ε) fun ⟨sm, wm, ts1⟩ =>
+        opt_bind_congr (ihi ts1 ε) fun ⟨_, wi, ts2⟩ =>
+          opt_bind_congr (ihv ts2 ε) fun ⟨sv, wv, ts3⟩ =>
+            congrArg (fun y => some (y, (wm.add wi).add wv, ts3)) (rJoin_eq _ sm sv)
+
+private noncomputable def evalCompRec {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T)
+    (H : RIfHooks I) (litNat : Bool) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps I Γ t) :
+    List FuelTag → REnv Γ → Option (RShp t × WorkP × List FuelTag) :=
+  @Comp.rec pqAtomicSig ι T pqAtomicOps I
+    (fun Γ t _ => List FuelTag → REnv Γ → Option (RShp t × WorkP × List FuelTag))
+    (fun e ts ε => evalExprRec litNat e ts ε)
+    (fun _ _ fc fk ts ε => do
+      let (sc, wc, ts1) ← fc ts ε; let (sk, wk, ts2) ← fk ts1 (.cons sc ε); some (sk, wc.add wk, ts2))
+    (fun {_ t} b _ _ fc fd ts ε => do
+      let (sb, wb, ts1) ← evalExprRec litNat b ts ε; let (sc, wc, ts2) ← fc ts1 ε; let (sd, wd, ts3) ← fd ts2 ε
+      match sb with
+      | BoolAbs.bot => some (rBot t, wb, ts3) | BoolAbs.tt => some (sc, wb.add wc, ts3)
+      | BoolAbs.ff => some (sd, wb.add wd, ts3) | BoolAbs.top => some (rJoin t sc sd, wb.add (wc.join wd), ts3))
+    (fun {_ _ t} e _ _ fn fs ts ε => do
+      let ((tg, ae), we, ts1) ← evalExprRec litNat e ts ε; let (sn, wn, ts2) ← fn ts1 ε
+      let (ss, ws, ts3) ← fs ts2 (.cons ae ε)
+      match tg with
+      | .bot => some (rBot t, we, ts3) | .none => some (sn, we.add wn, ts3)
+      | .some => some (ss, we.add ws, ts3) | .any => some (rJoin t sn ss, we.add (wn.join ws), ts3))
+    (fun {_ _ _ t} e _ _ fl fr ts ε => do
+      let ((tg, al, ar), we, ts1) ← evalExprRec litNat e ts ε
+      let (sl, wl, ts2) ← fl ts1 (.cons al ε); let (sr, wr, ts3) ← fr ts2 (.cons ar ε)
+      match tg with
+      | .bot => some (rBot t, we, ts3) | .inl => some (sl, we.add wl, ts3)
+      | .inr => some (sr, we.add wr, ts3) | .any => some (rJoin t sl sr, we.add (wl.join wr), ts3))
+    (fun s e ts ε => do
+      let (se, we, ts1) ← evalExprRec litNat e ts ε; let (so, ws) ← H.smpEval s se; some (so, we.add ws, ts1))
+    (fun g e ts ε => do
+      let (se, we, ts1) ← evalExprRec litNat e ts ε; let (so, wq) ← H.qryEval g se; some (so, we.add wq, ts1))
+    (fun {_ t} _ e _ fb ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let (se, we, ts1) ← evalExprRec litNat e ts0 ε
+      let (sb1, wb1, ts2) ← fb ts1 (.cons se ε)
+      if rLe t sb1 se then let wt ← WorkP.mulTag tg wb1; some (se, we.add wt, ts2)
+      else
+        let inv0 := rJoin t se sb1
+        let (sb2, wb2, _) ← fb ts1 (.cons inv0 ε)
+        if rLe t sb2 inv0 then let wt ← WorkP.mulTag tg wb2; some (inv0, we.add wt, ts2)
+        else if rEnvNoI ε then
+          let invI := rBumpI 2 t inv0
+          let (sb3, wb3, _) ← fb ts1 (.cons invI ε)
+          if rLeStep t sb3 invI then let wt ← WorkP.mulTag tg wb3; some (rCollapseI tg t invI, we.add wt, ts2)
+          else none
+        else none)
+    (fun _ l _ fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRec litNat l ts0 ε
+      let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some ((OptTag.any, sl), wl.add wt, ts2))
+    (fun _ l _ fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRec litNat l ts0 ε
+      let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some (BoolAbs.top, wl.add wt, ts2))
+    (fun _ l _ ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((ll, sl), wl, ts1) ← evalExprRec litNat l ts0 ε
+      let (sf, wf, ts2) ← ff ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wf; some ((ll, sf), wl.add wt, ts2))
+    (fun {_ a} _ l _ mk fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((ll, sl), wl, ts1) ← evalExprRec litNat l ts0 ε
+      let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let (sm, wm, ts3) ← evalExprRec litNat mk ts2 (.cons sl ε)
+      if rLe a sm sl then let wt ← WorkP.mulTag tg (wp.add wm); some ((BoolAbs.top, (ll, sl)), wl.add wt, ts3)
+      else
+        let sj := rJoin a sl sm
+        let (_, wp2, _) ← fp ts1 (.cons sj ε)
+        let (sm2, wm2, _) ← evalExprRec litNat mk ts2 (.cons sj ε)
+        if rLe a sm2 sj then let wt ← WorkP.mulTag tg (wp2.add wm2); some ((BoolAbs.top, (ll, sj)), wl.add wt, ts3)
+        else none)
+    (fun {_ _ u} _ l z _ ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRec litNat l ts0 ε
+      let (sz, wz, ts2) ← evalExprRec litNat z ts1 ε
+      let (sf1, wf1, ts3) ← ff ts2 (.cons sl (.cons sz ε))
+      if rLe u sf1 sz then let wt ← WorkP.mulTag tg wf1; some (sz, (wl.add wz).add wt, ts3)
+      else
+        let inv0 := rJoin u sz sf1
+        let (sf2, wf2, _) ← ff ts2 (.cons sl (.cons inv0 ε))
+        if rLe u sf2 inv0 then let wt ← WorkP.mulTag tg wf2; some (inv0, (wl.add wz).add wt, ts3)
+        else if rEnvNoI (.cons sl ε) then
+          let invI := rBumpI 2 u inv0
+          let (sf3, wf3, _) ← ff ts2 (.cons sl (.cons invI ε))
+          if rLeStep u sf3 invI then
+            let wt ← WorkP.mulTag tg wf3; some (rCollapseI tg u invI, (wl.add wz).add wt, ts3)
+          else none
+        else none)
+    Γ t c
+
+private noncomputable abbrev evalCompRecF {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T)
+    (H : RIfHooks I) (litNat : Bool) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (ts : List FuelTag) (ε : REnv Γ) (c : Comp pqAtomicOps I Γ t) :=
+  evalCompRec I H litNat c ts ε
+
+private theorem evalCompRec_query {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T)
+    (H : RIfHooks I) (litNat : Bool) {Γ : List (Ty pqAtomicSig)}
+    (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)) (ts : List FuelTag) (ε : REnv Γ) :
+    evalCompRecF I H litNat ts ε (.query g e) =
+      (do let (se, we, ts1) ← evalExprRecF litNat ts ε e
+          let (so, wq) ← H.qryEval g se
+          some (so, we.add wq, ts1)) := rfl
+
+private theorem evalCompR_eq_rec {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T)
+    (H : RIfHooks I) (litNat : Bool) {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps I Γ t) (ts : List FuelTag) (ε : REnv Γ) :
+    evalCompR I H litNat ts ε c = evalCompRec I H litNat c ts ε := by
+  induction c generalizing ts with
+  | ret e => exact evalExprR_eq_rec litNat e ts ε
+  | sample _ e => exact opt_bind_congr (evalExprR_eq_rec litNat e ts ε) fun _ => rfl
+  | query _ e => exact opt_bind_congr (evalExprR_eq_rec litNat e ts ε) fun _ => rfl
+  | bind _ _ ihc ihk => exact opt_bind_congr (ihc ts ε) fun ⟨sc, _, ts1⟩ => opt_bind_congr (ihk ts1 (.cons sc ε)) fun _ => rfl
+  | ite b _ _ ihc ihd =>
+      exact opt_bind_congr (evalExprR_eq_rec litNat b ts ε) fun ⟨sb, _, ts1⟩ =>
+        opt_bind_congr (ihc ts1 ε) fun ⟨_, _, ts2⟩ =>
+          opt_bind_congr (ihd ts2 ε) fun _ => by cases sb <;> simp only [rBot_eq, rJoin_eq]
+  | caseOpt e _ _ ihn ihs =>
+      exact opt_bind_congr (evalExprR_eq_rec litNat e ts ε) fun ⟨⟨tg, ae⟩, _, ts1⟩ =>
+        opt_bind_congr (ihn ts1 ε) fun ⟨_, _, ts2⟩ =>
+          opt_bind_congr (ihs ts2 (.cons ae ε)) fun _ => by cases tg <;> simp only [rBot_eq, rJoin_eq]
+  | caseSum e _ _ ihl ihr =>
+      exact opt_bind_congr (evalExprR_eq_rec litNat e ts ε) fun ⟨⟨tg, al, ar⟩, _, ts1⟩ =>
+        opt_bind_congr (ihl ts1 (.cons al ε)) fun ⟨_, _, ts2⟩ =>
+          opt_bind_congr (ihr ts2 (.cons ar ε)) fun _ => by cases tg <;> simp only [rBot_eq, rJoin_eq]
+  | iter _ e _ ihb =>
+      exact opt_bind_congr rfl fun ⟨_, ts0⟩ =>
+        opt_bind_congr (evalExprR_eq_rec litNat e ts0 ε) fun ⟨se, _, ts1⟩ =>
+          opt_bind_congr (ihb ts1 (.cons se ε)) fun ⟨sb1, _, _⟩ => by
+            simp only [rLe_eq, rJoin_eq, rEnvNoI_eq, rBumpI_eq, rLeStep_eq, rCollapseI_eq]
+            split
+            · rfl
+            · exact opt_bind_congr (ihb ts1 (.cons (rJoin _ se sb1) ε)) fun _ => by
+                split
+                · rfl
+                · split
+                  · exact opt_bind_congr (ihb ts1 (.cons (rBumpI 2 _ (rJoin _ se sb1)) ε)) fun _ => rfl
+                  · rfl
+  | findM _ l _ ihp | anyM _ l _ ihp | mapM _ l _ ihp =>
+      exact opt_bind_congr rfl fun ⟨_, ts0⟩ =>
+        opt_bind_congr (evalExprR_eq_rec litNat l ts0 ε) fun ⟨⟨_, sl⟩, _, ts1⟩ =>
+          opt_bind_congr (ihp ts1 (.cons sl ε)) fun _ => rfl
+  | consumeFirstM _ l _ mk ihp =>
+      exact opt_bind_congr rfl fun ⟨_, ts0⟩ =>
+        opt_bind_congr (evalExprR_eq_rec litNat l ts0 ε) fun ⟨⟨_, sl⟩, _, ts1⟩ =>
+          opt_bind_congr (ihp ts1 (.cons sl ε)) fun ⟨_, _, ts2⟩ =>
+            opt_bind_congr (evalExprR_eq_rec litNat mk ts2 (.cons sl ε)) fun ⟨sm, _, _⟩ => by
+              simp only [rLe_eq, rJoin_eq]
+              split
+              · rfl
+              · exact opt_bind_congr (ihp ts1 (.cons (rJoin _ sl sm) ε)) fun _ =>
+                  opt_bind_congr (evalExprR_eq_rec litNat mk ts2 (.cons (rJoin _ sl sm) ε)) fun _ => rfl
+  | foldM _ l z _ ihf =>
+      exact opt_bind_congr rfl fun ⟨_, ts0⟩ =>
+        opt_bind_congr (evalExprR_eq_rec litNat l ts0 ε) fun ⟨⟨_, sl⟩, _, ts1⟩ =>
+          opt_bind_congr (evalExprR_eq_rec litNat z ts1 ε) fun ⟨sz, _, ts2⟩ =>
+            opt_bind_congr (ihf ts2 (.cons sl (.cons sz ε))) fun ⟨sf1, _, _⟩ => by
+              simp only [rLe_eq, rJoin_eq, rEnvNoI_eq, rBumpI_eq, rLeStep_eq, rCollapseI_eq]
+              split
+              · rfl
+              · exact opt_bind_congr (ihf ts2 (.cons sl (.cons (rJoin _ sz sf1) ε))) fun _ => by
+                  split
+                  · rfl
+                  · split
+                    · exact opt_bind_congr (ihf ts2 (.cons sl (.cons (rBumpI 2 _ (rJoin _ sz sf1)) ε))) fun _ => rfl
+                    · rfl
+
+private noncomputable def legExprLoopCaps {Γ : List PT} {t : PT} (e : Expr pqxdhOps Γ t) : List ℕ :=
+  @Expr.rec _root_.SignalPqxdh.LegacyCosted.pqSig pqxdhOps (fun _ _ _ => List ℕ)
+    (fun _ => []) [] (fun _ => []) (fun _ => [])
+    (fun _ _ ra rb => ra ++ rb) (fun _ _ ra rb => ra ++ rb)
+    (fun _ _ ra => ra) (fun _ _ ra => ra) (fun _ _ ra => ra)
+    (fun _ _ ra rb => ra ++ rb) (fun _ _ ra rb => ra ++ rb)
+    (fun _ ra => ra) (fun _ _ ra rb => ra ++ rb)
+    (fun _ _ _ rc ra rb => rc ++ ra ++ rb)
+    (fun _ _ ra rb => ra ++ rb) (fun _ ra => ra) (fun _ ra => ra)
+    (fun _ ra => ra) (fun _ ra => ra) [] (fun _ ra => ra)
+    (fun _ _ _ re rn rs => re ++ rn ++ rs) (fun _ _ _ re rl rr => re ++ rl ++ rr)
+    (fun _ _ ra rb => ra ++ rb) (fun _ _ ra => ra)
+    [] (fun _ _ rx rl => rx ++ rl) (fun _ rl => rl) (fun _ _ rn rl => rn ++ rl)
+    (fun K _ _ ra rb => K :: (ra ++ rb))
+    (fun K _ _ rl rp => K :: (rl ++ rp)) (fun K _ _ rl rp => K :: (rl ++ rp))
+    (fun K _ _ rl rf => K :: (rl ++ rf)) (fun K _ _ _ rl rz rf => K :: (rl ++ rz ++ rf))
+    (fun _ ra => ra) (fun _ _ rm ri => rm ++ ri) (fun _ _ _ rm ri rv => rm ++ ri ++ rv)
+    Γ t e
+
+private theorem exprLoopCaps_mapExpr {Γ : List PT} {t : PT} (e : Expr pqxdhOps Γ t) :
+    PqAuthRegimeExpr.exprLoopCaps (mapExpr e) = legExprLoopCaps e := by
+  induction e with
+  | op o _ iha => rcases o with o | o <;> cases o <;> exact iha
+  | _ => simp [mapExpr, PqAuthRegimeExpr.exprLoopCaps, legExprLoopCaps, *]
+
+private noncomputable def legCompLoopCaps {ι : Type} {T : OracleSpec ι}
+    (I : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T) {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps I Γ t) : List ℕ :=
+  @Comp.rec _root_.SignalPqxdh.LegacyCosted.pqSig ι T pqxdhOps I (fun _ _ _ => List ℕ)
+    (fun e => legExprLoopCaps e)
+    (fun _ _ rc rk => rc ++ rk) (fun b _ _ rc rd => legExprLoopCaps b ++ rc ++ rd)
+    (fun e _ _ rn rs => legExprLoopCaps e ++ rn ++ rs) (fun e _ _ rl rr => legExprLoopCaps e ++ rl ++ rr)
+    (fun _ _ => []) (fun _ e => legExprLoopCaps e)
+    (fun K e _ rb => K :: (legExprLoopCaps e ++ rb)) (fun K l _ rp => K :: (legExprLoopCaps l ++ rp))
+    (fun K l _ rp => K :: (legExprLoopCaps l ++ rp)) (fun K l _ rf => K :: (legExprLoopCaps l ++ rf))
+    (fun K l _ mk rp => K :: (legExprLoopCaps l ++ rp ++ legExprLoopCaps mk))
+    (fun K l z _ rf => K :: (legExprLoopCaps l ++ legExprLoopCaps z ++ rf))
+    Γ t c
+
+private theorem compLoopCaps_mapComp_tlAuthPrim {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps primI0 Γ t) :
+    compLoopCaps pqAuthPrimIface (mapComp tlAuthPrim c) = legCompLoopCaps primI0 c := by
+  induction c with
+  | ret e => exact exprLoopCaps_mapExpr e
+  | sample s _ => cases s <;> krfl
+  | query g e => cases g <;> exact exprLoopCaps_mapExpr e
+  | bind _ _ ihc ihk => simp only [mapComp, compLoopCaps, legCompLoopCaps, ihc, ihk]
+  | ite _ _ _ ihc ihd | caseOpt _ _ _ ihc ihd | caseSum _ _ _ ihc ihd =>
+      simp only [mapComp, compLoopCaps, legCompLoopCaps, exprLoopCaps_mapExpr, ihc, ihd]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih
+  | foldM _ _ _ _ ih =>
+      simp only [mapComp, compLoopCaps, legCompLoopCaps, exprLoopCaps_mapExpr, ih]
+
+private noncomputable def legExprLitsLeB (B : ℕ) {Γ : List PT} {t : PT}
+    (e : Expr pqxdhOps Γ t) : Bool :=
+  @Expr.rec _root_.SignalPqxdh.LegacyCosted.pqSig pqxdhOps (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun n => decide (n ≤ B))
+    (fun _ _ ra rb => ra && rb) (fun _ _ ra rb => ra && rb)
+    (fun k _ ra => decide (k ≤ 1024) && ra) (fun k _ ra => decide (k ≤ B) && ra)
+    (fun k _ ra => decide (k ≤ B) && ra) (fun _ _ ra rb => ra && rb)
+    (fun _ _ ra rb => ra && rb) (fun _ ra => ra) (fun _ _ ra rb => ra && rb)
+    (fun _ _ _ rc ra rb => rc && ra && rb) (fun _ _ ra rb => ra && rb)
+    (fun _ ra => ra) (fun _ ra => ra) (fun _ ra => ra) (fun _ ra => ra)
+    true (fun _ ra => ra) (fun _ _ _ re rn rs => re && rn && rs)
+    (fun _ _ _ re rl rr => re && rl && rr) (fun _ _ ra rb => ra && rb)
+    (fun _ _ ra => ra) true (fun _ _ rx rl => rx && rl) (fun _ rl => rl)
+    (fun _ _ rn rl => rn && rl) (fun _ _ _ ra rb => ra && rb)
+    (fun _ _ _ rl rp => rl && rp) (fun _ _ _ rl rp => rl && rp)
+    (fun _ _ _ rl rf => rl && rf) (fun _ _ _ _ rl rz rf => rl && rz && rf)
+    (fun _ ra => ra) (fun _ _ rm ri => rm && ri) (fun _ _ _ rm ri rv => rm && ri && rv)
+    Γ t e
+
+private theorem exprLitsLeB_mapExpr (B : ℕ) {Γ : List PT} {t : PT} (e : Expr pqxdhOps Γ t) :
+    PqAuthRegimeArms.exprLitsLeB B (mapExpr e) = legExprLitsLeB B e := by
+  induction e with
+  | op o _ iha => rcases o with o | o <;> cases o <;> exact iha
+  | _ => simp [mapExpr, PqAuthRegimeArms.exprLitsLeB, legExprLitsLeB, *]
+
+private def legSampLitsLeB (B : ℕ) : _root_.SignalPqxdh.LegacyCosted.PSamp → Bool
+  | .index k => decide (k ≤ B)
+  | _ => true
+
+private noncomputable def legCompLitsLeB {ι : Type} {T : OracleSpec ι}
+    {I : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T}
+    (hsmp : I.smp = _root_.SignalPqxdh.LegacyCosted.pqSamplers) (B : ℕ)
+    {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) : Bool :=
+  @Comp.rec _root_.SignalPqxdh.LegacyCosted.pqSig ι T pqxdhOps I (fun _ _ _ => Bool)
+    (fun e => legExprLitsLeB B e)
+    (fun _ _ rc rk => rc && rk)
+    (fun b _ _ rc rd => legExprLitsLeB B b && rc && rd)
+    (fun e _ _ rn rs => legExprLitsLeB B e && rn && rs)
+    (fun e _ _ rl rr => legExprLitsLeB B e && rl && rr)
+    (fun s _ => legSampLitsLeB B (castLegacySamp hsmp s))
+    (fun _ e => legExprLitsLeB B e)
+    (fun _ e _ rb => legExprLitsLeB B e && rb) (fun _ l _ rp => legExprLitsLeB B l && rp)
+    (fun _ l _ rp => legExprLitsLeB B l && rp) (fun _ l _ rf => legExprLitsLeB B l && rf)
+    (fun _ l _ mk rp => legExprLitsLeB B l && rp && legExprLitsLeB B mk)
+    (fun _ l z _ rf => legExprLitsLeB B l && legExprLitsLeB B z && rf)
+    Γ t c
+
+private theorem compLitsLeBI_mapComp_tlAuthPrim (B : ℕ) {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps primI0 Γ t) :
+    compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim c) = legCompLitsLeB rfl B c := by
+  induction c with
+  | ret e => exact exprLitsLeB_mapExpr B e
+  | sample s _ =>
+      change compLitsLeBI pqAuthPrimIface rfl B (mapSamp aiAuthPrim s) = legSampLitsLeB B s
+      cases s <;> simp [mapSamp, aop, compLitsLeBI, PqAuthRegimeArms.exprLitsLeB, legSampLitsLeB, Expr.v0, Expr.v1, Expr.v2]
+  | query g e => cases g <;> exact exprLitsLeB_mapExpr B e
+  | bind _ _ ihc ihk => simp only [mapComp, compLitsLeBI, legCompLitsLeB, ihc, ihk]
+  | ite _ _ _ ihc ihd | caseOpt _ _ _ ihc ihd | caseSum _ _ _ ihc ihd =>
+      simp only [mapComp, compLitsLeBI, legCompLitsLeB, exprLitsLeB_mapExpr, ihc, ihd]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih
+  | foldM _ _ _ _ ih =>
+      simp only [mapComp, compLitsLeBI, legCompLitsLeB, exprLitsLeB_mapExpr, ih]
+
+@[reducible] private noncomputable def LShp (t : PT) : Type :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun _ => Type)
+    (fun s => match s with | .bytes _ => LinB | .u32 => Unit)
+    Unit BoolAbs NatB (fun _ r => OptTag × r) (fun _ _ r1 r2 => r1 × r2)
+    (fun _ _ r1 r2 => SumTag × r1 × r2) (fun _ r => NatB × r) (fun _ r => r) t
+
+private noncomputable def lToR (t : PT) : LShp t → RShp (embedTy t) :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → RShp (embedTy t))
+    (fun s => match s with | .bytes _ => id | .u32 => id) id id id
+    (fun _ r a => (a.1, r a.2)) (fun _ _ r1 r2 a => (r1 a.1, r2 a.2))
+    (fun _ _ r1 r2 a => (a.1, r1 a.2.1, r2 a.2.2)) (fun _ r a => (a.1, r a.2)) (fun _ r => r) t
+
+private noncomputable def lOfR (t : PT) : RShp (embedTy t) → LShp t :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => RShp (embedTy t) → LShp t)
+    (fun s => match s with | .bytes _ => id | .u32 => id) id id id
+    (fun _ r a => (a.1, r a.2)) (fun _ _ r1 r2 a => (r1 a.1, r2 a.2))
+    (fun _ _ r1 r2 a => (a.1, r1 a.2.1, r2 a.2.2)) (fun _ r a => (a.1, r a.2)) (fun _ r => r) t
+
+private noncomputable def lBot (t : PT) : LShp t :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig LShp
+    (fun s => match s with | .bytes _ => LinB.const 0 | .u32 => ()) () BoolAbs.bot (NatB.const 0)
+    (fun _ r => (OptTag.bot, r)) (fun _ _ r1 r2 => (r1, r2))
+    (fun _ _ r1 r2 => (SumTag.bot, r1, r2)) (fun _ r => (NatB.const 0, r)) (fun _ r => r) t
+
+private noncomputable def lJoin (t : PT) : LShp t → LShp t → LShp t :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → LShp t → LShp t)
+    (fun s => match s with | .bytes _ => LinB.join | .u32 => fun _ _ => ())
+    (fun _ _ => ()) BoolAbs.join NatB.join
+    (fun _ r a b => (OptTag.join a.1 b.1, r a.2 b.2))
+    (fun _ _ r1 r2 a b => (r1 a.1 b.1, r2 a.2 b.2))
+    (fun _ _ r1 r2 a b => (SumTag.join a.1 b.1, r1 a.2.1 b.2.1, r2 a.2.2 b.2.2))
+    (fun _ r a b => (NatB.join a.1 b.1, r a.2 b.2)) (fun _ r => r) t
+
+private noncomputable def lLe (t : PT) : LShp t → LShp t → Bool :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → LShp t → Bool)
+    (fun s => match s with | .bytes _ => LinB.le | .u32 => fun _ _ => true)
+    (fun _ _ => true) PqAuthRegimeDomain.boolLeB NatB.le
+    (fun _ r a b => PqAuthRegimeDomain.optLeB a.1 b.1 && r a.2 b.2)
+    (fun _ _ r1 r2 a b => r1 a.1 b.1 && r2 a.2 b.2)
+    (fun _ _ r1 r2 a b => PqAuthRegimeDomain.sumLeB a.1 b.1 && r1 a.2.1 b.2.1 && r2 a.2.2 b.2.2)
+    (fun _ r a b => NatB.le a.1 b.1 && r a.2 b.2) (fun _ r => r) t
+
+private noncomputable def lLeStep (t : PT) : LShp t → LShp t → Bool :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → LShp t → Bool)
+    (fun s => match s with | .bytes _ => LinB.le | .u32 => fun _ _ => true)
+    (fun _ _ => true) PqAuthRegimeDomain.boolLeB NatB.leStep
+    (fun _ r a b => PqAuthRegimeDomain.optLeB a.1 b.1 && r a.2 b.2)
+    (fun _ _ r1 r2 a b => r1 a.1 b.1 && r2 a.2 b.2)
+    (fun _ _ r1 r2 a b => PqAuthRegimeDomain.sumLeB a.1 b.1 && r1 a.2.1 b.2.1 && r2 a.2.2 b.2.2)
+    (fun _ r a b => NatB.leStep a.1 b.1 && r a.2 b.2) (fun _ r => r) t
+
+private noncomputable def lBumpI (d : ℕ) (t : PT) : LShp t → LShp t :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → LShp t)
+    (fun s => match s with | .bytes _ => id | .u32 => id) id id (NatB.bumpI d)
+    (fun _ r a => (a.1, r a.2)) (fun _ _ r1 r2 a => (r1 a.1, r2 a.2))
+    (fun _ _ r1 r2 a => (a.1, r1 a.2.1, r2 a.2.2)) (fun _ r a => (NatB.bumpI d a.1, r a.2))
+    (fun _ r => r) t
+
+private noncomputable def lBumpDiff (t : PT) : LShp t → LShp t → LShp t :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → LShp t → LShp t)
+    (fun s => match s with | .bytes _ => fun _ a => a | .u32 => fun _ _ => ())
+    (fun _ _ => ()) (fun _ b => b) NatB.bumpDiff
+    (fun _ r s a => (a.1, r s.2 a.2)) (fun _ _ r1 r2 s a => (r1 s.1 a.1, r2 s.2 a.2))
+    (fun _ _ r1 r2 s a => (a.1, r1 s.2.1 a.2.1, r2 s.2.2 a.2.2))
+    (fun _ r s a => (NatB.bumpDiff s.1 a.1, r s.2 a.2)) (fun _ r => r) t
+
+private noncomputable def lCollapseI (tag : FuelTag) (t : PT) : LShp t → LShp t :=
+  @Ty.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun t => LShp t → LShp t)
+    (fun s => match s with | .bytes _ => id | .u32 => id) id id (FuelTag.collapseI tag)
+    (fun _ r a => (a.1, r a.2)) (fun _ _ r1 r2 a => (r1 a.1, r2 a.2))
+    (fun _ _ r1 r2 a => (a.1, r1 a.2.1, r2 a.2.2)) (fun _ r a => (FuelTag.collapseI tag a.1, r a.2))
+    (fun _ r => r) t
+
+private theorem lToR_ofR (t : PT) (x : RShp (embedTy t)) : lToR t (lOfR t x) = x := by
+  induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact Prod.ext rfl (ih x.2)
+  | prod _ _ ih1 ih2 => exact Prod.ext (ih1 x.1) (ih2 x.2)
+  | sum _ _ ih1 ih2 => exact Prod.ext rfl (Prod.ext (ih1 x.2.1) (ih2 x.2.2))
+  | list _ ih => exact Prod.ext rfl (ih x.2)
+  | tbl _ ih => exact ih x
+
+private theorem lToR_bot (t : PT) : lToR t (lBot t) = rBot (embedTy t) := by
+  rw [← rBot_eq]; induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact Prod.ext rfl ih
+  | prod _ _ ih1 ih2 => exact Prod.ext ih1 ih2
+  | sum _ _ ih1 ih2 => exact Prod.ext rfl (Prod.ext ih1 ih2)
+  | list _ ih => exact Prod.ext rfl ih
+  | tbl _ ih => exact ih
+
+private theorem lToR_join (t : PT) (a b : LShp t) :
+    lToR t (lJoin t a b) = rJoin (embedTy t) (lToR t a) (lToR t b) := by
+  rw [← rJoin_eq]; induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact Prod.ext rfl (ih a.2 b.2)
+  | prod _ _ ih1 ih2 => exact Prod.ext (ih1 a.1 b.1) (ih2 a.2 b.2)
+  | sum _ _ ih1 ih2 => exact Prod.ext rfl (Prod.ext (ih1 a.2.1 b.2.1) (ih2 a.2.2 b.2.2))
+  | list _ ih => exact Prod.ext rfl (ih a.2 b.2)
+  | tbl _ ih => exact ih a b
+
+private theorem lLe_toR (t : PT) (a b : LShp t) :
+    rLe (embedTy t) (lToR t a) (lToR t b) = lLe t a b := by
+  rw [← rLe_eq]; induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact congrArg (PqAuthRegimeDomain.optLeB a.1 b.1 && ·) (ih a.2 b.2)
+  | prod _ _ ih1 ih2 => exact congrArg₂ (· && ·) (ih1 a.1 b.1) (ih2 a.2 b.2)
+  | sum _ _ ih1 ih2 =>
+      exact congrArg₂ (· && ·)
+        (congrArg (PqAuthRegimeDomain.sumLeB a.1 b.1 && ·) (ih1 a.2.1 b.2.1)) (ih2 a.2.2 b.2.2)
+  | list _ ih => exact congrArg (NatB.le a.1 b.1 && ·) (ih a.2 b.2)
+  | tbl _ ih => exact ih a b
+
+private theorem lLe_toR_ofR (t : PT) (a : LShp t) (b : RShp (embedTy t)) :
+    RShp.le (embedTy t) (lToR t a) b = lLe t a (lOfR t b) := by
+  rw [rLe_eq]; conv_lhs => rw [← lToR_ofR t b]
+  exact lLe_toR t a (lOfR t b)
+
+private theorem lLeStep_toR (t : PT) (a b : LShp t) :
+    rLeStep (embedTy t) (lToR t a) (lToR t b) = lLeStep t a b := by
+  rw [← rLeStep_eq]; induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact congrArg (PqAuthRegimeDomain.optLeB a.1 b.1 && ·) (ih a.2 b.2)
+  | prod _ _ ih1 ih2 => exact congrArg₂ (· && ·) (ih1 a.1 b.1) (ih2 a.2 b.2)
+  | sum _ _ ih1 ih2 =>
+      exact congrArg₂ (· && ·)
+        (congrArg (PqAuthRegimeDomain.sumLeB a.1 b.1 && ·) (ih1 a.2.1 b.2.1)) (ih2 a.2.2 b.2.2)
+  | list _ ih => exact congrArg (NatB.leStep a.1 b.1 && ·) (ih a.2 b.2)
+  | tbl _ ih => exact ih a b
+
+private theorem lToR_bumpI (d : ℕ) (t : PT) (a : LShp t) :
+    lToR t (lBumpI d t a) = rBumpI d (embedTy t) (lToR t a) := by
+  rw [← rBumpI_eq]; induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact Prod.ext rfl (ih a.2)
+  | prod _ _ ih1 ih2 => exact Prod.ext (ih1 a.1) (ih2 a.2)
+  | sum _ _ ih1 ih2 => exact Prod.ext rfl (Prod.ext (ih1 a.2.1) (ih2 a.2.2))
+  | list _ ih => exact Prod.ext rfl (ih a.2)
+  | tbl _ ih => exact ih a
+
+private theorem lToR_bumpDiff (t : PT) (s a : LShp t) :
+    lToR t (lBumpDiff t s a) = rBumpDiff (embedTy t) (lToR t s) (lToR t a) := by
+  rw [← rBumpDiff_eq]; induction t with
+  | base s' => cases s' <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact Prod.ext rfl (ih s.2 a.2)
+  | prod _ _ ih1 ih2 => exact Prod.ext (ih1 s.1 a.1) (ih2 s.2 a.2)
+  | sum _ _ ih1 ih2 => exact Prod.ext rfl (Prod.ext (ih1 s.2.1 a.2.1) (ih2 s.2.2 a.2.2))
+  | list _ ih => exact Prod.ext rfl (ih s.2 a.2)
+  | tbl _ ih => exact ih s a
+
+private theorem lToR_collapseI (tag : FuelTag) (t : PT) (a : LShp t) :
+    lToR t (lCollapseI tag t a) = rCollapseI tag (embedTy t) (lToR t a) := by
+  rw [← rCollapseI_eq]; induction t with
+  | base s => cases s <;> rfl
+  | unit | bool | nat => rfl
+  | opt _ ih => exact Prod.ext rfl (ih a.2)
+  | prod _ _ ih1 ih2 => exact Prod.ext (ih1 a.1) (ih2 a.2)
+  | sum _ _ ih1 ih2 => exact Prod.ext rfl (Prod.ext (ih1 a.2.1) (ih2 a.2.2))
+  | list _ ih => exact Prod.ext rfl (ih a.2)
+  | tbl _ ih => exact ih a
+
+private inductive LEnv : List PT → Type
+  | nil : LEnv []
+  | cons {t Γ} : LShp t → LEnv Γ → LEnv (t :: Γ)
+
+private noncomputable def lEnvGet {Γ : List PT} {t : PT} (ε : LEnv Γ) (v : Var Γ t) : LShp t :=
+  @Var.rec _root_.SignalPqxdh.LegacyCosted.pqSig (fun Γ t _ => LEnv Γ → LShp t)
+    (fun {_ _} ε => match ε with | .cons a _ => a)
+    (fun {_ _ _} _ ih ε => match ε with | .cons _ ε' => ih ε') Γ t v ε
+
+private noncomputable def lEnvNoI {Γ : List PT} (ε : LEnv Γ) : Bool :=
+  @LEnv.rec (fun _ _ => Bool) true
+    (fun {t _} a _ ih => lLe t a (lCollapseI (.const 0) t a) && ih) Γ ε
+
+private noncomputable def lEnvToR : ∀ {Γ : List PT}, LEnv Γ → REnv (embedCtx Γ)
+  | _, .nil => .nil
+  | _, .cons a ε => .cons (lToR _ a) (lEnvToR ε)
+
+private theorem lEnvGet_toR {Γ : List PT} {t : PT} (ε : LEnv Γ) (v : Var Γ t) :
+    rEnvGet (lEnvToR ε) (embedVar v) = lToR t (lEnvGet ε v) := by
+  rw [← rEnvGet_eq]; induction v with
+  | zero => cases ε; rfl
+  | succ _ ih => cases ε; exact ih _
+
+private theorem lEnvNoI_toR {Γ : List PT} (ε : LEnv Γ) :
+    rEnvNoI (lEnvToR ε) = lEnvNoI ε := by
+  rw [← rEnvNoI_eq]; induction ε with
+  | nil => rfl
+  | cons a ε ih => simp only [lEnvToR, REnv.noI, lEnvNoI, ih, rLe_eq, rCollapseI_eq, ← lToR_collapseI, lLe_toR]
+
+private noncomputable def legOpEval :
+    (o : pqxdhOps.Op) → LShp (pqxdhOps.dom o) → Option (LShp (pqxdhOps.cod o) × WorkP)
+  | .inl (.lit w v), a => PqAuthRegimeDomain.pqOpEval (.pbytesLit w v) a
+  | .inl (.cat m n), a => PqAuthRegimeDomain.pqOpEval (.pbytesCat m n) a
+  | .inl (.cons b w), a => PqAuthRegimeDomain.pqOpEval (.pbytesCons b w) a
+  | .inl (.widen w d), a => PqAuthRegimeDomain.pqOpEval (.pbytesWiden w d) a
+  | .inl (.takeK w k), a => PqAuthRegimeDomain.pqOpEval (.pbytesTakeK w k) a
+  | .inl (.take w), a => PqAuthRegimeDomain.pqOpEval (.pbytesTake w) a
+  | .inl (.drop w), a => PqAuthRegimeDomain.pqOpEval (.pbytesDrop w) a
+  | .inl (.len w), a => PqAuthRegimeDomain.pqOpEval (.pbytesLen w) a
+  | .inl (.eq m n), a => PqAuthRegimeDomain.pqOpEval (.pbytesEq m n) a
+  | .inl .varint, a => PqAuthRegimeDomain.pqOpEval .pbVarint a
+  | .inr (.lit k), a => PqAuthRegimeDomain.pqOpEval (.pu32Lit k) a
+  | .inr .ofNat, a => PqAuthRegimeDomain.pqOpEval .pu32OfNat a
+  | .inr .toNat, a => PqAuthRegimeDomain.pqOpEval .pu32ToNat a
+  | .inr .eq, a => PqAuthRegimeDomain.pqOpEval .pu32Eq a
+
+private noncomputable def evalLegExprRec (litNat : Bool) {Γ : List PT} {t : PT}
+    (e : Expr pqxdhOps Γ t) : List FuelTag → LEnv Γ → Option (LShp t × WorkP × List FuelTag) :=
+  @Expr.rec _root_.SignalPqxdh.LegacyCosted.pqSig pqxdhOps
+    (fun Γ t _ => List FuelTag → LEnv Γ → Option (LShp t × WorkP × List FuelTag))
+    (fun v ts ε => some (lEnvGet ε v, WorkP.zero, ts))
+    (fun ts _ => some ((), WorkP.zero, ts))
+    (fun b ts _ => some (BoolAbs.ofBool b, WorkP.zero, ts))
+    (fun k ts _ => some (if litNat then (if k ≤ 1024 then NatB.const k else NatB.ofN) else NatB.ofN, WorkP.zero, ts))
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 ε
+      let s := sa.add sb; if s.fitsOk then some (s, wa.add wb, ts2) else none)
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (_, wb, ts2) ← fb ts1 ε; some (sa, wa.add wb, ts2))
+    (fun _ _ fa ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let s := sa.smul 1024; if s.fitsOk then some (s, wa, ts1) else none)
+    (fun _ _ fa ts ε => fa ts ε) (fun _ _ fa ts ε => fa ts ε)
+    (fun _ _ fa fb ts ε => do
+      let (_, wa, ts1) ← fa ts ε; let (_, wb, ts2) ← fb ts1 ε; some (BoolAbs.top, wa.add wb, ts2))
+    (fun _ _ fa fb ts ε => do
+      let (_, wa, ts1) ← fa ts ε; let (_, wb, ts2) ← fb ts1 ε; some (BoolAbs.top, wa.add wb, ts2))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some (BoolAbs.not sa, wa, ts1))
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 ε; some (BoolAbs.and sa sb, wa.add wb, ts2))
+    (fun {_ t} _ _ _ fc fa fb ts ε => do
+      let (sc, wc, ts1) ← fc ts ε; let (sa, wa, ts2) ← fa ts1 ε; let (sb, wb, ts3) ← fb ts2 ε
+      match sc with
+      | BoolAbs.bot => some (lBot t, wc, ts3) | _ => some (lJoin t sa sb, wc.add (wa.join wb), ts3))
+    (fun _ _ fa fb ts ε => do
+      let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 ε; some ((sa, sb), wa.add wb, ts2))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some (sa.1, wa, ts1))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some (sa.2, wa, ts1))
+    (fun {_ _ b} _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some ((SumTag.inl, sa, lBot b), wa, ts1))
+    (fun {_ a _} _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some ((SumTag.inr, lBot a, sa), wa, ts1))
+    (fun {_ a} ts _ => some ((OptTag.none, lBot a), WorkP.zero, ts))
+    (fun _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; some ((OptTag.some, sa), wa, ts1))
+    (fun {_ _ t} _ _ _ fe fn fs ts ε => do
+      let ((tg, ae), we, ts1) ← fe ts ε; let (sn, wn, ts2) ← fn ts1 ε; let (ss, ws, ts3) ← fs ts2 (.cons ae ε)
+      match tg with
+      | .bot => some (lBot t, we, ts3) | .none => some (sn, we.add wn, ts3)
+      | .some => some (ss, we.add ws, ts3) | .any => some (lJoin t sn ss, we.add (wn.join ws), ts3))
+    (fun {_ _ _ t} _ _ _ fe fl fr ts ε => do
+      let ((tg, al, ar), we, ts1) ← fe ts ε; let (sl, wl, ts2) ← fl ts1 (.cons al ε); let (sr, wr, ts3) ← fr ts2 (.cons ar ε)
+      match tg with
+      | .bot => some (lBot t, we, ts3) | .inl => some (sl, we.add wl, ts3)
+      | .inr => some (sr, we.add wr, ts3) | .any => some (lJoin t sl sr, we.add (wl.join wr), ts3))
+    (fun _ _ fa fb ts ε => do let (sa, wa, ts1) ← fa ts ε; let (sb, wb, ts2) ← fb ts1 (.cons sa ε); some (sb, wa.add wb, ts2))
+    (fun o _ fa ts ε => do let (sa, wa, ts1) ← fa ts ε; let (s', wo) ← legOpEval o sa; some (s', wa.add wo, ts1))
+    (fun {_ a} ts _ => some ((NatB.const 0, lBot a), WorkP.zero, ts))
+    (fun {_ a} _ _ fx fl ts ε => do
+      let (sx, wx, ts1) ← fx ts ε; let ((ll, sl), wl, ts2) ← fl ts1 ε
+      let ll' := ll.add (NatB.const 1)
+      if ll'.fitsOk then some ((ll', lJoin a sx sl), wx.add wl, ts2) else none)
+    (fun _ fl ts ε => do let ((ll, _), wl, ts1) ← fl ts ε; some (ll, wl, ts1))
+    (fun _ _ fn fl ts ε => do
+      let (_, wn, ts1) ← fn ts ε; let ((ll, sl), wl, ts2) ← fl ts1 ε; some ((ll, sl), wn.add wl, ts2))
+    (fun {_ a} _ _ _ fa fb ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sa), wa, ts1) ← fa ts0 ε; let ((_, sb), wb, ts2) ← fb ts1 ε
+      some ((tg.toNatB, lJoin a sa sb), wa.add wb, ts2))
+    (fun _ _ _ fl fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← fl ts0 ε; let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some ((OptTag.any, sl), wl.add wt, ts2))
+    (fun _ _ _ fl fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← fl ts0 ε; let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some (BoolAbs.top, wl.add wt, ts2))
+    (fun _ _ _ fl ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((ll, sl), wl, ts1) ← fl ts0 ε; let (sf, wf, ts2) ← ff ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wf; some ((ll, sf), wl.add wt, ts2))
+    (fun {_ _ b} _ _ _ _ fl fz ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← fl ts0 ε; let (sz, wz, ts2) ← fz ts1 ε
+      let (sf1, wf1, ts3) ← ff ts2 (.cons sl (.cons sz ε))
+      if lLe b sf1 sz then let wt ← WorkP.mulTag tg wf1; some (sz, (wl.add wz).add wt, ts3)
+      else
+        let inv0 := lJoin b sz sf1
+        let (sf2, wf2, _) ← ff ts2 (.cons sl (.cons inv0 ε))
+        if lLe b sf2 inv0 then let wt ← WorkP.mulTag tg wf2; some (inv0, (wl.add wz).add wt, ts3)
+        else if lEnvNoI (.cons sl ε) then
+          let invI := lBumpDiff b sf2 inv0
+          let (sf3, wf3, _) ← ff ts2 (.cons sl (.cons invI ε))
+          if lLeStep b sf3 invI then
+            let wt ← WorkP.mulTag tg wf3; some (lCollapseI tg b invI, (wl.add wz).add wt, ts3)
+          else none
+        else none)
+    (fun _ fa ts ε => fa ts ε)
+    (fun _ _ fm fi ts ε => do let (sm, wm, ts1) ← fm ts ε; let (_, wi, ts2) ← fi ts1 ε; some (sm, wm.add wi, ts2))
+    (fun {_ t} _ _ _ fm fi fv ts ε => do
+      let (sm, wm, ts1) ← fm ts ε; let (_, wi, ts2) ← fi ts1 ε; let (sv, wv, ts3) ← fv ts2 ε
+      some (lJoin t sm sv, (wm.add wi).add wv, ts3))
+    Γ t e
+
+private theorem evalExprRec_op_step (litNat : Bool) {Γ : List (Ty pqAtomicSig)}
+    (o : pqAtomicOps.Op) (a : Expr pqAtomicOps Γ (pqAtomicOps.dom o))
+    (ts : List FuelTag) (ε : REnv Γ)
+    (ra : Option (RShp (pqAtomicOps.dom o) × WorkP × List FuelTag))
+    {g : RShp (pqAtomicOps.dom o) → RShp (pqAtomicOps.dom o)}
+    {h : RShp (pqAtomicOps.cod o) → RShp (pqAtomicOps.cod o)}
+    (hA : evalExprRecF litNat ts ε a = ra.map (fun (r : _ × WorkP × List FuelTag) => (g r.1, r.2)))
+    (hg : ∀ x, g x = x) (hh : ∀ y, h y = y) :
+    evalExprRecF litNat ts ε (.op o a) =
+      (do let (sa, wa, ts1) ← ra
+          let (s', wo) ← PqAuthRegimeDomain.pqOpEval o sa
+          some (s', wa.add wo, ts1)).map (fun (r : _ × WorkP × List FuelTag) => (h r.1, r.2)) := by
+  rw [evalExprRec_op, hA]
+  rcases ra with _ | ⟨sa, wa, ts1⟩
+  · rfl
+  · exact op_step_eq (PqAuthRegimeDomain.pqOpEval o) g h hg hh sa wa ts1
+
+private theorem evalExprRec_mapOpExpr (litNat : Bool) {Γ : List PT}
+    (o : pqxdhOps.Op) (a : Expr pqxdhOps Γ (pqxdhOps.dom o)) (ts : List FuelTag) (ε : LEnv Γ)
+    (hA : evalExprRecF litNat ts (lEnvToR ε) (mapExpr a) =
+      (evalLegExprRec litNat a ts ε).map (fun (r : _ × WorkP × List FuelTag) => (lToR (pqxdhOps.dom o) r.1, r.2))) :
+    evalExprRecF litNat ts (lEnvToR ε) (mapOpExpr o (mapExpr a)) =
+      (do let (sa, wa, ts1) ← evalLegExprRec litNat a ts ε
+          let (s', wo) ← legOpEval o sa
+          some (s', wa.add wo, ts1)).map
+        (fun (r : _ × WorkP × List FuelTag) => (lToR (pqxdhOps.cod o) r.1, r.2)) := by
+  rcases o with o | o
+  · cases o with
+    | lit w v => refine evalExprRec_op_step litNat (.pbytesLit w v) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | cat m n => refine evalExprRec_op_step litNat (.pbytesCat m n) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | cons b w => refine evalExprRec_op_step litNat (.pbytesCons b w) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | widen w d => refine evalExprRec_op_step litNat (.pbytesWiden w d) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | takeK w k => refine evalExprRec_op_step litNat (.pbytesTakeK w k) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | take w => refine evalExprRec_op_step litNat (.pbytesTake w) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | drop w => refine evalExprRec_op_step litNat (.pbytesDrop w) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | len w => refine evalExprRec_op_step litNat (.pbytesLen w) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | eq m n => refine evalExprRec_op_step litNat (.pbytesEq m n) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | varint => refine evalExprRec_op_step litNat .pbVarint (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+  · cases o with
+    | lit k => refine evalExprRec_op_step litNat (.pu32Lit k) (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | ofNat => refine evalExprRec_op_step litNat .pu32OfNat (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | toNat => refine evalExprRec_op_step litNat .pu32ToNat (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+    | eq => refine evalExprRec_op_step litNat .pu32Eq (mapExpr a) ts (lEnvToR ε) (evalLegExprRec litNat a ts ε) hA ?_ ?_ <;> (intro _; rfl)
+
+private theorem evalExprRec_mapExpr (litNat : Bool) {Γ : List PT} {t : PT}
+    (e : Expr pqxdhOps Γ t) (ts : List FuelTag) (ε : LEnv Γ) :
+    evalExprRecF litNat ts (lEnvToR ε) (mapExpr e) =
+      (evalLegExprRec litNat e ts ε).map (fun (r : _ × WorkP × List FuelTag) => (lToR t r.1, r.2)) := by
+  induction e generalizing ts with
+  | var v => exact congrArg (fun x => some (x, WorkP.zero, ts)) (lEnvGet_toR ε v)
+  | unit | bool _ | nat _ => rfl
+  | none => exact congrArg (fun x => some ((OptTag.none, x), WorkP.zero, ts)) (lToR_bot _).symm
+  | nil => exact congrArg (fun x => some ((NatB.const 0, x), WorkP.zero, ts)) (lToR_bot _).symm
+  | divK _ _ iha | modK _ _ iha | tconst _ iha => exact iha ts ε
+  | op o a iha => exact evalExprRec_mapOpExpr litNat o a ts ε (iha ts ε)
+  | add _ _ iha ihb =>
+      exact opt_bind_congr_map (iha ts ε) fun sa wa ts1 =>
+        opt_bind_congr_map (ihb ts1 ε) fun sb wb ts2 => by
+          have hIf : ∀ b : Bool, (if b = true then some (sa.add sb, wa.add wb, ts2) else none) =
+              (if b = true then some (sa.add sb, wa.add wb, ts2) else none).map (fun (r : _ × WorkP × List FuelTag) => (lToR .nat r.1, r.2)) :=
+            fun b => by cases b <;> rfl
+          exact hIf (sa.add sb).fitsOk
+  | mulK _ _ iha =>
+      exact opt_bind_congr_map (iha ts ε) fun sa wa ts1 => by
+        have hIf : ∀ b : Bool, (if b = true then some (sa.smul 1024, wa, ts1) else none) =
+            (if b = true then some (sa.smul 1024, wa, ts1) else none).map (fun (r : _ × WorkP × List FuelTag) => (lToR .nat r.1, r.2)) :=
+          fun b => by cases b <;> rfl
+        exact hIf (sa.smul 1024).fitsOk
+  | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb | pair _ _ iha ihb
+  | take _ _ iha ihb | tget _ _ iha ihb =>
+      exact opt_bind_congr_map (iha ts ε) fun _ _ ts1 => opt_bind_congr_map (ihb ts1 ε) fun _ _ _ => rfl
+  | not _ iha | fst _ iha | snd _ iha | some _ iha | len _ iha =>
+      exact opt_bind_congr_map (iha ts ε) fun _ _ _ => rfl
+  | inl _ iha =>
+      exact opt_bind_congr_map (iha ts ε) fun sa wa ts1 =>
+        congrArg (fun x => some ((SumTag.inl, lToR _ sa, x), wa, ts1)) (lToR_bot _).symm
+  | inr _ iha =>
+      exact opt_bind_congr_map (iha ts ε) fun sa wa ts1 =>
+        congrArg (fun x => some ((SumTag.inr, x, lToR _ sa), wa, ts1)) (lToR_bot _).symm
+  | letE _ _ iha ihb =>
+      exact opt_bind_congr_map (iha ts ε) fun sa _ ts1 => opt_bind_congr_map (ihb ts1 (.cons sa ε)) fun _ _ _ => rfl
+  | ite _ _ _ ihc iha ihb =>
+      exact opt_bind_congr_map (ihc ts ε) fun sc _ ts1 =>
+        opt_bind_congr_map (iha ts1 ε) fun _ _ ts2 =>
+          opt_bind_congr_map (ihb ts2 ε) fun _ _ _ => by
+            dsimp only; rw [show lToR .bool sc = sc from rfl]
+            cases sc <;> simp only [Option.map, lToR_bot, lToR_join]
+  | caseOpt _ _ _ ihe ihn ihs =>
+      exact opt_bind_congr_map (ihe ts ε) fun p _ ts1 => by
+        rcases p with ⟨tg, ae⟩; dsimp only
+        rw [show lToR (.opt _) (tg, ae) = (tg, lToR _ ae) from rfl]
+        exact opt_bind_congr_map (ihn ts1 ε) fun _ _ ts2 =>
+          opt_bind_congr_map (ihs ts2 (.cons ae ε)) fun _ _ _ => by
+            dsimp only; cases tg <;> simp only [Option.map, lToR_bot, lToR_join]
+  | caseSum _ _ _ ihe ihl ihr =>
+      exact opt_bind_congr_map (ihe ts ε) fun p _ ts1 => by
+        rcases p with ⟨tg, al, ar⟩; dsimp only
+        rw [show lToR (.sum _ _) (tg, al, ar) = (tg, lToR _ al, lToR _ ar) from rfl]
+        exact opt_bind_congr_map (ihl ts1 (.cons al ε)) fun _ _ ts2 =>
+          opt_bind_congr_map (ihr ts2 (.cons ar ε)) fun _ _ _ => by
+            dsimp only; cases tg <;> simp only [Option.map, lToR_bot, lToR_join]
+  | cons x l ihx ihl =>
+      change (do let (sx, wx, ts1) ← evalExprRecF litNat ts (lEnvToR ε) (mapExpr x)
+                 let ((ll, sl), wl, ts2) ← evalExprRecF litNat ts1 (lEnvToR ε) (mapExpr l)
+                 let ll' := ll.add (NatB.const 1)
+                 if ll'.fitsOk then some ((ll', rJoin _ sx sl), wx.add wl, ts2) else none) =
+             (do let (sx, wx, ts1) ← evalLegExprRec litNat x ts ε
+                 let ((ll, sl), wl, ts2) ← evalLegExprRec litNat l ts1 ε
+                 let ll' := ll.add (NatB.const 1)
+                 if ll'.fitsOk then some ((ll', lJoin _ sx sl), wx.add wl, ts2) else none).map
+               (fun (r : _ × WorkP × List FuelTag) => (lToR (.list _) r.1, r.2))
+      exact opt_bind_congr_map (ihx ts ε) fun sx wx ts1 =>
+        opt_bind_congr_map (ihl ts1 ε) fun p wl ts2 => by
+          rcases p with ⟨ll, sl⟩; dsimp only
+          rw [show lToR (.list _) (ll, sl) = (ll, lToR _ sl) from rfl]
+          split
+          · exact congrArg (fun y => some ((ll.add (NatB.const 1), y), wx.add wl, ts2)) (lToR_join _ sx sl).symm
+          · rfl
+  | appendL _ _ _ iha ihb =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (iha ts0 ε) fun ⟨_, sa⟩ wa ts1 =>
+        opt_bind_congr_map (ihb ts1 ε) fun ⟨_, sb⟩ wb ts2 =>
+          congrArg (fun y => some ((tg.toNatB, y), wa.add wb, ts2)) (lToR_join _ sa sb).symm
+  | findB _ _ _ ihl ihp =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (ihl ts0 ε) fun ⟨_, sl⟩ wl ts1 =>
+        opt_bind_congr_map (ihp ts1 (.cons sl ε)) fun _ wp ts2 => by dsimp only; cases WorkP.mulTag tg wp <;> rfl
+  | anyB _ _ _ ihl ihp =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (ihl ts0 ε) fun ⟨_, sl⟩ wl ts1 =>
+        opt_bind_congr_map (ihp ts1 (.cons sl ε)) fun _ wp ts2 => by dsimp only; cases WorkP.mulTag tg wp <;> rfl
+  | mapB _ _ _ ihl ihf =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (ihl ts0 ε) fun ⟨_, sl⟩ wl ts1 =>
+        opt_bind_congr_map (ihf ts1 (.cons sl ε)) fun _ wf ts2 => by dsimp only; cases WorkP.mulTag tg wf <;> rfl
+  | foldrB _ _ _ _ ihl ihz ihf =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (ihl ts0 ε) fun p wl ts1 => by
+        rcases p with ⟨ll, sl⟩; dsimp only
+        rw [show lToR (.list _) (ll, sl) = (ll, lToR _ sl) from rfl]
+        exact opt_bind_congr_map (ihz ts1 ε) fun sz wz ts2 =>
+          opt_bind_congr_map (ihf ts2 (.cons sl (.cons sz ε))) fun sf1 wf1 ts3 => by
+            dsimp only; rw [lLe_toR]; split
+            · cases WorkP.mulTag tg wf1 <;> rfl
+            · rw [← lToR_join]
+              exact opt_bind_congr_map (ihf ts2 (.cons sl (.cons (lJoin _ sz sf1) ε))) fun sf2 wf2 _ => by
+                dsimp only; rw [lLe_toR]; split
+                · cases WorkP.mulTag tg wf2 <;> rfl
+                · have hnoI : rEnvNoI (.cons (lToR _ sl) (lEnvToR ε)) = lEnvNoI (.cons sl ε) := lEnvNoI_toR (.cons sl ε)
+                  rw [hnoI]; split
+                  · rw [← lToR_bumpDiff]
+                    exact opt_bind_congr_map (ihf ts2 (.cons sl (.cons (lBumpDiff _ sf2 (lJoin _ sz sf1)) ε))) fun sf3 wf3 _ => by
+                      dsimp only; rw [lLeStep_toR]; split
+                      · cases WorkP.mulTag tg wf3 with
+                        | none => rfl
+                        | some wt => exact congrArg (fun y => some (y, (wl.add wz).add wt, ts3)) (lToR_collapseI tg _ _).symm
+                      · rfl
+                  · rfl
+  | tset _ _ _ ihm ihi ihv =>
+      exact opt_bind_congr_map (ihm ts ε) fun sm wm ts1 =>
+        opt_bind_congr_map (ihi ts1 ε) fun _ wi ts2 =>
+          opt_bind_congr_map (ihv ts2 ε) fun sv wv ts3 =>
+            congrArg (fun y => some (y, (wm.add wi).add wv, ts3)) (lToR_join _ sm sv).symm
+
+private noncomputable def legSmpEval :
+    (s : _root_.SignalPqxdh.LegacyCosted.PSamp) → Option (LShp s.ty × WorkP)
+  | .bool => some (BoolAbs.top, WorkP.const 6)
+  | .index _ => some (NatB.ofN, WorkP.const 6)
+  | .bytes32 => some (LinB.const 32, WorkP.const 1442)
+  | .random64 => some (LinB.const 64, WorkP.const 5382)
+  | .drKey96 => some ((LinB.const 32, (LinB.const 32, LinB.const 32)), WorkP.const 4326)
+  | .msgKeys80 => some ((LinB.const 32, (LinB.const 32, LinB.const 16)), WorkP.const 60724)
+
+private theorem evalCompR_mapSamp_prim (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (litNat : Bool)
+    {Γ : List (Ty pqAtomicSig)} (ts : List FuelTag) (ε : REnv Γ)
+    (s : _root_.SignalPqxdh.LegacyCosted.PSamp) :
+    evalCompRec pqAuthPrimIface H litNat (mapSamp aiAuthPrim s) ts ε =
+      (legSmpEval s).map (fun (r : _ × WorkP) => (lToR s.ty r.1, r.2, ts)) := by
+  rcases H with ⟨smp, qry⟩; dsimp only at hSmp; subst hSmp
+  cases s <;> krfl
+
+private noncomputable def legPrimQryEval (H : RIfHooks pqAuthPrimIface) :
+    (g : primI0.Tag) → LShp (primI0.dom g) → Option (LShp (primI0.cod g) × WorkP)
+  | .x25519, a => H.qryEval (.inl .x25519) a
+  | .x25519Base, a => H.qryEval (.inl .x25519Base) a
+  | .isCanonical, a => H.qryEval (.inl .isCanonical) a
+  | .pow8, a => H.qryEval (.inl .pow8) a
+  | .sigPkGen, a => H.qryEval (.inl .sigPkGen) a
+  | .sigSign m, a => H.qryEval (.inl (.sigSign m)) a
+  | .sigVerify m, a => H.qryEval (.inl (.sigVerify m)) a
+  | .kemKeyGen, a => H.qryEval (.inl .kemKeyGen) a
+  | .kemEncaps, a => H.qryEval (.inl .kemEncaps) a
+  | .kemDecaps, a => H.qryEval (.inl .kemDecaps) a
+  | .hkdfDerive96 w, a => H.qryEval (.inl (.hkdfDerive96 w)) a
+  | .rootCreateChain, a => H.qryEval (.inr .rootCreateChain) a
+  | .chainKdfSeed, a => H.qryEval (.inr .chainKdfSeed) a
+  | .chainKdfNext, a => H.qryEval (.inr .chainKdfNext) a
+  | .spqrInitSend p c, a => H.qryEval (.inr (.spqrInitSend p c)) a
+  | .spqrInitRecv p c, a => H.qryEval (.inr (.spqrInitRecv p c)) a
+  | .deriveMsgKeys s, a => H.qryEval (.inr (.deriveMsgKeys s)) a
+  | .aeadEnc a' m c, a => H.qryEval (.inr (.aeadEnc a' m c)) a
+  | .aeadDec a' c m, a => H.qryEval (.inr (.aeadDec a' c m)) a
+
+private noncomputable def evalLegCompRec {ι : Type} {T : OracleSpec ι}
+    (I : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T)
+    (hsmp : I.smp = _root_.SignalPqxdh.LegacyCosted.pqSamplers)
+    (qryEval : (g : I.Tag) → LShp (I.dom g) → Option (LShp (I.cod g) × WorkP))
+    (litNat : Bool) {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) :
+    List FuelTag → LEnv Γ → Option (LShp t × WorkP × List FuelTag) :=
+  @Comp.rec _root_.SignalPqxdh.LegacyCosted.pqSig ι T pqxdhOps I
+    (fun Γ t _ => List FuelTag → LEnv Γ → Option (LShp t × WorkP × List FuelTag))
+    (fun e ts ε => evalLegExprRec litNat e ts ε)
+    (fun _ _ fc fk ts ε => do
+      let (sc, wc, ts1) ← fc ts ε; let (sk, wk, ts2) ← fk ts1 (.cons sc ε); some (sk, wc.add wk, ts2))
+    (fun {_ t} b _ _ fc fd ts ε => do
+      let (sb, wb, ts1) ← evalLegExprRec litNat b ts ε; let (sc, wc, ts2) ← fc ts1 ε; let (sd, wd, ts3) ← fd ts2 ε
+      match sb with
+      | BoolAbs.bot => some (lBot t, wb, ts3) | BoolAbs.tt => some (sc, wb.add wc, ts3)
+      | BoolAbs.ff => some (sd, wb.add wd, ts3) | BoolAbs.top => some (lJoin t sc sd, wb.add (wc.join wd), ts3))
+    (fun {_ _ t} e _ _ fn fs ts ε => do
+      let ((tg, ae), we, ts1) ← evalLegExprRec litNat e ts ε; let (sn, wn, ts2) ← fn ts1 ε
+      let (ss, ws, ts3) ← fs ts2 (.cons ae ε)
+      match tg with
+      | .bot => some (lBot t, we, ts3) | .none => some (sn, we.add wn, ts3)
+      | .some => some (ss, we.add ws, ts3) | .any => some (lJoin t sn ss, we.add (wn.join ws), ts3))
+    (fun {_ _ _ t} e _ _ fl fr ts ε => do
+      let ((tg, al, ar), we, ts1) ← evalLegExprRec litNat e ts ε
+      let (sl, wl, ts2) ← fl ts1 (.cons al ε); let (sr, wr, ts3) ← fr ts2 (.cons ar ε)
+      match tg with
+      | .bot => some (lBot t, we, ts3) | .inl => some (sl, we.add wl, ts3)
+      | .inr => some (sr, we.add wr, ts3) | .any => some (lJoin t sl sr, we.add (wl.join wr), ts3))
+    (fun s _ ts _ => do
+      let s' := castLegacySamp hsmp s; let (so, ws) ← legSmpEval s'
+      some (castLegacySamp_ty hsmp s ▸ so, ws, ts))
+    (fun g e ts ε => do
+      let (se, we, ts1) ← evalLegExprRec litNat e ts ε; let (so, wq) ← qryEval g se; some (so, we.add wq, ts1))
+    (fun {_ t} _ e _ fb ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let (se, we, ts1) ← evalLegExprRec litNat e ts0 ε
+      let (sb1, wb1, ts2) ← fb ts1 (.cons se ε)
+      if lLe t sb1 se then let wt ← WorkP.mulTag tg wb1; some (se, we.add wt, ts2)
+      else
+        let inv0 := lJoin t se sb1
+        let (sb2, wb2, _) ← fb ts1 (.cons inv0 ε)
+        if lLe t sb2 inv0 then let wt ← WorkP.mulTag tg wb2; some (inv0, we.add wt, ts2)
+        else if lEnvNoI ε then
+          let invI := lBumpI 2 t inv0
+          let (sb3, wb3, _) ← fb ts1 (.cons invI ε)
+          if lLeStep t sb3 invI then let wt ← WorkP.mulTag tg wb3; some (lCollapseI tg t invI, we.add wt, ts2)
+          else none
+        else none)
+    (fun _ l _ fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← evalLegExprRec litNat l ts0 ε
+      let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some ((OptTag.any, sl), wl.add wt, ts2))
+    (fun _ l _ fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← evalLegExprRec litNat l ts0 ε
+      let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wp; some (BoolAbs.top, wl.add wt, ts2))
+    (fun _ l _ ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((ll, sl), wl, ts1) ← evalLegExprRec litNat l ts0 ε
+      let (sf, wf, ts2) ← ff ts1 (.cons sl ε)
+      let wt ← WorkP.mulTag tg wf; some ((ll, sf), wl.add wt, ts2))
+    (fun {_ a} _ l _ mk fp ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((ll, sl), wl, ts1) ← evalLegExprRec litNat l ts0 ε
+      let (_, wp, ts2) ← fp ts1 (.cons sl ε)
+      let (sm, wm, ts3) ← evalLegExprRec litNat mk ts2 (.cons sl ε)
+      if lLe a sm sl then let wt ← WorkP.mulTag tg (wp.add wm); some ((BoolAbs.top, (ll, sl)), wl.add wt, ts3)
+      else
+        let sj := lJoin a sl sm
+        let (_, wp2, _) ← fp ts1 (.cons sj ε)
+        let (sm2, wm2, _) ← evalLegExprRec litNat mk ts2 (.cons sj ε)
+        if lLe a sm2 sj then let wt ← WorkP.mulTag tg (wp2.add wm2); some ((BoolAbs.top, (ll, sj)), wl.add wt, ts3)
+        else none)
+    (fun {_ _ u} _ l z _ ff ts ε => do
+      let (tg, ts0) ← PqAuthRegimeExpr.popTag ts
+      let ((_, sl), wl, ts1) ← evalLegExprRec litNat l ts0 ε
+      let (sz, wz, ts2) ← evalLegExprRec litNat z ts1 ε
+      let (sf1, wf1, ts3) ← ff ts2 (.cons sl (.cons sz ε))
+      if lLe u sf1 sz then let wt ← WorkP.mulTag tg wf1; some (sz, (wl.add wz).add wt, ts3)
+      else
+        let inv0 := lJoin u sz sf1
+        let (sf2, wf2, _) ← ff ts2 (.cons sl (.cons inv0 ε))
+        if lLe u sf2 inv0 then let wt ← WorkP.mulTag tg wf2; some (inv0, (wl.add wz).add wt, ts3)
+        else if lEnvNoI (.cons sl ε) then
+          let invI := lBumpI 2 u inv0
+          let (sf3, wf3, _) ← ff ts2 (.cons sl (.cons invI ε))
+          if lLeStep u sf3 invI then
+            let wt ← WorkP.mulTag tg wf3; some (lCollapseI tg u invI, (wl.add wz).add wt, ts3)
+          else none
+        else none)
+    Γ t c
+
+private theorem evalCompRec_query_step {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T)
+    (H : RIfHooks I) (litNat : Bool) {Γ : List (Ty pqAtomicSig)}
+    (g : I.Tag) (e : Expr pqAtomicOps Γ (I.dom g)) (ts : List FuelTag) (ε : REnv Γ)
+    (re : Option (RShp (I.dom g) × WorkP × List FuelTag))
+    {fDom : RShp (I.dom g) → RShp (I.dom g)} {fCod : RShp (I.cod g) → RShp (I.cod g)}
+    (hE : evalExprRecF litNat ts ε e = re.map (fun (r : _ × WorkP × List FuelTag) => (fDom r.1, r.2)))
+    (hDom : ∀ x, fDom x = x) (hCod : ∀ y, fCod y = y) :
+    evalCompRecF I H litNat ts ε (.query g e) =
+      (do let (se, we, ts1) ← re
+          let (so, wq) ← H.qryEval g se
+          some (so, we.add wq, ts1)).map (fun (r : _ × WorkP × List FuelTag) => (fCod r.1, r.2)) := by
+  rw [evalCompRec_query, hE]
+  rcases re with _ | ⟨se, we, ts1⟩
+  · rfl
+  · exact op_step_eq (H.qryEval g) fDom fCod hDom hCod se we ts1
+
+private theorem evalCompRec_mapQuery_prim (H : RIfHooks pqAuthPrimIface) (litNat : Bool)
+    {Γ : List PT} (g : primI0.Tag) (e : Expr pqxdhOps Γ (primI0.dom g)) (ts : List FuelTag) (ε : LEnv Γ) :
+    evalCompRecF pqAuthPrimIface H litNat ts (lEnvToR ε) (tlAuthPrim.mapQuery g (mapExpr e)) =
+      (do let (se, we, ts1) ← evalLegExprRec litNat e ts ε
+          let (so, wq) ← legPrimQryEval H g se; some (so, we.add wq, ts1)).map
+        (fun (r : _ × WorkP × List FuelTag) => (lToR (primI0.cod g) r.1, r.2)) := by
+  cases g with
+  | x25519 => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .x25519) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | x25519Base => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .x25519Base) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | isCanonical => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .isCanonical) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | pow8 => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .pow8) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | sigPkGen => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .sigPkGen) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | sigSign m => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl (.sigSign m)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | sigVerify m => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl (.sigVerify m)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | kemKeyGen => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .kemKeyGen) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | kemEncaps => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .kemEncaps) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | kemDecaps => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl .kemDecaps) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | hkdfDerive96 w => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inl (.hkdfDerive96 w)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | rootCreateChain => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr .rootCreateChain) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | chainKdfSeed => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr .chainKdfSeed) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | chainKdfNext => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr .chainKdfNext) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | spqrInitSend p c => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr (.spqrInitSend p c)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | spqrInitRecv p c => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr (.spqrInitRecv p c)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | deriveMsgKeys s => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr (.deriveMsgKeys s)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | aeadEnc a m c => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr (.aeadEnc a m c)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+  | aeadDec a c m => refine evalCompRec_query_step pqAuthPrimIface H litNat (.inr (.aeadDec a c m)) (mapExpr e) ts (lEnvToR ε) (evalLegExprRec litNat e ts ε) (evalExprRec_mapExpr litNat e ts ε) ?_ ?_ <;> (intro _; rfl)
+
+private theorem evalCompRec_mapComp_tlAuthPrim (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (litNat : Bool)
+    {Γ : List PT} {t : PT} (c : Comp pqxdhOps primI0 Γ t) (ts : List FuelTag) (ε : LEnv Γ) :
+    evalCompRecF pqAuthPrimIface H litNat ts (lEnvToR ε) (mapComp tlAuthPrim c) =
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) litNat c ts ε).map (fun (r : _ × WorkP × List FuelTag) => (lToR t r.1, r.2)) := by
+  induction c generalizing ts with
+  | ret e => exact evalExprRec_mapExpr litNat e ts ε
+  | sample s _ =>
+      change evalCompRec pqAuthPrimIface H litNat (mapSamp aiAuthPrim s) ts (lEnvToR ε) =
+        (do let (so, ws) ← legSmpEval s; some (so, ws, ts)).map (fun (r : _ × WorkP × List FuelTag) => (lToR s.ty r.1, r.2))
+      rw [evalCompR_mapSamp_prim H hSmp litNat ts (lEnvToR ε) s]
+      cases legSmpEval s <;> rfl
+  | query g e => exact evalCompRec_mapQuery_prim H litNat g e ts ε
+  | bind _ _ ihc ihk =>
+      exact opt_bind_congr_map (ihc ts ε) fun sc _ ts1 => opt_bind_congr_map (ihk ts1 (.cons sc ε)) fun _ _ _ => rfl
+  | ite b _ _ ihc ihd =>
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat b ts ε) fun sb _ ts1 =>
+        opt_bind_congr_map (ihc ts1 ε) fun _ _ ts2 =>
+          opt_bind_congr_map (ihd ts2 ε) fun _ _ _ => by
+            dsimp only; rw [show lToR .bool sb = sb from rfl]
+            cases sb <;> simp only [Option.map, lToR_bot, lToR_join]
+  | caseOpt e _ _ ihn ihs =>
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat e ts ε) fun p _ ts1 => by
+        rcases p with ⟨tg, ae⟩; dsimp only
+        rw [show lToR (.opt _) (tg, ae) = (tg, lToR _ ae) from rfl]
+        exact opt_bind_congr_map (ihn ts1 ε) fun _ _ ts2 =>
+          opt_bind_congr_map (ihs ts2 (.cons ae ε)) fun _ _ _ => by
+            dsimp only; cases tg <;> simp only [Option.map, lToR_bot, lToR_join]
+  | caseSum e _ _ ihl ihr =>
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat e ts ε) fun p _ ts1 => by
+        rcases p with ⟨tg, al, ar⟩; dsimp only
+        rw [show lToR (.sum _ _) (tg, al, ar) = (tg, lToR _ al, lToR _ ar) from rfl]
+        exact opt_bind_congr_map (ihl ts1 (.cons al ε)) fun _ _ ts2 =>
+          opt_bind_congr_map (ihr ts2 (.cons ar ε)) fun _ _ _ => by
+            dsimp only; cases tg <;> simp only [Option.map, lToR_bot, lToR_join]
+  | iter _ e _ ihb =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat e ts0 ε) fun se we ts1 =>
+        opt_bind_congr_map (ihb ts1 (.cons se ε)) fun sb1 wb1 ts2 => by
+          dsimp only; rw [lLe_toR]
+          cases lLe _ sb1 se
+          · rw [← lToR_join]
+            exact opt_bind_congr_map (ihb ts1 (.cons (lJoin _ se sb1) ε)) fun sb2 wb2 _ => by
+              dsimp only; rw [lLe_toR]
+              cases lLe _ sb2 (lJoin _ se sb1)
+              · rw [lEnvNoI_toR]
+                cases lEnvNoI ε
+                · rfl
+                · rw [← lToR_bumpI]
+                  exact opt_bind_congr_map (ihb ts1 (.cons (lBumpI 2 _ (lJoin _ se sb1)) ε)) fun sb3 wb3 _ => by
+                    dsimp only; rw [lLeStep_toR]
+                    cases lLeStep _ sb3 (lBumpI 2 _ (lJoin _ se sb1))
+                    · rfl
+                    · cases WorkP.mulTag tg wb3 with
+                      | none => rfl
+                      | some wt => exact congrArg (fun y => some (y, we.add wt, ts2)) (lToR_collapseI tg _ _).symm
+              · cases WorkP.mulTag tg wb2 <;> rfl
+          · cases WorkP.mulTag tg wb1 <;> rfl
+  | findM _ l _ ihp | anyM _ l _ ihp | mapM _ l _ ihp =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat l ts0 ε) fun p _ ts1 => by
+        rcases p with ⟨ll, sl⟩; dsimp only
+        rw [show lToR (.list _) (ll, sl) = (ll, lToR _ sl) from rfl]
+        exact opt_bind_congr_map (ihp ts1 (.cons sl ε)) fun _ wp _ => by dsimp only; cases WorkP.mulTag tg wp <;> rfl
+  | consumeFirstM _ l _ mk ihp =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat l ts0 ε) fun p wl ts1 => by
+        rcases p with ⟨ll, sl⟩; dsimp only
+        rw [show lToR (.list _) (ll, sl) = (ll, lToR _ sl) from rfl]
+        exact opt_bind_congr_map (ihp ts1 (.cons sl ε)) fun _ wp ts2 =>
+          opt_bind_congr_map (evalExprRec_mapExpr litNat mk ts2 (.cons sl ε)) fun sm wm ts3 => by
+            dsimp only; rw [lLe_toR]
+            cases lLe _ sm sl
+            · rw [← lToR_join]
+              exact opt_bind_congr_map (ihp ts1 (.cons (lJoin _ sl sm) ε)) fun _ wp2 _ =>
+                opt_bind_congr_map (evalExprRec_mapExpr litNat mk ts2 (.cons (lJoin _ sl sm) ε)) fun sm2 wm2 _ => by
+                  dsimp only; rw [lLe_toR]
+                  cases lLe _ sm2 (lJoin _ sl sm)
+                  · rfl
+                  · cases WorkP.mulTag tg (wp2.add wm2) <;> rfl
+            · cases WorkP.mulTag tg (wp.add wm) <;> rfl
+  | foldM _ l z _ ihf =>
+      refine opt_bind_congr_pop fun ⟨tg, ts0⟩ => ?_
+      exact opt_bind_congr_map (evalExprRec_mapExpr litNat l ts0 ε) fun p wl ts1 => by
+        rcases p with ⟨ll, sl⟩; dsimp only
+        rw [show lToR (.list _) (ll, sl) = (ll, lToR _ sl) from rfl]
+        exact opt_bind_congr_map (evalExprRec_mapExpr litNat z ts1 ε) fun sz wz ts2 =>
+          opt_bind_congr_map (ihf ts2 (.cons sl (.cons sz ε))) fun sf1 wf1 ts3 => by
+            dsimp only; rw [lLe_toR]
+            cases lLe _ sf1 sz
+            · rw [← lToR_join]
+              exact opt_bind_congr_map (ihf ts2 (.cons sl (.cons (lJoin _ sz sf1) ε))) fun sf2 wf2 _ => by
+                dsimp only; rw [lLe_toR]
+                cases lLe _ sf2 (lJoin _ sz sf1)
+                · have hnoI : rEnvNoI (.cons (lToR _ sl) (lEnvToR ε)) = lEnvNoI (.cons sl ε) := lEnvNoI_toR (.cons sl ε)
+                  rw [hnoI]
+                  cases lEnvNoI (.cons sl ε)
+                  · rfl
+                  · rw [← lToR_bumpI]
+                    exact opt_bind_congr_map (ihf ts2 (.cons sl (.cons (lBumpI 2 _ (lJoin _ sz sf1)) ε))) fun sf3 wf3 _ => by
+                      dsimp only; rw [lLeStep_toR]
+                      cases lLeStep _ sf3 (lBumpI 2 _ (lJoin _ sz sf1))
+                      · rfl
+                      · cases WorkP.mulTag tg wf3 with
+                        | none => rfl
+                        | some wt => exact congrArg (fun y => some (y, (wl.add wz).add wt, ts3)) (lToR_collapseI tg _ _).symm
+                · cases WorkP.mulTag tg wf2 <;> rfl
+            · cases WorkP.mulTag tg wf1 <;> rfl
+
+private theorem evalCompR_rawPrimLift1 {a b : PT} (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (ts : List FuelTag)
+    (s : RShp (embedTy a)) (c : Comp pqxdhOps primI0 [a] b) :
+    evalCompR pqAuthPrimIface H true ts (.cons s .nil) (rawPrimLift1 c) =
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil)).map
+        (fun r => (lToR b r.1, r.2)) := by
+  have hEnv : lEnvToR (.cons (lOfR a s) .nil) = .cons s .nil := by simp only [lEnvToR, lToR_ofR]
+  rw [← hEnv, evalCompR_eq_rec]
+  exact evalCompRec_mapComp_tlAuthPrim H hSmp true c ts (.cons (lOfR a s) .nil)
+
+private noncomputable def checkWp1L {t : PT} (outS : LShp t) (c0 c1 c2 c3 : ℕ) :
+    Option (LShp t × WorkP × List FuelTag) → Bool
+  | some (s, wp, []) => lLe t s outS && PqAuthRegimeArms.wpOk c0 c1 c2 c3 wp
+  | _ => false
+
+private noncomputable def checkWpML {t : PT} (outS : LShp t) (c0 cM cOn cRo cCap : ℕ) :
+    Option (LShp t × WorkP × List FuelTag) → Bool
+  | some (s, wp, []) => lLe t s outS && PqAuthRegimeArms.wpOkM c0 cM cOn cRo cCap wp
+  | _ => false
+
+private noncomputable def checkHon1L {t : PT} (outS : LShp t) :
+    Option (LShp t × WorkP × List FuelTag) → Bool
+  | some (s, _, []) => lLe t s outS
+  | _ => false
+
+private noncomputable def checkShortL {t : PT} : Option (LShp t × WorkP × List FuelTag) → Bool
+  | some (_, _, []) => true
+  | _ => false
+
+private noncomputable def checkFinL (c0 cOn cOn2 : ℕ) :
+    Option (LShp .bool × WorkP × List FuelTag) → Bool
+  | some (_, wp, []) => PqAuthRegimeArms.wpOkFin c0 cOn cOn2 wp
+  | _ => false
+
+private theorem checkWp1_rawPrimLift1 {a b : PT} (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (c : Comp pqxdhOps primI0 [a] b)
+    (ts : List FuelTag) (s : RShp (embedTy a)) (outS : RShp (embedTy b)) (c0 c1 c2 c3 : ℕ)
+    (h : checkWp1L (lOfR b outS) c0 c1 c2 c3
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil)) = true) :
+    checkWp1 outS c0 c1 c2 c3
+      (evalCompR pqAuthPrimIface H true ts (.cons s .nil) (rawPrimLift1 c)) = true := by
+  rw [evalCompR_rawPrimLift1 H hSmp ts s c]
+  generalize evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil) = r at h ⊢
+  rcases r with _ | ⟨x, wp, _ | ⟨_, _⟩⟩ <;> simp [checkWp1, checkWp1L, lLe_toR_ofR] at h ⊢; exact h
+
+private theorem checkWpM_rawPrimLift1 {a b : PT} (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (c : Comp pqxdhOps primI0 [a] b)
+    (ts : List FuelTag) (s : RShp (embedTy a)) (outS : RShp (embedTy b)) (c0 cM cOn cRo cCap : ℕ)
+    (h : checkWpML (lOfR b outS) c0 cM cOn cRo cCap
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil)) = true) :
+    checkWpM outS c0 cM cOn cRo cCap
+      (evalCompR pqAuthPrimIface H true ts (.cons s .nil) (rawPrimLift1 c)) = true := by
+  rw [evalCompR_rawPrimLift1 H hSmp ts s c]
+  generalize evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil) = r at h ⊢
+  rcases r with _ | ⟨x, wp, _ | ⟨_, _⟩⟩ <;> simp [checkWpM, checkWpML, lLe_toR_ofR] at h ⊢; exact h
+
+private theorem checkHon1_rawPrimLift1 {a b : PT} (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (c : Comp pqxdhOps primI0 [a] b)
+    (ts : List FuelTag) (s : RShp (embedTy a)) (outS : RShp (embedTy b))
+    (h : checkHon1L (lOfR b outS)
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil)) = true) :
+    checkHon1 outS
+      (evalCompR pqAuthPrimIface H true ts (.cons s .nil) (rawPrimLift1 c)) = true := by
+  rw [evalCompR_rawPrimLift1 H hSmp ts s c]
+  generalize evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil) = r at h ⊢
+  rcases r with _ | ⟨x, wp, _ | ⟨_, _⟩⟩ <;> simp [checkHon1, checkHon1L, lLe_toR_ofR] at h ⊢; exact h
+
+private theorem checkShort_rawPrimLift1 {a b : PT} (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (c : Comp pqxdhOps primI0 [a] b)
+    (ts : List FuelTag) (s : RShp (embedTy a))
+    (h : checkShortL
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil)) = true) :
+    checkShort (evalCompR pqAuthPrimIface H true ts (.cons s .nil) (rawPrimLift1 c)) = true := by
+  rw [evalCompR_rawPrimLift1 H hSmp ts s c]
+  generalize evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil) = r at h ⊢
+  rcases r with _ | ⟨x, wp, _ | ⟨_, _⟩⟩ <;> simp [checkShort, checkShortL] at h ⊢
+
+private theorem checkFin_rawPrimLift1 {a : PT} (H : RIfHooks pqAuthPrimIface)
+    (hSmp : H.smpEval = authAtomicSmpEval) (c : Comp pqxdhOps primI0 [a] .bool)
+    (ts : List FuelTag) (s : RShp (embedTy a)) (c0 cOn cOn2 : ℕ)
+    (h : checkFinL c0 cOn cOn2
+      (evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil)) = true) :
+    checkFin c0 cOn cOn2
+      (evalCompR pqAuthPrimIface H true ts (.cons s .nil) (rawPrimLift1 c)) = true := by
+  rw [evalCompR_rawPrimLift1 H hSmp ts s c]
+  generalize evalLegCompRec primI0 rfl (legPrimQryEval H) true c ts (.cons (lOfR a s) .nil) = r at h ⊢
+  rcases r with _ | ⟨x, wp, _ | ⟨_, _⟩⟩ <;> simp [checkFin, checkFinL] at h ⊢; exact h
+
+private theorem compQPred_of_queriesIn {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {U : I.Tag → Prop} {p : I.Tag → Bool} (h : ∀ g, U g → p g = true)
+    {Γ t} (c : Comp pqAtomicOps I Γ t)
+    (hc : Computational.Proofs.WordRAM.Compile.CompCompileOn.QueriesIn U c) :
+    compQPred p c = true := by
+  induction c with
+  | ret _ | sample _ _ => rfl
+  | query g _ => exact h g hc
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      simp only [compQPred, Bool.and_eq_true]; exact ⟨ih1 hc.1, ih2 hc.2⟩
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih hc
+
+private theorem authPTagInRangeB_of_prop (g : _root_.SignalPqxdh.Costed.AuthPTag)
+    (h : Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.AuthPTagInRange tightWidths g) :
+    authPTagInRangeB tightWidths g = true := by
+  rcases g with g | g <;> cases g <;>
+    simp only [Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.AuthPTagInRange,
+      authPTagInRangeB, decide_eq_true_eq] at h ⊢ <;> exact h
+
+end FastRecEval
+
 private theorem eval_cpaInitLeg_dom (S : Setup) (qTot : ℕ) :
     checkWp1 ((), (m5StShpW n0N, cpaMetaShp n0N)) 900000 0 0 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true [] (.cons () .nil)
-        (rawPrimLift1 (m5CpaInitLegC S qTot))) = true := by krfl
+        (rawPrimLift1 (m5CpaInitLegC S qTot))) = true :=
+  checkWp1_rawPrimLift1 pqPrimHooksDom rfl (m5CpaInitLegC S qTot) [] () _ _ _ _ _ (by krfl)
 
 private theorem eval_cpaInitLeg_hon (S : Setup) (qTot : ℕ) :
     checkHon1 ((), (cpaM5StShpH n0N, cpaMetaShp n0N))
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true [] (.cons () .nil)
-        (rawPrimLift1 (m5CpaInitLegC S qTot))) = true := by krfl
+        (rawPrimLift1 (m5CpaInitLegC S qTot))) = true :=
+  checkHon1_rawPrimLift1 pqPrimHooksHonest rfl (m5CpaInitLegC S qTot) [] () _ (by krfl)
 
 private theorem eval_cpaInitTail_dom :
     checkWp1 ((), ((m5StShpW n0N, roBothAvlShpW n0N), cpaMetaShp n0N)) 700000 0 0 0
@@ -476,94 +1932,113 @@ private theorem eval_cpaInitTail_hon :
 private theorem eval_cpaChDone_dom :
     checkWp1 (t := m5CpaChOutAtomTy) (bC 0, (bC 0, bC 0)) 30000000 0 0 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true [] (.cons () .nil)
-        (rawPrimLift1 m5CpaChDoneLegC)) = true := by krfl
+        (rawPrimLift1 m5CpaChDoneLegC)) = true :=
+  checkWp1_rawPrimLift1 pqPrimHooksDom rfl m5CpaChDoneLegC [] () _ _ _ _ _ (by krfl)
 
 private theorem eval_cpaRes_dom :
     checkWpM cpaResShpW 200000000 10 0 0 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true []
         (env1 ((((m5StShpW n0N, cpaMetaShp n0N), (cpaPayShpW n0N, (.any, bC 145635))),
-          idealShpW n0N))) cpaResCoreC) = true := by krfl
+          idealShpW n0N))) cpaResCoreC) = true :=
+  checkWpM_rawPrimLift1 pqPrimHooksDom rfl m5CpaResumeLegHC [] _ _ _ _ _ _ _ (by krfl)
 
 private theorem eval_cpaRes_short :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true []
       (env1 ((((m5StShpW n0N, cpaMetaShp n0N), (cpaPayShpW n0N, (.any, bC 145635))),
-        idealShpW n0N))) cpaResCoreC) = true := by krfl
+        idealShpW n0N))) cpaResCoreC) = true :=
+  checkShort_rawPrimLift1 pqPrimHooksShort rfl m5CpaResumeLegHC [] _ (by krfl)
 
 private theorem eval_cpaRes_hon (S : Setup) :
     checkHon1 (cpaResShpH S)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true []
         (env1 ((((cpaM5StShpH n0N, cpaMetaShp n0N), (cpaPayShpH n0N, (.any, LinB.mk 24 1))),
-          cpaIdealShpH n0N))) cpaResCoreC) = true := by krfl
+          cpaIdealShpH n0N))) cpaResCoreC) = true :=
+  checkHon1_rawPrimLift1 pqPrimHooksHonest rfl m5CpaResumeLegHC [] _ _ (by krfl)
 
 private theorem eval_cpaFin_dom (S : Setup) (K : ℕ) :
     checkFin 1000 72000000 1000000
       (evalCompR pqAuthPrimIface pqPrimHooksDom true tsFin
-        (env1 (m5StShpW n0N, (BoolAbs.top, BoolAbs.top))) (cpaFinCoreC S K)) = true := by krfl
+        (env1 (m5StShpW n0N, (BoolAbs.top, BoolAbs.top))) (cpaFinCoreC S K)) = true :=
+  checkFin_rawPrimLift1 pqPrimHooksDom rfl (finalizeAuthM5ClosedKC false S K) tsFin _ _ _ _ (by krfl)
 
 private theorem eval_cpaFin_short (S : Setup) (K : ℕ) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true tsFin
-      (env1 (m5StShpW n0N, (BoolAbs.top, BoolAbs.top))) (cpaFinCoreC S K)) = true := by krfl
+      (env1 (m5StShpW n0N, (BoolAbs.top, BoolAbs.top))) (cpaFinCoreC S K)) = true :=
+  checkShort_rawPrimLift1 pqPrimHooksShort rfl (finalizeAuthM5ClosedKC false S K) tsFin _ (by krfl)
 
 private theorem eval_cpaSendPre_dom (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkWpM cpaPreOutShpW 3860000000 500 140000000 230000 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true tsSend
         (env1 ((((m5StShpW n0N, cpaMetaShp n0N), sendShM), idealShpW n0N)))
-        (cpaSendPreCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaSendPreCoreC S K_on K_ro opk)) = true :=
+  checkWpM_rawPrimLift1 pqPrimHooksDom rfl (m5CpaSendPreClosedHC S K_on K_ro opk) tsSend _ _ _ _ _ _ _ (by cases opk <;> krfl)
 
 private theorem eval_cpaSendPre_short (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true tsSend
       (env1 ((((m5StShpW n0N, cpaMetaShp n0N), sendShM), idealShpW n0N)))
-      (cpaSendPreCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+      (cpaSendPreCoreC S K_on K_ro opk)) = true :=
+  checkShort_rawPrimLift1 pqPrimHooksShort rfl (m5CpaSendPreClosedHC S K_on K_ro opk) tsSend _ (by cases opk <;> krfl)
 
 private theorem eval_cpaSendPre_hon (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkHon1 (cpaPreOutShpH S)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true tsSend
         (env1 ((((cpaM5StShpH n0N, cpaMetaShp n0N), sendShH), cpaIdealShpH n0N)))
-        (cpaSendPreCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaSendPreCoreC S K_on K_ro opk)) = true :=
+  checkHon1_rawPrimLift1 pqPrimHooksHonest rfl (m5CpaSendPreClosedHC S K_on K_ro opk) tsSend _ _ (by cases opk <;> krfl)
 
 private theorem eval_cpaSendPost_dom (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkWp1 cpaResShpW 3910000000 140000000 230000 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true tsSend
         (env1 ((((m5StShpW n0N, cpaMetaShp n0N), sendShW), idealShpW n0N)))
-        (cpaSendPostCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaSendPostCoreC S K_on K_ro opk)) = true :=
+  checkWp1_rawPrimLift1 pqPrimHooksDom rfl (m5CpaSendPostClosedHC S K_on K_ro opk) tsSend _ _ _ _ _ _ (by cases opk <;> krfl)
 
 private theorem eval_cpaSendPost_short (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true tsSend
       (env1 ((((m5StShpW n0N, cpaMetaShp n0N), sendShW), idealShpW n0N)))
-      (cpaSendPostCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+      (cpaSendPostCoreC S K_on K_ro opk)) = true :=
+  checkShort_rawPrimLift1 pqPrimHooksShort rfl (m5CpaSendPostClosedHC S K_on K_ro opk) tsSend _ (by cases opk <;> krfl)
 
 private theorem eval_cpaSendPost_hon (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkHon1 (cpaResShpH S)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true tsSend
         (env1 ((((cpaM5StShpH n0N, cpaMetaShp n0N), sendShH), cpaIdealShpH n0N)))
-        (cpaSendPostCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaSendPostCoreC S K_on K_ro opk)) = true :=
+  checkHon1_rawPrimLift1 pqPrimHooksHonest rfl (m5CpaSendPostClosedHC S K_on K_ro opk) tsSend _ _ (by cases opk <;> krfl)
 
 private theorem eval_cpaRecv_dom (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkWp1 (t := embedTy RSM5) (respOnOutW, m5StShpW nNext) 2600000000 900000000 200000 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true (tsRecv opk)
         (env1 (((m5StShpW n0N, recvShW), idealShpW n0N)))
-        (cpaRecvCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaRecvCoreC S K_on K_ro opk)) = true :=
+  checkWp1_rawPrimLift1 pqPrimHooksDom rfl (m5CpaRecvClosedHC S K_on K_ro opk) (tsRecv opk) _ _ _ _ _ _ (by cases opk <;> krfl)
 
 private theorem eval_cpaRecv_short (S : Setup) (K_on K_ro : ℕ) (opk : Bool) (i : Fin 3) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true (tsRecv opk)
       (env1 (((m5StShpW n0N, recvSh3 i), idealShpW n0N)))
-      (cpaRecvCoreC S K_on K_ro opk)) = true := by cases opk <;> fin_cases i <;> krfl
+      (cpaRecvCoreC S K_on K_ro opk)) = true :=
+  checkShort_rawPrimLift1 pqPrimHooksShort rfl (m5CpaRecvClosedHC S K_on K_ro opk) (tsRecv opk) _ (by cases opk <;> fin_cases i <;> krfl)
 
 private theorem eval_cpaRecv_hon (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkHon1 (t := embedTy RSM5) (respRecvOutH S, cpaM5StShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true (tsRecv opk)
         (env1 (((cpaM5StShpH n0N, recvShH), cpaIdealShpH n0N)))
-        (cpaRecvCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaRecvCoreC S K_on K_ro opk)) = true :=
+  checkHon1_rawPrimLift1 pqPrimHooksHonest rfl (m5CpaRecvClosedHC S K_on K_ro opk) (tsRecv opk) _ _ (by cases opk <;> krfl)
 
 private theorem eval_cpaRecvShort_hon (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     checkHon1 (t := embedTy RSM5) (respRecvShortKemOutH S, cpaM5StShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true (tsRecv opk)
         (env1 (((cpaM5StShpH n0N, recvShShortH), cpaIdealShpH n0N)))
-        (cpaRecvCoreC S K_on K_ro opk)) = true := by cases opk <;> krfl
+        (cpaRecvCoreC S K_on K_ro opk)) = true :=
+  checkHon1_rawPrimLift1 pqPrimHooksHonest rfl (m5CpaRecvClosedHC S K_on K_ro opk) (tsRecv opk) _ _ (by cases opk <;> krfl)
 
 private theorem eval_m5Corrupt_short (K : ℕ) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true [o1, o1]
-      (.cons (m5StShpW n0N, NatB.ofN) .nil) (cpaBaseC fun mst u => m5CorruptB false K mst u)) = true := by krfl
+      (.cons (m5StShpW n0N, NatB.ofN) .nil) (cpaBaseC fun mst u => m5CorruptB false K mst u)) = true := by
+  unfold cpaBaseC
+  exact checkShort_rawPrimLift1 (a := .prod authM5StateTy .nat) (b := RSM5)
+    pqPrimHooksShort rfl _ [o1, o1] (m5StShpW n0N, NatB.ofN) (by krfl)
 
 private theorem eval_cpaRoBody_dom (cap : ℕ) :
     checkWp2 respOffOutW (m5StShpW nNext, roBothAvlShpW nNext) 600000 0 0 15000000
@@ -603,19 +2078,22 @@ private theorem eval_syncBody_hon (cap : ℕ) :
         (syncBodyC (I := pqAuthPrimIface) cap)) = true := by krfl
 
 private theorem lits_cpaChDone :
-    compLitsLeBI pqAuthPrimIface rfl 4096 (rawPrimLift1 m5CpaChDoneLegC) = true := by krfl
-private theorem lits_cpaRes : compLitsLeBI pqAuthPrimIface rfl 4096 cpaResCoreC = true := by krfl
+    compLitsLeBI pqAuthPrimIface rfl 4096 (rawPrimLift1 m5CpaChDoneLegC) = true := by
+  rw [rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl
+private theorem lits_cpaRes : compLitsLeBI pqAuthPrimIface rfl 4096 cpaResCoreC = true := by
+  rw [cpaResCoreC_eq, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl
 private theorem lits_cpaFin (S : Setup) (K : ℕ) :
-    compLitsLeBI pqAuthPrimIface rfl 4096 (cpaFinCoreC S K) = true := by krfl
+    compLitsLeBI pqAuthPrimIface rfl 4096 (cpaFinCoreC S K) = true := by
+  rw [cpaFinCoreC_eq, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl
 private theorem lits_cpaSendPre (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaSendPreCoreC S K_on K_ro opk) = true := by
-  cases opk <;> krfl
+  rw [cpaSendPreCoreC_eq, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; cases opk <;> krfl
 private theorem lits_cpaSendPost (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaSendPostCoreC S K_on K_ro opk) = true := by
-  cases opk <;> krfl
+  rw [cpaSendPostCoreC_eq, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; cases opk <;> krfl
 private theorem lits_cpaRecv (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaRecvCoreC S K_on K_ro opk) = true := by
-  cases opk <;> krfl
+  rw [cpaRecvCoreC_eq, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; cases opk <;> krfl
 private theorem lits_cpaRoBody (cap : ℕ) :
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaRoBodyC cap) = true := by krfl
 private theorem lits_cpaRoRootBody (cap : ℕ) :
@@ -632,13 +2110,17 @@ private theorem lits_m5Base (K : ℕ) :
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaBaseC fun mst x => m5GenSpkB false K mst x) = true ∧
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaBaseC fun mst x => m5GenOpkB false K mst x) = true ∧
     compLitsLeBI pqAuthPrimIface rfl 4096 (cpaBaseC fun mst sk => m5RegisterB false mst sk) = true :=
-  ⟨by krfl, by krfl, by krfl, by krfl, by krfl⟩
+  ⟨by rw [cpaBaseC, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl,
+   by rw [cpaBaseC, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl,
+   by rw [cpaBaseC, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl,
+   by rw [cpaBaseC, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl,
+   by rw [cpaBaseC, rawPrimLift1, compLitsLeBI_mapComp_tlAuthPrim]; krfl⟩
 
 private theorem lits_cpaInitLeg {S : Setup} {qTot N0 : ℕ}
     (hq : min qTot S.N_send_tot ≤ N0) (hN : 4096 ≤ N0) :
     CompNatLitsOk pqAuthPrimIface N0 (AuthAtomicSmpOk N0) (rawPrimLift1 (m5CpaInitLegC S qTot)) := by
   dsimp only [rawPrimLift1, m5CpaInitLegC, mapComp, CompNatLitsOk, AuthAtomicSmpOk]
-  exact ⟨⟨hq, trivial⟩, compNatLitsOk_of_leBI _ rfl hN _ (by krfl)⟩
+  exact ⟨⟨hq, trivial⟩, compNatLitsOk_of_leBI _ rfl hN _ (by rw [compLitsLeBI_mapComp_tlAuthPrim]; krfl)⟩
 
 private theorem cpa_inRange_all (S : Setup) (b : QueryBudget) :
     compQPred (authPTagInRangeB tightWidths) (aeadCpaM5_1KeyKindProgH S b).init = true ∧
@@ -646,8 +2128,14 @@ private theorem cpa_inRange_all (S : Setup) (b : QueryBudget) :
     compQPred (authPTagInRangeB tightWidths) (aeadCpaM5_1KeyKindProgH S b).chDone = true ∧
     compQPred (authPTagInRangeB tightWidths) (aeadCpaM5_1KeyKindProgH S b).resume = true ∧
     compQPred (authPTagInRangeB tightWidths) (aeadCpaM5_1KeyKindProgH S b).handlePost = true ∧
-    compQPred (authPTagInRangeB tightWidths) (aeadCpaM5_1KeyKindProgH S b).finish = true :=
-  ⟨by krfl, by krfl, by krfl, by krfl, by krfl, by krfl⟩
+    compQPred (authPTagInRangeB tightWidths) (aeadCpaM5_1KeyKindProgH S b).finish = true := by
+  have h := cpaM5H_inRange S b
+  exact ⟨compQPred_of_queriesIn authPTagInRangeB_of_prop _ h.init,
+    compQPred_of_queriesIn authPTagInRangeB_of_prop _ h.handlePre,
+    compQPred_of_queriesIn authPTagInRangeB_of_prop _ h.chDone,
+    compQPred_of_queriesIn authPTagInRangeB_of_prop _ h.resume,
+    compQPred_of_queriesIn authPTagInRangeB_of_prop _ h.handlePost,
+    compQPred_of_queriesIn authPTagInRangeB_of_prop _ h.finish⟩
 
 private def patSend : List CapPat :=
   [.tag o1, .tag o1, .minOnNdh, .minOnNdh, .tag o1, .minOnNdh, .tag o1, .minOnNdh, .tag o1,
@@ -664,22 +2152,27 @@ private def patFin : List CapPat :=
 private theorem capsOk_tsSend (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaSendPreCoreC S F.K_on F.K_ro opk)) tsSend ∧
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaSendPostCoreC S F.K_on F.K_ro opk)) tsSend := by
+  rw [cpaSendPreCoreC_eq, cpaSendPostCoreC_eq, rawPrimLift1, rawPrimLift1,
+    compLoopCaps_mapComp_tlAuthPrim, compLoopCaps_mapComp_tlAuthPrim]
   cases opk <;>
     exact ⟨capsOk_of_patEq (S := S) (ps := patSend) (by krfl) rfl,
       capsOk_of_patEq (S := S) (ps := patSend) (by krfl) rfl⟩
 
 private theorem capsOk_tsRecv (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaRecvCoreC S F.K_on F.K_ro opk)) (tsRecv opk) := by
+  rw [cpaRecvCoreC_eq, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]
   cases opk
   · exact capsOk_of_patEq (S := S) (ps := patRecv false) (by krfl) rfl
   · exact capsOk_of_patEq (S := S) (ps := patRecv true) (by krfl) rfl
 
 private theorem capsOk_tsFin (S : Setup) (F : AuthKindFuels) :
-    CapsOk F (compLoopCaps pqAuthPrimIface (cpaFinCoreC S F.K_on)) tsFin :=
-  capsOk_of_patEq (S := S) (ps := patFin) (by krfl) rfl
+    CapsOk F (compLoopCaps pqAuthPrimIface (cpaFinCoreC S F.K_on)) tsFin := by
+  rw [cpaFinCoreC_eq, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]
+  exact capsOk_of_patEq (S := S) (ps := patFin) (by krfl) rfl
 
 private theorem capsOk_cpaRes (F : AuthKindFuels) :
-    CapsOk F (compLoopCaps pqAuthPrimIface cpaResCoreC) [] := capsOk_of_rawEq (by krfl)
+    CapsOk F (compLoopCaps pqAuthPrimIface cpaResCoreC) [] := by
+  rw [cpaResCoreC_eq, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl)
 
 private theorem capsOk_cpaRoBody (F : AuthKindFuels) :
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaRoBodyC F.K_cap)) [cK, cK] ∧
@@ -696,12 +2189,15 @@ private theorem capsOk_m5Base (F : AuthKindFuels) :
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaBaseC fun mst x => m5GenSpkB false F.K_on mst x)) [o1, o1] ∧
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaBaseC fun mst x => m5GenOpkB false F.K_on mst x)) [o1] ∧
     CapsOk F (compLoopCaps pqAuthPrimIface (cpaBaseC fun mst sk => m5RegisterB false mst sk)) [] :=
-  ⟨capsOk_of_rawEq (by krfl), capsOk_of_rawEq (by krfl), capsOk_of_rawEq (by krfl),
-   capsOk_of_rawEq (by krfl), capsOk_of_rawEq (by krfl)⟩
+  ⟨by rw [cpaBaseC, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl),
+   by rw [cpaBaseC, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl),
+   by rw [cpaBaseC, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl),
+   by rw [cpaBaseC, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl),
+   by rw [cpaBaseC, rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl)⟩
 
 private theorem capsOk_cpaInitLeg (S : Setup) (qTot : ℕ) (F : AuthKindFuels) :
-    CapsOk F (compLoopCaps pqAuthPrimIface (rawPrimLift1 (m5CpaInitLegC S qTot))) [] :=
-  capsOk_of_rawEq (by krfl)
+    CapsOk F (compLoopCaps pqAuthPrimIface (rawPrimLift1 (m5CpaInitLegC S qTot))) [] := by
+  rw [rawPrimLift1, compLoopCaps_mapComp_tlAuthPrim]; exact capsOk_of_rawEq (by krfl)
 
 private theorem cpa_ro_noQ {Γ : List (Ty pqAtomicSig)} (cap : ℕ) :
     compQPred (fun _ => false) (shadowArmC (sh := shA) (cpaM5RoArmC (Γ := Γ) cap)) = true ∧
@@ -954,7 +2450,7 @@ private theorem cpa_offWork_le {S : Setup} {b : QueryBudget} {n : ℕ} :
     600000 + 15000000 * (2 * bits F.K_cap + 2) ≤ cpaOffWorkBound S b n := by
   dsimp only [FK]
   have hBitsQ := ofBudget_bits_K_cap_le S b
-  exact le_min (by clear * - hBitsQ; omega) (by dsimp only [cpaOffWorkBound, authM5CpaSplitNums]; omega)
+  exact le_min (by omega) (by dsimp only [cpaOffWorkBound, authM5CpaSplitNums]; omega)
 
 private theorem mem_gsupp_wireEval_bind {ι : Type} {T : OracleSpec ι} {I : _root_.ReductionDsl.Iface pqAtomicSig T}
     {A : AnsPred I} {Γ : List (Ty pqAtomicSig)} {t₁ t₂ : Ty pqAtomicSig}
@@ -2160,7 +3656,7 @@ private theorem cpa_sendBoth_hon_ne {S : Setup} {b : QueryBudget} {w n k : ℕ}
       trivial trivial rfl rfl (hr2.symm ▸ sat_rshp_le cpaM5StH_le hS.1.1.1) hS.1.1.2
     exact fun p hpv =>
       let ⟨hp1, hp21, hp22⟩ := hSync.2.1 p hpv
-      ⟨by change RespFitR t _; rw [hp1.trans hr1]; exact hNoneFit,
+      ⟨by rw [hp1.trans hr1]; exact hNoneFit,
        hStep ⟨⟨⟨hp21.trans hr2 ▸ sat_rshp_le cpaM5StH_le hS.1.1.1, hp22⟩, hr4⟩,
          hr3.symm ▸ sat_rshp_to_next_noM cpaIdealH_noM cpaIdealH_le hS.2⟩⟩
   · refine gsupp_cpaSendPre_ne_gen (m5CpaSendPreClosedHC S F.K_on F.K_ro opk)
@@ -2175,7 +3671,7 @@ private theorem cpa_sendBoth_hon_ne {S : Setup} {b : QueryBudget} {w n k : ℕ}
       trivial trivial rfl rfl (h2.symm ▸ sat_rshp_le cpaM5StH_le hS.1.1.1) hS.1.1.2
     exact ⟨u, hzu, fun p hpv =>
       let ⟨hp1, hp21, hp22⟩ := hSync.2.1 p hpv
-      ⟨by change RespFitR t _; rw [hp1.trans h1]; exact hNoneFit,
+      ⟨by rw [hp1.trans h1]; exact hNoneFit,
        hStep ⟨⟨⟨hp21.trans h2 ▸ sat_rshp_le cpaM5StH_le hS.1.1.1, hp22⟩, h4⟩,
          h3.symm ▸ sat_rshp_to_next_noM cpaIdealH_noM cpaIdealH_le hS.2⟩⟩⟩
 

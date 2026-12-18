@@ -1678,7 +1678,7 @@ private theorem findRev_min_keok (k q Wc : ℕ) (hPt : ∀ p : Pt, (BitCodec.enc
     all_goals try first | exact True.intro |
       (simp only [Fits, Nat.zero_add, Nat.zero_max, Nat.max_zero, Nat.max_self,
         Nat.add_sub_cancel_left, Nat.mul_one] at hFq ⊢; omega)
-    all_goals exact hg
+    exact hg
   case hdyn =>
     intro ρ h _; match ρ, h with
     | .cons x .nil, ⟨_, _, ⟨_, hR⟩, _⟩ =>
@@ -1700,7 +1700,12 @@ section S_DlArmFullKCOK
 
 theorem dlArmB_eq (w : ℕ) (Bdr Bpost : ℕ → ℕ) (ℓ q Wc : ℕ) :
     dlArmB w Bdr Bpost ℓ q Wc = q * (2 * dlCBw w (2 * ℓ + 130000) + 100) + (Bdr Wc + 6) + Bpost q := by
-  unfold dlArmB; nat_ring
+  unfold dlArmB
+  generalize dlCBw w (2 * ℓ + 130000) = c
+  generalize Bdr Wc = b1
+  generalize Bpost q = b2
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_left_comm q 2 c, Nat.two_mul (q * c)]
+  omega
 
 theorem dlCBw_mono (w : ℕ) {R R' : ℕ} (h : R ≤ R') : dlCBw w R ≤ dlCBw w R' := by bound_solve [dlCBw]
 end S_DlArmFullKCOK

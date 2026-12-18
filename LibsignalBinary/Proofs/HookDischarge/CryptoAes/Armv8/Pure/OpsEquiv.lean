@@ -256,29 +256,202 @@ theorem arm64_aesInvSBox_eq_invSbox (b : BitVec 8) :
   rw [getElem!_by_row16 invSboxTable aesInvSBoxTable_row _ (UInt8.toNat_lt _)]
   simp [invSbox, show (UInt8.ofBitVec b).toNat = b.toNat from rfl]
 
+private def arm64GfMulLoop : Nat → UInt8 → UInt8 → UInt8 → UInt8
+  | 0, p, _, _ => p
+  | k + 1, p, x, y =>
+    if (y &&& 1 != 0) = true then
+      if (x &&& 128 != 0) = true then
+        arm64GfMulLoop k (p ^^^ x) (x <<< 1 ^^^ 27) (y >>> 1)
+      else
+        arm64GfMulLoop k (p ^^^ x) (x <<< 1) (y >>> 1)
+    else
+      if (x &&& 128 != 0) = true then
+        arm64GfMulLoop k p (x <<< 1 ^^^ 27) (y >>> 1)
+      else
+        arm64GfMulLoop k p (x <<< 1) (y >>> 1)
+
+private theorem arm64GfMulLoop_eq_step (k : Nat) (p x y : UInt8) :
+    arm64GfMulLoop (k + 1) p x y =
+      arm64GfMulLoop k
+        (if (y &&& 1 != 0) = true then p ^^^ x else p)
+        (if (x &&& 128 != 0) = true then x <<< 1 ^^^ 27 else x <<< 1)
+        (y >>> 1) := by
+  conv_lhs => unfold arm64GfMulLoop
+  by_cases hy : (y &&& 1 != 0) = true <;> by_cases hx : (x &&& 128 != 0) = true <;>
+    simp only [hy, hx, Bool.false_eq_true, ↓reduceIte]
+
+private theorem arm64_gfMul_eq_loop (a b : UInt8) :
+    Arm64.gfMul a b = arm64GfMulLoop 8 0 a b := by
+  have haux : ∀ (l : List Nat) (s : UInt8 × UInt8 × UInt8),
+      (Id.run do
+        let __s ←
+          forIn l s fun _ __s =>
+            if (__s.2.2 &&& 1 != 0) = true then
+              if (__s.2.1 &&& 128 != 0) = true then
+                pure (ForInStep.yield (__s.1 ^^^ __s.2.1, __s.2.1 <<< 1 ^^^ 27, __s.2.2 >>> 1))
+              else pure (ForInStep.yield (__s.1 ^^^ __s.2.1, __s.2.1 <<< 1, __s.2.2 >>> 1))
+            else
+              if (__s.2.1 &&& 128 != 0) = true then
+                pure (ForInStep.yield (__s.1, __s.2.1 <<< 1 ^^^ 27, __s.2.2 >>> 1))
+              else pure (ForInStep.yield (__s.1, __s.2.1 <<< 1, __s.2.2 >>> 1))
+        pure __s.1) = arm64GfMulLoop l.length s.1 s.2.1 s.2.2 := by
+    intro l
+    induction l with
+    | nil => intro s; rfl
+    | cons _ tl ih =>
+      intro s
+      simp only [List.forIn_cons, List.length_cons, Id.run_bind, Id.run_pure]
+      unfold arm64GfMulLoop
+      by_cases hy : (s.2.2 &&& 1 != 0) = true <;> by_cases hx : (s.2.1 &&& 128 != 0) = true <;>
+        simp only [hy, hx, Bool.false_eq_true, ↓reduceIte, Id.run_pure] <;>
+        exact ih _
+  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']
+  simpa using haux (List.range' 0 [:8].size) (0, a, b)
+
+private theorem uInt8_and_one_ne_zero_iff (y : UInt8) :
+    ((y &&& 1) != 0) = y.toBitVec.getLsbD 0 := by
+  have h : (y &&& 1).toBitVec = y.toBitVec &&& 1#8 := rfl
+  have hz : (0 : UInt8).toBitVec = 0#8 := rfl
+  cases hb : y.toBitVec.getLsbD 0
+  · have h0 : y &&& 1 = 0 := by
+      apply UInt8.eq_of_toBitVec_eq; rw [h, hz]
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      cases i with
+      | zero => rw [BitVec.getLsbD_and, hb]; rfl
+      | succ n => simp [BitVec.getLsbD_and]
+    simp [h0]
+  · have hne : y &&& 1 ≠ 0 := by
+      intro heq
+      have := congrArg (fun u : UInt8 => u.toBitVec.getLsbD 0) heq
+      rw [h, hz, BitVec.getLsbD_and, hb] at this
+      exact Bool.noConfusion this
+    simp [hne]
+
+private theorem arm64GfMulLoop_xor :
+    ∀ (k : Nat) (p1 p2 x y1 y2 : UInt8),
+      arm64GfMulLoop k (p1 ^^^ p2) x (y1 ^^^ y2) =
+        arm64GfMulLoop k p1 x y1 ^^^ arm64GfMulLoop k p2 x y2
+  | 0, _, _, _, _, _ => rfl
+  | k + 1, p1, p2, x, y1, y2 => by
+    rw [arm64GfMulLoop_eq_step, arm64GfMulLoop_eq_step, arm64GfMulLoop_eq_step]
+    have hshr : (y1 ^^^ y2) >>> 1 = (y1 >>> 1) ^^^ (y2 >>> 1) := by
+      apply UInt8.eq_of_toBitVec_eq
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      change ((y1.toBitVec ^^^ y2.toBitVec) >>> 1).getLsbD i =
+        ((y1.toBitVec >>> 1) ^^^ (y2.toBitVec >>> 1)).getLsbD i
+      simp [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor]
+    have hp : (if ((y1 ^^^ y2) &&& 1 != 0) = true then (p1 ^^^ p2) ^^^ x else p1 ^^^ p2) =
+        (if (y1 &&& 1 != 0) = true then p1 ^^^ x else p1) ^^^
+        (if (y2 &&& 1 != 0) = true then p2 ^^^ x else p2) := by
+      rw [uInt8_and_one_ne_zero_iff, uInt8_and_one_ne_zero_iff, uInt8_and_one_ne_zero_iff]
+      have hbit : (y1 ^^^ y2).toBitVec.getLsbD 0 =
+          (y1.toBitVec.getLsbD 0 ^^ y2.toBitVec.getLsbD 0) := BitVec.getLsbD_xor
+      rw [hbit]
+      apply UInt8.eq_of_toBitVec_eq
+      cases y1.toBitVec.getLsbD 0 <;> cases y2.toBitVec.getLsbD 0 <;>
+        simp only [Bool.xor_false, Bool.xor_true, Bool.not_false, Bool.not_true,
+          Bool.false_eq_true, ↓reduceIte]
+      · change (p1.toBitVec ^^^ p2.toBitVec) ^^^ x.toBitVec =
+          p1.toBitVec ^^^ (p2.toBitVec ^^^ x.toBitVec)
+        exact BitVec.xor_assoc _ _ _
+      · change (p1.toBitVec ^^^ p2.toBitVec) ^^^ x.toBitVec =
+          (p1.toBitVec ^^^ x.toBitVec) ^^^ p2.toBitVec
+        rw [BitVec.xor_assoc, BitVec.xor_comm p2.toBitVec x.toBitVec, ← BitVec.xor_assoc]
+      · change p1.toBitVec ^^^ p2.toBitVec =
+          (p1.toBitVec ^^^ x.toBitVec) ^^^ (p2.toBitVec ^^^ x.toBitVec)
+        rw [BitVec.xor_assoc, ← BitVec.xor_assoc x.toBitVec, BitVec.xor_comm x.toBitVec p2.toBitVec,
+          BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
+    rw [hp, hshr]
+    exact arm64GfMulLoop_xor k _ _ _ _ _
+
+private theorem arm64_gfMul_xor_right (a : UInt8) (b1 b2 : BitVec 8) :
+    (Arm64.gfMul a (UInt8.ofBitVec (b1 ^^^ b2))).toBitVec =
+      (Arm64.gfMul a (UInt8.ofBitVec b1)).toBitVec ^^^
+      (Arm64.gfMul a (UInt8.ofBitVec b2)).toBitVec := by
+  have hof : UInt8.ofBitVec (b1 ^^^ b2) = UInt8.ofBitVec b1 ^^^ UInt8.ofBitVec b2 := rfl
+  rw [hof, arm64_gfMul_eq_loop, arm64_gfMul_eq_loop, arm64_gfMul_eq_loop]
+  have hz : (0 : UInt8) = 0 ^^^ 0 := rfl
+  conv_lhs => rw [hz]
+  rw [arm64GfMulLoop_xor]
+  rfl
+
+private theorem eq_of_xor_linear_bv8 (f g : BitVec 8 → BitVec 8)
+    (hf0 : f 0#8 = 0#8) (hg0 : g 0#8 = 0#8)
+    (hfx : ∀ x y, f (x ^^^ y) = f x ^^^ f y)
+    (hgx : ∀ x y, g (x ^^^ y) = g x ^^^ g y)
+    (hbasis : ∀ i : Fin 8, f (1#8 <<< i.val) = g (1#8 <<< i.val))
+    (b : BitVec 8) : f b = g b := by
+  let term (i : Nat) : BitVec 8 := if b.getLsbD i then 1#8 <<< i else 0#8
+  have hterm_bit (k i : Nat) (hk : k < 8) (hi : i < 8) :
+      (term k).getLsbD i = (decide (i = k) && b.getLsbD k) := by
+    dsimp only [term]
+    cases hb : b.getLsbD k
+    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_false, BitVec.getLsbD_zero]
+    · simp only [↓reduceIte, Bool.and_true, BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
+      by_cases heq : i = k
+      · subst heq; simp
+      · by_cases hle : k ≤ i
+        · have hne : i - k ≠ 0 := by omega
+          have hbit : (1#8 : BitVec 8).getLsbD (i - k) = false := by
+            cases hsub : i - k with
+            | zero => exact absurd hsub hne
+            | succ m => simp [BitVec.getLsbD_ofNat, Nat.testBit_succ]
+          simp [heq, hbit]
+        · simp [heq, hle]
+  have hdecomp : b = term 0 ^^^ term 1 ^^^ term 2 ^^^ term 3 ^^^ term 4 ^^^ term 5 ^^^ term 6 ^^^ term 7 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_xor, hterm_bit 0 i (by omega) hi, hterm_bit 1 i (by omega) hi,
+      hterm_bit 2 i (by omega) hi, hterm_bit 3 i (by omega) hi, hterm_bit 4 i (by omega) hi,
+      hterm_bit 5 i (by omega) hi, hterm_bit 6 i (by omega) hi, hterm_bit 7 i (by omega) hi]
+    interval_cases i <;> simp
+  have hterm (i : Fin 8) : f (term i.val) = g (term i.val) := by
+    dsimp only [term]
+    split
+    · exact hbasis i
+    · rw [hf0, hg0]
+  rw [hdecomp]
+  simp only [hfx, hgx, hterm ⟨0, by omega⟩, hterm ⟨1, by omega⟩, hterm ⟨2, by omega⟩,
+    hterm ⟨3, by omega⟩, hterm ⟨4, by omega⟩, hterm ⟨5, by omega⟩,
+    hterm ⟨6, by omega⟩, hterm ⟨7, by omega⟩]
+
+private theorem arm64_gfMul_eq_of_basis (a : UInt8) (c : BitVec 8)
+    (hb : ∀ i : Fin 8, (arm64GfMulLoop 8 0 a (UInt8.ofBitVec (1#8 <<< i.val))).toBitVec =
+      CryptoGames.AES256.gfMul c (1#8 <<< i.val))
+    (h0 : (arm64GfMulLoop 8 0 a (UInt8.ofBitVec 0#8)).toBitVec = 0#8)
+    (g0 : CryptoGames.AES256.gfMul c 0#8 = 0#8)
+    (b : BitVec 8) :
+    (Arm64.gfMul a (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul c b :=
+  eq_of_xor_linear_bv8
+    (fun x => (Arm64.gfMul a (UInt8.ofBitVec x)).toBitVec)
+    (CryptoGames.AES256.gfMul c)
+    (by rw [arm64_gfMul_eq_loop]; exact h0) g0
+    (arm64_gfMul_xor_right a)
+    (Aes256Roundtrip.gfMul_xor_right c)
+    (fun i => by rw [arm64_gfMul_eq_loop]; exact hb i) b
+
 theorem arm64_gfMul_02_eq (b : BitVec 8) :
-    (Arm64.gfMul 2 (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x02#8 b := by
-  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']; revert b; decide
+    (Arm64.gfMul 2 (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x02#8 b :=
+  arm64_gfMul_eq_of_basis 2 0x02#8 (by decide) (by decide) (by decide) b
 
 theorem arm64_gfMul_03_eq (b : BitVec 8) :
-    (Arm64.gfMul 3 (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x03#8 b := by
-  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']; revert b; decide
+    (Arm64.gfMul 3 (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x03#8 b :=
+  arm64_gfMul_eq_of_basis 3 0x03#8 (by decide) (by decide) (by decide) b
 
 theorem arm64_gfMul_09_eq (b : BitVec 8) :
-    (Arm64.gfMul 0x09 (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x09#8 b := by
-  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']; revert b; decide
+    (Arm64.gfMul 0x09 (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x09#8 b :=
+  arm64_gfMul_eq_of_basis 0x09 0x09#8 (by decide) (by decide) (by decide) b
 
 theorem arm64_gfMul_0b_eq (b : BitVec 8) :
-    (Arm64.gfMul 0x0b (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x0b#8 b := by
-  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']; revert b; decide
+    (Arm64.gfMul 0x0b (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x0b#8 b :=
+  arm64_gfMul_eq_of_basis 0x0b 0x0b#8 (by decide) (by decide) (by decide) b
 
 theorem arm64_gfMul_0d_eq (b : BitVec 8) :
-    (Arm64.gfMul 0x0d (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x0d#8 b := by
-  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']; revert b; decide
+    (Arm64.gfMul 0x0d (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x0d#8 b :=
+  arm64_gfMul_eq_of_basis 0x0d 0x0d#8 (by decide) (by decide) (by decide) b
 
 theorem arm64_gfMul_0e_eq (b : BitVec 8) :
-    (Arm64.gfMul 0x0e (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x0e#8 b := by
-  simp only [Arm64.gfMul, Std.Legacy.Range.forIn_eq_forIn_range']; revert b; decide
+    (Arm64.gfMul 0x0e (UInt8.ofBitVec b)).toBitVec = CryptoGames.AES256.gfMul 0x0e#8 b :=
+  arm64_gfMul_eq_of_basis 0x0e 0x0e#8 (by decide) (by decide) (by decide) b
 
 /-! ## 3. Correspondence of `Arm64.evalAesOp` with FIPS 197 Round Transformations -/
 
@@ -505,18 +678,39 @@ private theorem xor8_8 (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 8) :
 theorem invMixColumn_xor (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 8) :
     invMixColumn (a0 ^^^ b0) (a1 ^^^ b1) (a2 ^^^ b2) (a3 ^^^ b3) =
       xorWord (invMixColumn a0 a1 a2 a3) (invMixColumn b0 b1 b2 b3) := by
-  simp [invMixColumn, xorWord, List.ofFn_succ, gfMul_xor_right, xor8_8]
+  simp only [invMixColumn, xorWord, List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ,
+    List.getD_cons_zero, List.getD_cons_succ, gfMul_xor_right, xor8_8]
 
 theorem mixColumn_xor (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 8) :
     mixColumn (a0 ^^^ b0) (a1 ^^^ b1) (a2 ^^^ b2) (a3 ^^^ b3) =
       xorWord (mixColumn a0 a1 a2 a3) (mixColumn b0 b1 b2 b3) := by
-  simp [mixColumn, xorWord, List.ofFn_succ, gfMul_xor_right, xor8_8]
+  simp only [mixColumn, xorWord, List.ofFn_succ, List.ofFn_zero, Fin.val_zero, Fin.val_succ,
+    List.getD_cons_zero, List.getD_cons_succ, gfMul_xor_right, xor8_8]
 
 private theorem getD_addRoundKey (s rk : State) (i : Nat) (hi : i < 16) :
     (addRoundKey s rk).getD i 0#8 = s.getD i 0#8 ^^^ rk.getD i 0#8 := by
   have hlen : i < (addRoundKey s rk).length := by simp [length_addRoundKey, hi]
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlen]
   simp only [addRoundKey, List.getElem_ofFn, Option.getD_some]
+
+private theorem flatten_xorWord4 (a0 a1 a2 a3 b0 b1 b2 b3 : List (BitVec 8))
+    (ha0 : a0.length = 4) (ha1 : a1.length = 4) (ha2 : a2.length = 4) (ha3 : a3.length = 4)
+    (hb0 : b0.length = 4) (hb1 : b1.length = 4) (hb2 : b2.length = 4) (hb3 : b3.length = 4) :
+    xorWord a0 b0 ++ (xorWord a1 b1 ++ (xorWord a2 b2 ++ (xorWord a3 b3 ++ []))) =
+      addRoundKey (a0 ++ (a1 ++ (a2 ++ (a3 ++ [])))) (b0 ++ (b1 ++ (b2 ++ (b3 ++ [])))) := by
+  rcases a0 with _ | ⟨a00, _ | ⟨a01, _ | ⟨a02, _ | ⟨a03, _ | _⟩⟩⟩⟩ <;> try (simp at ha0; done)
+  rcases a1 with _ | ⟨a10, _ | ⟨a11, _ | ⟨a12, _ | ⟨a13, _ | _⟩⟩⟩⟩ <;> try (simp at ha1; done)
+  rcases a2 with _ | ⟨a20, _ | ⟨a21, _ | ⟨a22, _ | ⟨a23, _ | _⟩⟩⟩⟩ <;> try (simp at ha2; done)
+  rcases a3 with _ | ⟨a30, _ | ⟨a31, _ | ⟨a32, _ | ⟨a33, _ | _⟩⟩⟩⟩ <;> try (simp at ha3; done)
+  rcases b0 with _ | ⟨b00, _ | ⟨b01, _ | ⟨b02, _ | ⟨b03, _ | _⟩⟩⟩⟩ <;> try (simp at hb0; done)
+  rcases b1 with _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | _⟩⟩⟩⟩ <;> try (simp at hb1; done)
+  rcases b2 with _ | ⟨b20, _ | ⟨b21, _ | ⟨b22, _ | ⟨b23, _ | _⟩⟩⟩⟩ <;> try (simp at hb2; done)
+  rcases b3 with _ | ⟨b30, _ | ⟨b31, _ | ⟨b32, _ | ⟨b33, _ | _⟩⟩⟩⟩ <;> try (simp at hb3; done)
+  simp [xorWord, addRoundKey, List.ofFn_succ]
+
+private theorem invMixColumn_length (a b c d : BitVec 8) : (invMixColumn a b c d).length = 4 := rfl
+
+private theorem mixColumn_length (a b c d : BitVec 8) : (mixColumn a b c d).length = 4 := rfl
 
 theorem invMixColumns_addRoundKey (s rk : State) :
     invMixColumns (addRoundKey s rk) = addRoundKey (invMixColumns s) (invMixColumns rk) := by
@@ -528,7 +722,11 @@ theorem invMixColumns_addRoundKey (s rk : State) :
     h 8 (by omega), h 9 (by omega), h 10 (by omega), h 11 (by omega),
     h 12 (by omega), h 13 (by omega), h 14 (by omega), h 15 (by omega),
     invMixColumn_xor]
-  simp [invMixColumn, xorWord, addRoundKey, List.ofFn_succ]
+  exact flatten_xorWord4 _ _ _ _ _ _ _ _
+    (invMixColumn_length _ _ _ _) (invMixColumn_length _ _ _ _)
+    (invMixColumn_length _ _ _ _) (invMixColumn_length _ _ _ _)
+    (invMixColumn_length _ _ _ _) (invMixColumn_length _ _ _ _)
+    (invMixColumn_length _ _ _ _) (invMixColumn_length _ _ _ _)
 
 theorem mixColumns_addRoundKey (s rk : State) :
     mixColumns (addRoundKey s rk) = addRoundKey (mixColumns s) (mixColumns rk) := by
@@ -540,7 +738,11 @@ theorem mixColumns_addRoundKey (s rk : State) :
     h 8 (by omega), h 9 (by omega), h 10 (by omega), h 11 (by omega),
     h 12 (by omega), h 13 (by omega), h 14 (by omega), h 15 (by omega),
     mixColumn_xor]
-  simp [mixColumn, xorWord, addRoundKey, List.ofFn_succ]
+  exact flatten_xorWord4 _ _ _ _ _ _ _ _
+    (mixColumn_length _ _ _ _) (mixColumn_length _ _ _ _)
+    (mixColumn_length _ _ _ _) (mixColumn_length _ _ _ _)
+    (mixColumn_length _ _ _ _) (mixColumn_length _ _ _ _)
+    (mixColumn_length _ _ _ _) (mixColumn_length _ _ _ _)
 
 theorem u128ToBytesLE_armv8InvExpandedKeys_zero (ek : Vector (BitVec 128) 15) :
     u128ToBytesLE (armv8InvExpandedKeys ek)[0] = u128ToBytesLE ek[14] := rfl

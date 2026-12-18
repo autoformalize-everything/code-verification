@@ -99,7 +99,77 @@ theorem decFwdGenBarrettAtom_len : decFwdGenBarrettAtom.bytes.length = 0x29c := 
 theorem decFwdGenBarrettAtom_norel : decFwdGenBarrettAtom.relocs = [] := rfl
 theorem decFwdGenBarrettAtom_align : Nat.max decFwdGenBarrettAtom.align 4 % 4 = 0 := rfl
 
+private def decBarrettC0 : AtomSep.ObjLink.CodeAtom := subAtom 32050 (slice_atom_bytes% kyberDecapsNeonAtom 0x1588 0x48)
+private theorem decBarrettC0_len : decBarrettC0.bytes.length = 0x48 := by decide +kernel
+private theorem decBarrettC0_norel : decBarrettC0.relocs = [] := rfl
+private theorem decBarrettC0_align : Nat.max decBarrettC0.align 4 % 4 = 0 := rfl
+
+private def decBarrettC1 : AtomSep.ObjLink.CodeAtom := subAtom 32051 (slice_atom_bytes% kyberDecapsNeonAtom 0x15d0 0x74)
+private theorem decBarrettC1_len : decBarrettC1.bytes.length = 0x74 := by decide +kernel
+private theorem decBarrettC1_norel : decBarrettC1.relocs = [] := rfl
+private theorem decBarrettC1_align : Nat.max decBarrettC1.align 4 % 4 = 0 := rfl
+
+private def decBarrettC2 : AtomSep.ObjLink.CodeAtom := subAtom 32052 (slice_atom_bytes% kyberDecapsNeonAtom 0x1644 0x74)
+private theorem decBarrettC2_len : decBarrettC2.bytes.length = 0x74 := by decide +kernel
+private theorem decBarrettC2_norel : decBarrettC2.relocs = [] := rfl
+private theorem decBarrettC2_align : Nat.max decBarrettC2.align 4 % 4 = 0 := rfl
+
+private def decBarrettC3 : AtomSep.ObjLink.CodeAtom := subAtom 32053 (slice_atom_bytes% kyberDecapsNeonAtom 0x16b8 0x74)
+private theorem decBarrettC3_len : decBarrettC3.bytes.length = 0x74 := by decide +kernel
+private theorem decBarrettC3_norel : decBarrettC3.relocs = [] := rfl
+private theorem decBarrettC3_align : Nat.max decBarrettC3.align 4 % 4 = 0 := rfl
+
+private def decBarrettC4 : AtomSep.ObjLink.CodeAtom := subAtom 32054 (slice_atom_bytes% kyberDecapsNeonAtom 0x172c 0x74)
+private theorem decBarrettC4_len : decBarrettC4.bytes.length = 0x74 := by decide +kernel
+private theorem decBarrettC4_norel : decBarrettC4.relocs = [] := rfl
+private theorem decBarrettC4_align : Nat.max decBarrettC4.align 4 % 4 = 0 := rfl
+
+private def decBarrettC5 : AtomSep.ObjLink.CodeAtom := subAtom 32055 (slice_atom_bytes% kyberDecapsNeonAtom 0x17a0 0x84)
+private theorem decBarrettC5_len : decBarrettC5.bytes.length = 0x84 := by decide +kernel
+private theorem decBarrettC5_norel : decBarrettC5.relocs = [] := rfl
+private theorem decBarrettC5_align : Nat.max decBarrettC5.align 4 % 4 = 0 := rfl
+
+local macro "step_barrett_sub" sub:ident subLen:ident subNoRel:ident subAl:ident
+    startOff:num lenOff:num endOff:num : tactic =>
+  `(tactic| (
+    refine reaches_enter_named_subAtom $sub rfl (start := $startOff) (len := $lenOff)
+      decFwdGenBarrettAtom_len (by decide +kernel) fun plC hlinkC => ?_
+    sym_ntt_seg $sub $subLen $subNoRel $subAl to $lenOff
+    refine reaches_exit_named_subAtom $sub rfl hlinkC (endOff := $endOff) (by decide) ?_ (by sep_perm)))
+
 /-! ## 2. `len = 4`, `len = 2`, Barrett & `kyber_decaps_fwd_gen_ok` (`+0x0720..+0x1824`) -/
+
+private theorem simdZip1_2d_eq_simdIns64 (a b : BitVec 128) :
+    Ntt1024Base.simdZip1_2d a b =
+      Ntt1024Base.simdIns64 a 1 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 b 0) :=
+  rfl
+
+private theorem layer4_pair_step_trunc {b : Nat} {zLit128 : BitVec 128}
+    (hb : b < 16)
+    (hz : (Arm64.word32OfBytesLE zetaAtom.bytes (64 + 4 * b)).zeroExtend 128 = zLit128)
+    (f : Fin 32 → BitVec 128) :
+    let vLo := f ⟨2 * b, by omega⟩
+    let vHi := f ⟨2 * b + 1, by omega⟩
+    let a := Ntt1024Base.simdZip1_2d vLo vHi
+    let bVec := Ntt1024Base.simdZip2_2d vLo vHi
+    let zVec := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdTbl16b zLit128
+      0x03020302030203020100010001000100#128
+    let t := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSub8h
+      (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSshr8h
+        (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSqdmulh8h bVec zVec) 1)
+      (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSshr8h
+        (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSqdmulh8h
+          (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdMul8h
+            (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdMul8h bVec
+              (dup8x16 (BitVec.truncate 16 0xf301#64))) zVec)
+          (dup8x16 0x0d01#16)) 1)
+    let a' := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdAdd8h t a
+    let b' := LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps.simdSub8h a t
+    (Ntt1024Base.simdZip1_2d a' b', Ntt1024Base.simdZip2_2d a' b') =
+      (vecStage4 f ⟨2 * b, by omega⟩, vecStage4 f ⟨2 * b + 1, by omega⟩) := by
+  dsimp only
+  rw [simdZip1_2d_eq_simdIns64]
+  exact layer4_pair_step hb hz f
 
 private theorem dec_fwd_gen_layer4_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {uPtr : BitVec 64} {g : Fin 32 → BitVec 128}
@@ -140,17 +210,15 @@ private theorem dec_fwd_gen_layer4_ok {onExit : ProcessOutcome → Prop}
   )
   sym_ntt_seg decFwdGenLayer4Atom decFwdGenLayer4Atom_len decFwdGenLayer4Atom_norel
     decFwdGenLayer4Atom_align to 0x60
-  have htrunc : BitVec.truncate 16 0xf301#64 = 0xf301#16 := rfl
-  simp -zeta only [htrunc]
   refine finish_stage32_out (vecStage4 g)
-    (layer4_pair_step (b := 0) (by decide) ?_ g) (layer4_pair_step (b := 1) (by decide) ?_ g)
-    (layer4_pair_step (b := 2) (by decide) ?_ g) (layer4_pair_step (b := 3) (by decide) ?_ g)
-    (layer4_pair_step (b := 4) (by decide) ?_ g) (layer4_pair_step (b := 5) (by decide) ?_ g)
-    (layer4_pair_step (b := 6) (by decide) ?_ g) (layer4_pair_step (b := 7) (by decide) ?_ g)
-    (layer4_pair_step (b := 8) (by decide) ?_ g) (layer4_pair_step (b := 9) (by decide) ?_ g)
-    (layer4_pair_step (b := 10) (by decide) ?_ g) (layer4_pair_step (b := 11) (by decide) ?_ g)
-    (layer4_pair_step (b := 12) (by decide) ?_ g) (layer4_pair_step (b := 13) (by decide) ?_ g)
-    (layer4_pair_step (b := 14) (by decide) ?_ g) (layer4_pair_step (b := 15) (by decide) ?_ g) ?_
+    (layer4_pair_step_trunc (b := 0) (by decide) ?_ g) (layer4_pair_step_trunc (b := 1) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 2) (by decide) ?_ g) (layer4_pair_step_trunc (b := 3) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 4) (by decide) ?_ g) (layer4_pair_step_trunc (b := 5) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 6) (by decide) ?_ g) (layer4_pair_step_trunc (b := 7) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 8) (by decide) ?_ g) (layer4_pair_step_trunc (b := 9) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 10) (by decide) ?_ g) (layer4_pair_step_trunc (b := 11) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 12) (by decide) ?_ g) (layer4_pair_step_trunc (b := 13) (by decide) ?_ g)
+    (layer4_pair_step_trunc (b := 14) (by decide) ?_ g) (layer4_pair_step_trunc (b := 15) (by decide) ?_ g) ?_
   any_goals decide +kernel
   refine reaches_exit_named_subAtom_zeta decFwdGenLayer4Atom rfl hlink zetaTreeNttBytes
     (endOff := 0x1524) (by decide) (P' := ptsTo uPtr .full (poly32Bytes (vecStage4 g)) ∗ R)
@@ -248,11 +316,13 @@ private theorem dec_fwd_gen_barrett_ok {onExit : ProcessOutcome → Prop}
   dsimp only at hx22 hx24 hx28 ⊢
   cases hx22.symm; cases hx24; cases hx28.symm
   rw [ptsTo_poly32_slots uPtr]
-  sym_ntt_seg decFwdGenBarrettAtom decFwdGenBarrettAtom_len decFwdGenBarrettAtom_norel
-    decFwdGenBarrettAtom_align to 0x48
+  step_barrett_sub decBarrettC0 decBarrettC0_len decBarrettC0_norel decBarrettC0_align 0x0 0x48 0x48
   generalize hpst : Arm64.PState.mk _ _ _ _ = pst
-  sym_ntt_seg decFwdGenBarrettAtom decFwdGenBarrettAtom_len decFwdGenBarrettAtom_norel
-    decFwdGenBarrettAtom_align to 0x29c
+  step_barrett_sub decBarrettC1 decBarrettC1_len decBarrettC1_norel decBarrettC1_align 0x48 0x74 0xbc
+  step_barrett_sub decBarrettC2 decBarrettC2_len decBarrettC2_norel decBarrettC2_align 0xbc 0x74 0x130
+  step_barrett_sub decBarrettC3 decBarrettC3_len decBarrettC3_norel decBarrettC3_align 0x130 0x74 0x1a4
+  step_barrett_sub decBarrettC4 decBarrettC4_len decBarrettC4_norel decBarrettC4_align 0x1a4 0x74 0x218
+  step_barrett_sub decBarrettC5 decBarrettC5_len decBarrettC5_norel decBarrettC5_align 0x218 0x84 0x29c
   subst hpst
   refine finish_poly32_out_via (vecBarrett g) (vecBarrett g) rfl
     (by dsimp only [vecBarrett]

@@ -133,12 +133,13 @@ private theorem spkLeakRedHaltedTier1_totalCost_le_tier1 (ℓ q qep : ℕ) {qep'
     have hfin : (RealRed ℓ q qep).finish.cost ≤ 100 := by
       dsimp only [spkLeakRedRInProgHaltedReal, orE, boolEq, Comp.cost, Expr.cost, Expr.v0, Expr.v1]; decide
     have hhandle : max 1 ((StepC(ℓ) q qep).cost + 16) ≤ 5450000 + 680 * q + 64 * bits qep' := by
-      bound_solve
-    have hmul : q * max 1 ((StepC(ℓ) q qep).cost + 16) ≤ q * (5450000 + 680 * q + 64 * bits qep') := by
-      bound_solve
+      generalize (StepC(ℓ) q qep).cost = sc at hstep ⊢; bound_solve
+    have hmul : q * max 1 ((StepC(ℓ) q qep).cost + 16) ≤ q * (5450000 + 680 * q + 64 * bits qep') :=
+      Nat.mul_le_mul_left q hhandle
     have htot : (RealRed ℓ q qep).totalCost q ≤ 70000 + q * (5450000 + 680 * q + 64 * bits qep') + 100 := by
       dsimp only [CostedReduction.totalCost, extractPtPrfIface, atomicPrfIface, e2eSessionCodec]
-      rw [spkLeakRedRInProgHaltedReal_init_cost, spkLeakRedRInProgHaltedReal_handle_cost]; bound_solve
+      rw [spkLeakRedRInProgHaltedReal_init_cost, spkLeakRedRInProgHaltedReal_handle_cost]
+      exact Nat.add_le_add (Nat.add_le_add hinit hmul) hfin
     exact htot.trans (session_cost_le_spkTier1Budget q qep' 70000 100 5450000 680 64
       (by decide) (by decide) (by decide) (by decide) (by decide))
   · have hcost : (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)

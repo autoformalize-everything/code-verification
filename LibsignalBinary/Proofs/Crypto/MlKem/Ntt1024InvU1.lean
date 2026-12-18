@@ -130,39 +130,14 @@ private theorem uninitSlots_eq_ptsToUninit (sp : BitVec 64) :
   rw [show (0x190 : Nat) = 16 * 25 from rfl, ptsToUninit_eq_uninitSlots16 sp 0x870 25 (by decide)]
   rfl
 
-set_option maxRecDepth 8192 in
-private def u1s0 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xa604 0x2fc
-set_option maxRecDepth 8192 in
-private def u1s1 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xa900 0x39c
-set_option maxRecDepth 8192 in
-private def u1s2 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xac9c 0x3c0
-set_option maxRecDepth 8192 in
-private def u1s3 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xb05c 0x2dc
-set_option maxRecDepth 8192 in
-private def u1s4 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xb338 0x2e8
-set_option maxRecDepth 8192 in
-private def u1s5 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xb620 0x2d8
-set_option maxRecDepth 8192 in
-private def u1s6 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xb8f8 0x148
-set_option maxRecDepth 8192 in
-private def u1s7 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xba40 0x17c
+set_option maxRecDepth 32768 in
+private def u1AllBytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom 0xa604 0x15b8
 
-private theorem cal_u1s0 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4110 u1s0) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xa604#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4110) (start := 0xa604) (len := 0x2fc) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s1 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4111 u1s1) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xa900#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4111) (start := 0xa900) (len := 0x39c) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s2 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4112 u1s2) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xac9c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4112) (start := 0xac9c) (len := 0x3c0) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s3 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4113 u1s3) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xb05c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4113) (start := 0xb05c) (len := 0x2dc) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s4 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4114 u1s4) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xb338#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4114) (start := 0xb338) (len := 0x2e8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s5 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4115 u1s5) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xb620#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4115) (start := 0xb620) (len := 0x2d8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s6 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4116 u1s6) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xb8f8#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4116) (start := 0xb8f8) (len := 0x148) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
-private theorem cal_u1s7 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4117 u1s7) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xba40#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4117) (start := 0xba40) (len := 0x17c) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+private theorem cal_u1All (pl : LinkPlacement) :
+    CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
+      CodeAtomLoaded (subAtom 4110 u1AllBytes) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xa604#64)) :=
+  codeAtomLoaded_subslice_noRelocs (idx := 4110) (start := 0xa604) (len := 0x15b8)
+    (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
 
 attribute [local irreducible] LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt
 
@@ -212,31 +187,13 @@ theorem decUUnrolled_spec
      v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31⟩⟩
   dsimp only at hsp hx30 hw25 hw26 hv11 hv16 hv17 ⊢
   subst x30 hv11 hv16 hv17
-  apply with_sub_front (cal_u1s0 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4110 u1s0 0xa604#64]
-  fast_invntt_steps to 0x2fc
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4110 u1s0 0xa604#64 0x2fc#64 0xa900#64 rfl]
-  apply with_sub_front (cal_u1s1 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4111 u1s1 0xa900#64]
-  fast_invntt_steps to 0x39c
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4111 u1s1 0xa900#64 0x39c#64 0xac9c#64 rfl]
-  apply with_sub_front (cal_u1s2 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4112 u1s2 0xac9c#64]
-  fast_invntt_steps to 0x3c0
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4112 u1s2 0xac9c#64 0x3c0#64 0xb05c#64 rfl]
-  apply with_sub_front (cal_u1s3 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4113 u1s3 0xb05c#64]
-  fast_invntt_steps to 0x2dc
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4113 u1s3 0xb05c#64 0x2dc#64 0xb338#64 rfl]
-  apply with_sub_front (cal_u1s4 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4114 u1s4 0xb338#64]
-  fast_invntt_steps to 0x2e8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4114 u1s4 0xb338#64 0x2e8#64 0xb620#64 rfl]
-  apply with_sub_front (cal_u1s5 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4115 u1s5 0xb620#64]
-  fast_invntt_steps to 0x2d8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4115 u1s5 0xb620#64 0x2d8#64 0xb8f8#64 rfl]
-  try rw [hw25]; try rw [hw26]; invntt_fold
-  apply with_sub_front (cal_u1s6 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4116 u1s6 0xb8f8#64]
-  fast_invntt_steps to 0x148
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4116 u1s6 0xb8f8#64 0x148#64 0xba40#64 rfl]
-  apply with_sub_front (cal_u1s7 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4117 u1s7 0xba40#64]
-  fast_invntt_steps to 0x17c
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4117 u1s7 0xba40#64 0x17c#64 0xbbbc#64 rfl]
+  apply with_sub_front (cal_u1All pl)
+  conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 4110 u1AllBytes 0xa604#64]
+  fast_invntt_steps to 0x12f4
+  rw [hw25, hw26]; invntt_fold
+  fast_invntt_steps to 0x15b8
+  apply drop_sub_front
+  conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 4110 u1AllBytes 0xa604#64 0x15b8#64 0xbbbc#64 rfl]
   apply bind_regs2; intro rb' hrb'
   sponge_free_range spR 0x870 0xa00
   have hfold_u : natVecSlotsFrom uBase (stOut p2) 0 0 32 =

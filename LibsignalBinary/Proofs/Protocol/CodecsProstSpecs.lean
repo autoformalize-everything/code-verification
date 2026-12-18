@@ -65,6 +65,7 @@ open LibsignalBinary.Generated.Protocol (
 
 abbrev decodeVarintSliceAtom :=
   rNvNtNtCslxaXlBbp2xk_5prost8encoding6varint19decode_varint_sliceAtom
+#derive_code_word_tree decodeVarintSliceAtom
 
 abbrev prostInt32MergeAtom :=
   rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocolAtom
@@ -74,6 +75,7 @@ abbrev prostUint64MergeAtom :=
 
 abbrev prostBytesMergeVecAtom :=
   rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsaH01afIOROt_18libsignal_protocolAtom
+#derive_code_word_tree prostBytesMergeVecAtom
 
 abbrev prostSkipFieldAtom :=
   rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocolAtom

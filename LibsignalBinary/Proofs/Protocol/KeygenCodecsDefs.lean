@@ -113,6 +113,7 @@ abbrev identityKeyPairSerializeAtom :=
   rNvMs0_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPair9serializeAtom
 abbrev preKeyRecordSerializeAtom :=
   rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord9serializeAtom
+#derive_code_word_tree preKeyRecordSerializeAtom
 abbrev preKeyRecordNewAtom :=
   rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord3newAtom
 abbrev preKeyRecordPublicKeyAtom :=

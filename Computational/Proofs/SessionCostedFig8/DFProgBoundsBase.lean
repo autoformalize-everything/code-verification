@@ -557,9 +557,28 @@ private theorem implECDF_compCostW_le_fig8AtomicStepBound {ι : Type} {TSpec : O
   simp only [implECDF, compCostW, exprCostW, exprCostW_v0, exprCostW_v1, Nat.reduceAdd]
   unfold fig8AtomicStepBound
   dsimp only [L, B, H, Ho, Hs, Hr] at hC_sm hE_sm hW_sm hC_df hE_df hW_df hmul hbB ⊢
+  generalize compCostW (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (CryptoGames.SM.Engine.implEC hk (q + 1) 3 qep maxForwardJumps
+      (modeCfgEC OO_cka mo) mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0) = w_sm at hW_sm ⊢
+  generalize compCostW (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (deliverForgeEC hk (q + 1) 3 qep (modeCfgEC OO_cka mo) (Γ' := dfqT :: Γ0) (.fst .v1) .v0) = w_df at hW_df ⊢
+  generalize (CryptoGames.SM.Engine.implEC hk (q + 1) 3 qep maxForwardJumps
+    (modeCfgEC OO_cka mo) mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0).cost = c_sm at hC_sm hW_sm
+  generalize compExcessUB (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (CryptoGames.SM.Engine.implEC hk (q + 1) 3 qep maxForwardJumps
+      (modeCfgEC OO_cka mo) mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0) = e_sm at hE_sm hW_sm
+  generalize (deliverForgeEC hk (q + 1) 3 qep (modeCfgEC OO_cka mo)
+    (Γ' := dfqT :: Γ0) (.fst .v1) .v0).cost = c_df at hC_df hW_df
+  generalize compExcessUB (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (deliverForgeEC hk (q + 1) 3 qep (modeCfgEC OO_cka mo)
+      (Γ' := dfqT :: Γ0) (.fst .v1) .v0) = e_df at hE_df hW_df
   generalize bits ((q + 1) * (maxForwardJumps + 1)) = bB at hE_sm hE_df hbB
-  generalize (q + 1) * (maxForwardJumps + 1) = Bv at hC_sm hE_sm hW_sm hC_df hE_df hW_df hbB ⊢
+  generalize (q + 1) * (maxForwardJumps + 1) = Bv at hC_sm hE_sm hC_df hE_df hbB ⊢
   generalize (q + 1) * (3 * bits qep + 60) = Lbq at hmul ⊢
+  generalize bits qep = bqep at htStar_bits htL_bits hC_sm hC_df ⊢
+  generalize bits mo.tStar = btS at htStar_bits hC_sm hC_df hmul
+  generalize bits (mo.tL.getD 0) = btL at htL_bits hC_sm hmul
+  clear * - hmfj htStar_bits htL_bits hbB hC_sm hE_sm hW_sm hC_df hE_df hW_df hmul
   omega
 
 private theorem init_finish_le_step {q qep k1 k2 a1 a2 b1 b2 x y : ℕ}

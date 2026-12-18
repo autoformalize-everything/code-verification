@@ -489,6 +489,21 @@ theorem neonMontgomeryMul16_spec (v c : BitVec 16) (hc : c ≠ 0x8000#16) :
     have h2 := neonMontgomeryReduce16_prod32 prod32 (B := 54525952) hb54.1 hb54.2 (by omega)
     exact ⟨by have := h2.2.1; omega, by have := h2.2.2; omega⟩
 
+private theorem mod3329_of_mul_65536 {a b : Int}
+    (h : (a * 65536) % 3329 = (b * 65536) % 3329) :
+    a % 3329 = b % 3329 := by
+  have hmul : ∀ x : Int, ((x * 65536) % 3329 * 169) % 3329 = x % 3329 := fun x => by
+    calc
+      ((x * 65536) % 3329 * 169) % 3329
+        = ((x * 65536) % 3329 % 3329 * (169 % 3329)) % 3329 := Int.mul_emod _ _ _
+      _ = ((x * 65536) % 3329 * (169 % 3329)) % 3329 := by rw [Int.emod_emod]
+      _ = (x * 65536 * 169) % 3329 := (Int.mul_emod _ _ _).symm
+      _ = (x * (65536 * 169)) % 3329 := by rw [Int.mul_assoc]
+      _ = (x % 3329 * ((65536 * 169) % 3329)) % 3329 := Int.mul_emod _ _ _
+      _ = (x % 3329 * 1) % 3329 := by rw [show ((65536 : Int) * 169) % 3329 = 1 from rfl]
+      _ = x % 3329 := by rw [Int.mul_one, Int.emod_emod]
+  rw [← hmul a, ← hmul b, h]
+
 /-- `to_standard_domain`: `neonMontgomeryMul16 v 1353#16` multiplies by `65536 mod 3329` with bound `2496`. -/
 theorem neonMontgomeryMul16_1353 (v : BitVec 16) :
     (neonMontgomeryMul16 v 1353#16).toInt % 3329 = (v.toInt * 65536) % 3329 ∧
@@ -497,18 +512,10 @@ theorem neonMontgomeryMul16_1353 (v : BitVec 16) :
   have ⟨hm, hb⟩ := neonMontgomeryMul16_spec v 1353#16 (by decide)
   have h1353 : (1353#16 : BitVec 16).toInt = 1353 := rfl
   rw [h1353] at hm hb
-  obtain ⟨hlo, hhi⟩ := hb ⟨by omega, by omega⟩
-  refine ⟨?_, hlo, hhi⟩
-  have hdiff : ((neonMontgomeryMul16 v 1353#16).toInt * 65536 - v.toInt * 65536 * 65536) % 3329 = 0 := by
-    have : (v.toInt * 65536 * 65536) % 3329 = (v.toInt * 1353) % 3329 := by omega
-    omega
-  let d := (neonMontgomeryMul16 v 1353#16).toInt - v.toInt * 65536
-  have hd64 : (d * 65536) % 3329 = 0 := by dsimp [d]; omega
-  have hd1 : d % 3329 = 0 := by
-    have : ((d * 65536) * 169) % 3329 = 0 := by rw [Int.mul_emod, hd64]; simp
-    have h169 : (d * 65536) * 169 = d + d * 3327 * 3329 := by omega
-    rw [h169] at this; omega
-  dsimp [d] at hd1; omega
+  obtain ⟨hlo, hhi⟩ := hb ⟨by decide, by decide⟩
+  refine ⟨mod3329_of_mul_65536 ?_, hlo, hhi⟩
+  rw [hm, Int.mul_assoc, Int.mul_emod v.toInt (65536 * 65536),
+    show ((65536 : Int) * 65536) % 3329 = 1353 % 3329 from rfl, ← Int.mul_emod]
 
 /-- Final INTT normalization `neonMontgomeryMul16 v 1441#16`:
     `1441 = 3303 * 2^{32} mod 3329 = 128^{-1} * 2^{32} mod 3329`, so `128 * out ≡ v * 65536 (mod 3329)`. -/
@@ -519,22 +526,22 @@ theorem neonMontgomeryMul16_1441 (v : BitVec 16) :
   have ⟨hm, hb⟩ := neonMontgomeryMul16_spec v 1441#16 (by decide)
   have h1441 : (1441#16 : BitVec 16).toInt = 1441 := rfl
   rw [h1441] at hm hb
-  obtain ⟨hlo, hhi⟩ := hb ⟨by omega, by omega⟩
-  refine ⟨?_, hlo, hhi⟩
-  let d := 128 * (neonMontgomeryMul16 v 1441#16).toInt - v.toInt * 65536
-  have hd64 : (d * 65536) % 3329 = 0 := by
-    have hr128 : ((128 * (neonMontgomeryMul16 v 1441#16).toInt) * 65536) % 3329 =
-        (v.toInt * (128 * 1441)) % 3329 := by
-      have : (128 * (neonMontgomeryMul16 v 1441#16).toInt) * 65536 =
-          128 * ((neonMontgomeryMul16 v 1441#16).toInt * 65536) := by omega
-      rw [this, Int.mul_emod, hm, ← Int.mul_emod]; congr 1; omega
-    have hv128 : (v.toInt * 65536 * 65536) % 3329 = (v.toInt * (128 * 1441)) % 3329 := by omega
-    dsimp [d]; omega
-  have hd1 : d % 3329 = 0 := by
-    have : ((d * 65536) * 169) % 3329 = 0 := by rw [Int.mul_emod, hd64]; simp
-    have h169 : (d * 65536) * 169 = d + d * 3327 * 3329 := by omega
-    rw [h169] at this; omega
-  dsimp [d] at hd1; omega
+  obtain ⟨hlo, hhi⟩ := hb ⟨by decide, by decide⟩
+  refine ⟨mod3329_of_mul_65536 ?_, hlo, hhi⟩
+  calc
+    (128 * (neonMontgomeryMul16 v 1441#16).toInt * 65536) % 3329
+      = (128 * ((neonMontgomeryMul16 v 1441#16).toInt * 65536)) % 3329 := by
+        rw [Int.mul_assoc]
+    _ = (128 % 3329 * (((neonMontgomeryMul16 v 1441#16).toInt * 65536) % 3329)) % 3329 :=
+        Int.mul_emod _ _ _
+    _ = (128 % 3329 * ((v.toInt * 1441) % 3329)) % 3329 := by rw [hm]
+    _ = (128 * (v.toInt * 1441)) % 3329 := (Int.mul_emod _ _ _).symm
+    _ = (v.toInt * (128 * 1441)) % 3329 := by
+        rw [Int.mul_left_comm]
+    _ = (v.toInt * (65536 * 65536)) % 3329 := by
+        rw [Int.mul_emod, show ((128 : Int) * 1441) % 3329 = ((65536 : Int) * 65536) % 3329 from rfl,
+          ← Int.mul_emod]
+    _ = (v.toInt * 65536 * 65536) % 3329 := by rw [Int.mul_assoc]
 
 /-! ## 4. `toUnsignedRep16` and `condSubtract3329` Canonical `[0, 3329)` Representatives -/
 

@@ -11,6 +11,7 @@ module
 
 public import ProofLib
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step -- proof-setup: allow-public-import
 public meta import Lean
 public meta import ProofLib
@@ -18,6 +19,7 @@ public meta import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdPerm -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves -- proof-setup: allow-public-import
+public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR18hStep -- proof-setup: allow-public-import
@@ -101,6 +103,45 @@ theorem sub_pc_enter_gen (atom : CodeAtom) (pl : LinkPlacement) (idx : Nat) (bs 
     (s : BitVec 64) :
     pl.atomAddr atom.id + s =
       (shiftPl pl (pl.atomAddr atom.id + s)).atomAddr (subAtom idx bs).id := rfl
+
+theorem step_bal_ldpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx M : SepProp} [AtomSep.SepPersistent ctx]
+    {atom : CodeAtom} {pl : LinkPlacement} {off : Nat} {vt1 vt2 : Arm64.VReg} {base : Arm64.Reg}
+    {imm addr1 addr2 : BitVec 64} {rb : MachineRegs} {dq : AtomSep.Dfrac} {v1 v2 : BitVec 128}
+    {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl) (hoff_align : off % 4 = 0) (hoff_bound : off + 4 ≤ atom.bytes.length)
+    (halign_atom : Nat.max atom.align 4 % 4 = 0)
+    (hdec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) = some (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)))
+    (hnorel : AtomSep.ObjLink.relocSiteAt atom.relocs off = none := by rfl)
+    (hsp : AtomSep.checkMemSPAligned (.ldpSimd .Q128 vt1 vt2 (.Offset base imm)) rb = true)
+    (ha1 : rb.readReg64 base + imm = addr1) (ha2 : addr1 + 16#64 = addr2)
+    (hhas : Ntt768Step.HasSep2 (ptsTo addr1 dq (leBytes128 v1)) (ptsTo addr2 dq (leBytes128 v2)) M)
+    (hcont : Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
+      (ctx ∗ regsOwn ((rb.writeVReg128 vt1 v1).writeVReg128 vt2 v2) ∗ M) post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ M) post := by
+  rcases hhas with ⟨Rest, hM⟩; rw [hM]
+  refine step_atom_ldpQ128_two16 hctx hoff_align hoff_bound halign_atom hdec hnorel hsp ha1 ha2 ?_
+  rw [← hM]; exact hcont
+
+theorem step_bal_stpQ128_two16 {onExit : ProcessOutcome → Prop} {ctx M M' : SepProp} [AtomSep.SepPersistent ctx]
+    {atom : CodeAtom} {pl : LinkPlacement} {off : Nat} {vt1 vt2 : Arm64.VReg} {base : Arm64.Reg}
+    {imm addr1 addr2 : BitVec 64} {rb : MachineRegs} {old1 old2 v1 v2 : BitVec 128}
+    {post : BitVec 64 → SepProp}
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl) (hoff_align : off % 4 = 0) (hoff_bound : off + 4 ≤ atom.bytes.length)
+    (halign_atom : Nat.max atom.align 4 % 4 = 0)
+    (hdec : Arm64.decode (Arm64.word32OfBytesLE atom.bytes off) = some (.stpSimd .Q128 vt1 vt2 (.Offset base imm)))
+    (hnorel : AtomSep.ObjLink.relocSiteAt atom.relocs off = none := by rfl)
+    (hsp : AtomSep.checkMemSPAligned (.stpSimd .Q128 vt1 vt2 (.Offset base imm)) rb = true)
+    (ha1 : rb.readReg64 base + imm = addr1) (ha2 : addr1 + 16#64 = addr2)
+    (hv1 : rb.readVReg128 vt1 = v1) (hv2 : rb.readVReg128 vt2 = v2)
+    (hset : Ntt768Step.SetSep2
+      (ptsTo addr1 .full (leBytes128 old1)) (ptsTo addr1 .full (leBytes128 v1))
+      (ptsTo addr2 .full (leBytes128 old2)) (ptsTo addr2 .full (leBytes128 v2)) M M')
+    (hcont : Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
+      (ctx ∗ regsOwn rb ∗ M') post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ M) post := by
+  rcases hset with ⟨Rest, hM, hM'⟩; rw [hM]
+  refine step_atom_stpQ128_two16 hctx hoff_align hoff_bound halign_atom hdec hnorel hsp ha1 ha2 hv1 hv2 ?_
+  rw [← hM']; exact hcont
 
 /-! ### Projection-based `readVReg128` lemmas
 
@@ -294,8 +335,11 @@ private meta def fastFinishRb (contGoal : MVarId) (baseExpr : Expr) (curOff : Na
     let pcNorm ← mkAppM ``HAdd.hAdd #[baseExpr, nextE]
     let hPc ← mkExpectedTypeHint (mkAppN (mkConst ``pc_step4)
       #[baseExpr, curE, nextE, mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Type nextE]) (← mkEq pcRaw pcNorm)
-    let hRb ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``AtomSep.MachineRegs) rbNorm)
-      (← mkEq rbRaw rbNorm)
+    let hRb ← match ← Ntt768Step.mkFastWriteRbEq? rbRaw rbNorm with
+      | some h => Pure.pure h
+      | none =>
+        mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``AtomSep.MachineRegs) rbNorm)
+          (← mkEq rbRaw rbNorm)
     let newPre := mkApp2 (mkConst ``AtomSep.sepConj) ctx
       (mkApp2 (mkConst ``AtomSep.sepConj) (mkApp (mkConst ``AtomSep.regsOwn) rbNorm) rTail)
     let mNext ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pcNorm newPre post)
@@ -350,9 +394,13 @@ meta def stepDirectFast (dCache : IO.Ref (ExprMap Expr)) (mvarId : MVarId)
     let kWord := curOff / 4
     unless c.base.atomExpr == atomExpr && curOff + 4 ≤ c.base.atomLen && kWord < c.decoded.size do
       throwError "fast_ntt: offset out of WordTree bounds"
-    let some (inst, instExpr, hDecLit) := c.decoded[kWord]!
+    let some (inst, instExpr, hDecLitOrig) := c.decoded[kWord]!
       | throwError "fast_ntt: undecoded instruction at {fmtHexOff curOff}"
     let wLit := c.wordLits[kWord]!
+    let wU32 := (parseClosedNat37? (wLit.cleanupAnnotations.getArg! 1)).getD 0 |>.toUInt32
+    let hDecLit ← match ← Ntt768Step.mkFastDecodeProof wU32 wLit instExpr with
+      | some h => Pure.pure h
+      | none => Pure.pure hDecLitOrig
     let baseExpr := mkApp2 (mkConst ``AtomSep.ObjLink.LinkPlacement.atomAddr) plExpr
       (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) atomExpr)
     let targetPc ← mkAppM ``HAdd.hAdd #[baseExpr, mkBv64OfNat curOff]
@@ -489,48 +537,7 @@ meta def stepDirectFast (dCache : IO.Ref (ExprMap Expr)) (mvarId : MVarId)
       let arrGoal ← prepPcOnly
       let contGoal ← applyStepLemma arrGoal ``AtomSep.ObjLink.step_atom_pure_noReloc (baseArgs.push (`heval, hEval))
       return (← fastFinishRb contGoal baseExpr curOff rbN)
-    let restAtoms := Encaps1SampleMeta.collectAtomsI restChain
-    let isRightAssoc := restChain.cleanupAnnotations == Encaps1SampleMeta.mkSepChainI restAtoms
-    let wrapCtxRegs := fun (rIn rOut hR : Expr) =>
-      let pMid := mkApp2 (mkConst ``AtomSep.sepConj) regsAtom rOut
-      let hRegs := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[regsAtom, rIn, rOut, hR]
-      mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[ctx0, mkApp2 (mkConst ``AtomSep.sepConj) regsAtom rIn, pMid, hRegs]
-    let prepPerm1 (idx : Nat) : MetaM MVarId := do
-      let (outR, hPerm) ← if isRightAssoc then
-          let (oR, hR, _) := pullOneRight restAtoms restChain idx
-          Pure.pure (oR, wrapCtxRegs restChain oR hR)
-        else
-          let mut rem : Array Expr := #[]
-          for i in [:restAtoms.size] do if i != idx then rem := rem.push restAtoms[i]!
-          let oR := Encaps1SampleMeta.mkSepChainI (#[restAtoms[idx]!] ++ rem)
-          let tgtP := mkApp2 (mkConst ``AtomSep.sepConj) ctx0 (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom oR)
-          Pure.pure (oR, ← Encaps1SampleMeta.proveDirectPermI P tgtP)
-      let targetPre := mkApp2 (mkConst ``AtomSep.sepConj) ctx0 (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom outR)
-      let curG ← prepPcOnly
-      let mPre ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit targetPc targetPre post)
-      curG.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, targetPc, P, targetPre, post, hPerm, mPre])
-      return mPre.mvarId!
-    let prepPerm2 (idx1 idx2 : Nat) : MetaM MVarId := do
-      let (outR, hPerm) ← if isRightAssoc && restAtoms.size > 2 then
-          let (chain1, h1, xs1) := pullOneRight restAtoms restChain idx1
-          let a1 := chain1.getArg! 0; let rem1 := chain1.getArg! 1
-          let idx2' := if idx2 > idx1 then idx2 - 1 else idx2
-          let (chain2, h2, _) := pullOneRight (xs1.extract 1 xs1.size) rem1 idx2'
-          let oR := mkApp2 (mkConst ``AtomSep.sepConj) a1 chain2
-          let hStep2 := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[a1, rem1, chain2, h2]
-          let hR := mkAppN (mkConst ``AtomSep.Entails.trans) #[restChain, chain1, oR, h1, hStep2]
-          Pure.pure (oR, wrapCtxRegs restChain oR hR)
-        else
-          let mut rem : Array Expr := #[]
-          for i in [:restAtoms.size] do if i != idx1 && i != idx2 then rem := rem.push restAtoms[i]!
-          let oR := Encaps1SampleMeta.mkSepChainI (#[restAtoms[idx1]!, restAtoms[idx2]!] ++ rem)
-          let tgtP := mkApp2 (mkConst ``AtomSep.sepConj) ctx0 (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom oR)
-          Pure.pure (oR, ← Encaps1SampleMeta.proveDirectPermI P tgtP)
-      let targetPre := mkApp2 (mkConst ``AtomSep.sepConj) ctx0 (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom outR)
-      let curG ← prepPcOnly
-      let mPre ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit targetPc targetPre post)
-      curG.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, targetPc, P, targetPre, post, hPerm, mPre])
-      return mPre.mvarId!
+    -- Balanced-tree O(log N) memory steppers (zero `pullOneRight` / `Entails.trans` linear walks!)
     match inst with
     | .ldpSimd .Q128 vt1 vt2 (.Offset base imm) | .stpSimd .Q128 vt1 vt2 (.Offset base imm) =>
       let isStp := match inst with | .stpSimd .. => true | _ => false
@@ -538,34 +545,45 @@ meta def stepDirectFast (dCache : IO.Ref (ExprMap Expr)) (mvarId : MVarId)
       let (baseReg, immE, immNat) := (regToExpr base, mkBv64OfNat imm.toNat, imm.toNat)
       let baseVal := f34[bIdx]!.cleanupAnnotations
       let hSp ← fastSpAligned instExpr baseReg rbExpr
-      let mut hit1? : Option (Nat × Expr × Expr × Expr) := none
-      let mut hit2? : Option (Nat × Expr × Expr × Expr) := none
-      for i in [:restAtoms.size] do
-        let a := restAtoms[i]!.cleanupAnnotations
-        if a.isAppOfArity ``AtomSep.ptsTo 3 then
-          let (pAddr, pDq, pBs) := (a.getArg! 0, a.getArg! 1, (a.getArg! 2).cleanupAnnotations)
-          if pBs.isAppOfArity ``Arm64.leBytes128 1 && (!isStp || pDq.cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full) then
-            if hit1?.isNone && slotMatchesBaseOff pAddr baseVal immNat then
-              hit1? := some (i, pAddr, pDq, pBs.getArg! 0)
-            else if hit2?.isNone && slotMatchesBaseOff pAddr baseVal (immNat + 16) then
-              hit2? := some (i, pAddr, pDq, pBs.getArg! 0)
-      let (some (idx1, pAddr1, dq1, old1), some (idx2, pAddr2, dq2, old2)) := (hit1?, hit2?)
-        | throwError "fast_ntt: missing two16 slots at {baseVal} + {immNat}"
-      if idx1 == idx2 || (!isStp && dq1 != dq2) then throwError "fast_ntt: invalid two16 slot pair"
-      let hA1 ← mkReadAddrEq rbExpr baseReg immE pAddr1 immNat
-      let some hA2 ← mkHa2ProofFlex? pAddr1 pAddr2
-        | throwError "fast_ntt: bad pair addr {pAddr1} vs {pAddr2}"
-      let arrGoal ← prepPerm2 idx1 idx2
+      let matchOff (targetOff : Nat) (a : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
+        let ac := a.cleanupAnnotations
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 then
+          let (pAddr, pDq, pBs) := (ac.getArg! 0, ac.getArg! 1, (ac.getArg! 2).cleanupAnnotations)
+          if pBs.isAppOfArity ``Arm64.leBytes128 1 &&
+             (!isStp || pDq.cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full) &&
+             slotMatchesBaseOff pAddr baseVal targetOff then
+            return some (pAddr, pDq, pBs.getArg! 0)
+        return none
       if !isStp then
-        let contGoal ← applyStepLemma arrGoal ``step_atom_ldpQ128_two16
-          (baseArgs ++ #[(`hsp, hSp), (`ha1, hA1), (`ha2, hA2)])
+        let .both (pAddr1, dq1, old1) (pAddr2, dq2, old2) _ _ hHas2 ←
+            Ntt768Step.findHasSep2InTree restChain (matchOff immNat) (matchOff (immNat + 16))
+          | throwError "fast_ntt: missing two16 slots at {baseVal} + {immNat}"
+        if dq1 != dq2 then throwError "fast_ntt: mismatched dfrac on two16 slot pair"
+        let hA1 ← mkReadAddrEq rbExpr baseReg immE pAddr1 immNat
+        let some hA2 ← mkHa2ProofFlex? pAddr1 pAddr2
+          | throwError "fast_ntt: bad pair addr {pAddr1} vs {pAddr2}"
+        let arrGoal ← prepPcOnly
+        let contGoal ← applyStepLemma arrGoal ``step_bal_ldpQ128_two16
+          (baseArgs ++ #[(`hsp, hSp), (`ha1, hA1), (`ha2, hA2), (`hhas, hHas2)])
         return (← fastFinishRb contGoal baseExpr curOff (mkRb f34 ((svArgs.set! vt1.toNat old1).set! vt2.toNat old2)))
       else
         let (vtVal1, vtVal2) := (svArgs[vt1.toNat]!, svArgs[vt2.toNat]!)
+        let (nBs1, nBs2) := (mkApp (mkConst ``Arm64.leBytes128) vtVal1, mkApp (mkConst ``Arm64.leBytes128) vtVal2)
+        let predSet (targetOff : Nat) (nBs : Expr) (a : Expr) : MetaM (Option ((Expr × Expr) × Expr)) := do
+          if let some (pAddr, pDq, oldV) ← matchOff targetOff a then
+            return some ((pAddr, oldV), mkApp3 (mkConst ``AtomSep.ptsTo) pAddr pDq nBs)
+          return none
+        let .both (pAddr1, _) (pAddr2, _) _ _ _ _ _ hSet2 ←
+            Ntt768Step.findSetSep2InTree restChain (predSet immNat nBs1) (predSet (immNat + 16) nBs2)
+          | throwError "fast_ntt: missing two16 stp slots at {baseVal} + {immNat}"
+        let hA1 ← mkReadAddrEq rbExpr baseReg immE pAddr1 immNat
+        let some hA2 ← mkHa2ProofFlex? pAddr1 pAddr2
+          | throwError "fast_ntt: bad pair addr {pAddr1} vs {pAddr2}"
         let hV1 := mkReadVReg128Eq rbExpr vt1.toNat
         let hV2 := mkReadVReg128Eq rbExpr vt2.toNat
-        let contGoal ← applyStepLemma arrGoal ``step_atom_stpQ128_two16
-          (baseArgs ++ #[(`v1, vtVal1), (`v2, vtVal2), (`hsp, hSp), (`ha1, hA1), (`ha2, hA2), (`hv1, hV1), (`hv2, hV2)])
+        let arrGoal ← prepPcOnly
+        let contGoal ← applyStepLemma arrGoal ``step_bal_stpQ128_two16
+          (baseArgs ++ #[(`v1, vtVal1), (`v2, vtVal2), (`hsp, hSp), (`ha1, hA1), (`ha2, hA2), (`hv1, hV1), (`hv2, hV2), (`hset, hSet2)])
         return (← fastFinishRb contGoal baseExpr curOff rbExpr)
     | .ldrSimd .Q128 vt (.Offset base imm) | .strSimd .Q128 vt (.Offset base imm) =>
       let isStr := match inst with | .strSimd .. => true | _ => false
@@ -573,30 +591,40 @@ meta def stepDirectFast (dCache : IO.Ref (ExprMap Expr)) (mvarId : MVarId)
       let (baseReg, immE, immNat) := (regToExpr base, mkBv64OfNat imm.toNat, imm.toNat)
       let baseVal := f34[bIdx]!.cleanupAnnotations
       let hSp ← fastSpAligned instExpr baseReg rbExpr
-      let mut ptsHit? : Option (Nat × Expr × Expr) := none
-      for i in [:restAtoms.size] do
-        let a := restAtoms[i]!.cleanupAnnotations
-        if a.isAppOfArity ``AtomSep.ptsTo 3 then
-          let (pAddr, pDq, pBs) := (a.getArg! 0, a.getArg! 1, (a.getArg! 2).cleanupAnnotations)
-          if pBs.isAppOfArity ``Arm64.leBytes128 1 && (!isStr || pDq.cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full) &&
+      let matchSlot (a : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
+        let ac := a.cleanupAnnotations
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 then
+          let (pAddr, pDq, pBs) := (ac.getArg! 0, ac.getArg! 1, (ac.getArg! 2).cleanupAnnotations)
+          if pBs.isAppOfArity ``Arm64.leBytes128 1 &&
+             (!isStr || pDq.cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full) &&
              slotMatchesBaseOff pAddr baseVal immNat then
-            ptsHit? := some (i, pAddr, pBs.getArg! 0); break
-      let some (ptsIdx, pAddr, oldVal) := ptsHit?
-        | throwError "fast_ntt: missing q128 slot at {baseVal} + {immNat}"
-      let hAddr ← mkReadAddrEq rbExpr baseReg immE pAddr immNat
-      let arrGoal ← prepPerm1 ptsIdx
+            return some (pAddr, pDq, pBs.getArg! 0)
+        return none
       if !isStr then
+        let some ((pAddr, _, oldVal), _, hHas) ← Ntt768Step.findHasSepInTree restChain matchSlot
+          | throwError "fast_ntt: missing q128 slot at {baseVal} + {immNat}"
+        let hAddr ← mkReadAddrEq rbExpr baseReg immE pAddr immNat
+        let arrGoal ← prepPcOnly
         let hAd := mkAppN (mkConst ``Ntt768SimdMoves.evalMemReadAddr_ldrQ128_addr) #[targetPc, mkBv 5 vt.toNat, baseReg, immE, pAddr, rbExpr, hAddr]
         let hFin := mkAppN (mkConst ``Ntt768SimdMoves.evalMemReadFinish_ldrQ128_leBytes128) #[targetPc, mkBv 5 vt.toNat, baseReg, immE, rbExpr, oldVal]
-        let contGoal ← applyStepLemma arrGoal ``AtomSep.step_atom_memRead_noReloc
-          (baseArgs ++ #[(`hsp, hSp), (`had, hAd), (`hlen, mkApp (mkConst ``AtomSep.length_leBytes128) oldVal), (`hfin, hFin)])
+        let contGoal ← applyStepLemma arrGoal ``Ntt768Step.step_bal_atom_memRead_noReloc
+          (baseArgs ++ #[(`hsp, hSp), (`had, hAd), (`hlen, mkApp (mkConst ``AtomSep.length_leBytes128) oldVal), (`hfin, hFin), (`hhas, hHas)])
         return (← fastFinishRb contGoal baseExpr curOff (mkRb f34 (svArgs.set! vt.toNat oldVal)))
       else
         let vtVal := svArgs[vt.toNat]!
+        let nBs := mkApp (mkConst ``Arm64.leBytes128) vtVal
+        let predSet (a : Expr) : MetaM (Option ((Expr × Expr) × Expr)) := do
+          if let some (pAddr, pDq, oldVal) ← matchSlot a then
+            return some ((pAddr, oldVal), mkApp3 (mkConst ``AtomSep.ptsTo) pAddr pDq nBs)
+          return none
+        let some ((pAddr, oldVal), _, _, _, hSet) ← Ntt768Step.findSetSepInTree restChain predSet
+          | throwError "fast_ntt: missing q128 str slot at {baseVal} + {immNat}"
+        let hAddr ← mkReadAddrEq rbExpr baseReg immE pAddr immNat
         let hVal := mkReadVReg128Eq rbExpr vt.toNat
+        let arrGoal ← prepPcOnly
         let hEval := mkAppN (mkConst ``Ntt768SimdMoves.evalMemWrite_strQ128_addr) #[targetPc, mkBv 5 vt.toNat, baseReg, immE, pAddr, rbExpr, vtVal, hAddr, hVal]
-        let contGoal ← applyStepLemma arrGoal ``AtomSep.step_atom_memWrite_ptsTo_noReloc
-          (baseArgs ++ #[(`hsp, hSp), (`heval, hEval), (`hlen, mkApp2 (mkConst ``Ntt768SimdMoves.leBytes128_len_eq) oldVal vtVal)])
+        let contGoal ← applyStepLemma arrGoal ``Ntt768Step.step_bal_atom_memWrite_noReloc
+          (baseArgs ++ #[(`hsp, hSp), (`heval, hEval), (`hlen, mkApp2 (mkConst ``Ntt768SimdMoves.leBytes128_len_eq) oldVal vtVal), (`hset, hSet)])
         return (← fastFinishRb contGoal baseExpr curOff rbExpr)
     | _ => throwError "fast_ntt: unsupported instruction {instExpr} at {fmtHexOff curOff}"
 
@@ -691,6 +719,8 @@ meta def fastNttChunkStepsCore (mvarId0 : MVarId) (chunkSize : Nat := 48) (maxCh
     let dCache ← IO.mkRef ({} : ExprMap Expr)
     let some c ← buildFastNttAtomFacts? dCache curGoal
       | throwError "fast_ntt_steps: failed to build FastNttAtomFacts"
+    let (packedGoal, _) ← Ntt768Step.packBalGoalRest? curGoal
+    curGoal := packedGoal
     let mut chunksDone := 0; let mut totalSteps := 0; let mut lastErr? : Option Exception := none
     while chunksDone < maxChunks do
       if let some stopOff := stopOff? then
@@ -707,6 +737,7 @@ meta def fastNttChunkStepsCore (mvarId0 : MVarId) (chunkSize : Nat := 48) (maxCh
         break
       totalSteps := totalSteps + stepsInChunk; chunksDone := chunksDone + 1
       if reachedStop || stepsInChunk < chunkSize then break
+    curGoal ← Ntt768Step.unpackBalGoalRest? curGoal
     if let some stopOff := stopOff? then
       unless (← atStopOff curGoal stopOff) do
         curGoal.withContext do

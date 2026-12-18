@@ -191,17 +191,18 @@ theorem implECDFPaper_costW_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
         (.snd .v0)) := by
     unfold cCorrAllowedPaperE cCorrAllowedE
     dsimp only [exprCostW]
-    omega
+    exact Nat.add_le_add_right (Nat.add_le_add_left
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) _) 1
   have hcr : compCostW opC sC qC (corrECPaper hk L π
       (Γ' := .bool :: .prod esT smqT :: smqT :: .prod esT smqdfT :: Γ') (.fst .v1) .v0) ≤
       compCostW opC sC qC (corrEC hk L π
         (Γ' := .bool :: .prod esT smqT :: smqT :: .prod esT smqdfT :: Γ') (.fst .v1) .v0) := by
     unfold corrECPaper corrEC
     dsimp only [compCostW, exprCostW, CryptoGames.SM.orE]
-    omega
+    gcongr
   unfold implECDFPaper implECDF implECPaper implEC
   dsimp only [compCostW, exprCostW]
-  omega
+  gcongr
 
 theorem cAfterCorrShiftedE_cost_le_cAfterCorrE {O' : Ops S_cka} {vpT : Ty S_cka} (L l : ℕ) {Γ'}
     (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool) :
@@ -228,7 +229,26 @@ theorem corrECShifted_cost_le_corrEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
   have hac1 := cAfterCorrShiftedE_cost_le_cAfterCorrE (O' := OO_cka) (vpT := vpT) L l
     (Γ' := psT :: .prod (.opt psT) hsT :: Γ0) (esG (.fst .v2)) (.snd .v2)
   simp only [corrECShifted, corrEC, leakDoomE, CryptoGames.SM.orE, esMk, Comp.cost, Expr.cost]
-  omega
+  have hmaxL : ∀ {x y k : ℕ} (a : ℕ), x ≤ y + k → max a x ≤ max a y + k := fun a h => by
+    rw [max_add]; exact max_le_max (Nat.le_add_right _ _) h
+  have haddR : ∀ {x y k : ℕ} (a : ℕ), x ≤ y + k → x + a ≤ y + a + k := fun a h => by omega
+  have haddL : ∀ {x y k : ℕ} (a : ℕ), x ≤ y + k → a + x ≤ a + y + k := fun a h => by omega
+  have hboth : ∀ {x1 y1 x2 y2 k1 k2 : ℕ}, x1 ≤ y1 + k1 → x2 ≤ y2 + k2 →
+      x1 + x2 ≤ y1 + y2 + (k1 + k2) := fun h1 h2 => by omega
+  have hac0' : (cAfterCorrShiftedE L l (esG (.fst .v0)) (.snd .v0) : Expr OO_cka Γ0 _).cost ≤
+      (cAfterCorrE L (esG (.fst .v0)) (.snd .v0) : Expr OO_cka Γ0 _).cost + (36 * bits l + 650) := by
+    have := hac0; clear * - this; omega
+  have hac1' : (cAfterCorrShiftedE L l (esG (.fst .v2)) (.snd .v2) : Expr OO_cka (psT :: .prod (.opt psT) hsT :: Γ0) _).cost ≤
+      (cAfterCorrE L (esG (.fst .v2)) (.snd .v2) : Expr OO_cka (psT :: .prod (.opt psT) hsT :: Γ0) _).cost + (36 * bits l + 650) := by
+    have := hac1; clear * - this; omega
+  have hK : ∀ x : ℕ, x + ((36 * bits l + 650) + (36 * bits l + 650)) = x + 72 * bits l + 1300 :=
+    fun x => by clear * -; omega
+  rw [← hK]
+  apply haddR; apply haddL; apply haddR; apply haddL; apply hmaxL; apply haddR
+  apply hboth
+  · apply haddR; apply haddR; apply haddR; apply haddR; apply haddR; apply haddL; exact hac0'
+  · apply hmaxL; apply haddR; apply haddL; apply haddR; apply haddL; apply hmaxL
+    apply haddR; apply haddR; apply haddL; apply haddR; apply haddR; exact hac1'
 
 private theorem add_eq_both {a1 a2 b1 b2 : ℕ} (ha : a1 = a2) (hb : b1 = b2) :
     a1 + b1 + 1 = a2 + b2 + 1 := by omega
@@ -280,7 +300,27 @@ private theorem implEC_cost_arith
       (inj2 + j + 1) + 1) (cr0 + m + 1) + 1) + 1 ≤
     c + (d + max (e + max (f + max
       (g + max (tr3 + h1 + 1) (ch3 + h2 + 1) + 1) (del + i + 1) + 1)
-      (inj3 + j + 1) + 1) (cr2 + m + 1) + 1) + 1 + 72 * bl + bt + 1400 := by omega
+      (inj3 + j + 1) + 1) (cr2 + m + 1) + 1) + 1 + 72 * bl + bt + 1400 := by
+  subst htr; subst hch
+  set K := 72 * bl + bt + 1400
+  have hK : 72 * bl + bt + 1400 = K := rfl
+  have h1' : inj2 + j + 1 ≤ inj3 + j + 1 + K := by clear * - hij; omega
+  have h2' : cr0 + m + 1 ≤ cr2 + m + 1 + K := by clear * - hcr0 hcr1; omega
+  have h3 : max (f + max (g + max (tr2 + h1 + 1) (ch2 + h2 + 1) + 1) (del + i + 1) + 1)
+      (inj2 + j + 1) ≤
+      max (f + max (g + max (tr2 + h1 + 1) (ch2 + h2 + 1) + 1) (del + i + 1) + 1)
+        (inj3 + j + 1) + K := by
+    rw [max_add]
+    exact max_le_max (Nat.le_add_right _ _) h1'
+  have h4 : max (e + max (f + max (g + max (tr2 + h1 + 1) (ch2 + h2 + 1) + 1) (del + i + 1) + 1)
+        (inj2 + j + 1) + 1) (cr0 + m + 1) ≤
+      max (e + max (f + max (g + max (tr2 + h1 + 1) (ch2 + h2 + 1) + 1) (del + i + 1) + 1)
+        (inj3 + j + 1) + 1) (cr2 + m + 1) + K := by
+    rw [max_add]
+    exact max_le_max (by
+      have := Nat.add_le_add_right (Nat.add_le_add_left h3 e) 1
+      clear * - this; omega) h2'
+  clear * - h4 hK; omega
 
 private theorem implECShiftedPaperGen_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S_cka}
@@ -483,12 +523,45 @@ private theorem implECDFShiftedPaperGen_compCostW_le_fig8AtomicStepBound
           (deliverForgeECGen b1 hk L Δ qep mo.tStar (modeCfgEC OO_cka mo)
             (Γ' := dfqT :: Γ0) (.fst .v1) .v0)) + 20 := by
     dsimp only [implECDFShiftedPaperGen, compCostW, exprCostW, Expr.v0, Expr.v1]
+    generalize compCostW (ckaOpC B) ckaSampC qC
+      (implECShiftedPaperGen b1 hk L l Δ qep maxForwardJumps mo.tStar (modeCfgEC OO_cka mo)
+        mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0) = w1
+    generalize compCostW (ckaOpC B) ckaSampC qC
+      (deliverForgeECGen b1 hk L Δ qep mo.tStar (modeCfgEC OO_cka mo)
+        (Γ' := dfqT :: Γ0) (.fst .v1) .v0) = w2
+    clear * -
     omega
   unfold fig8AtomicStepBound
   dsimp only [L, B, H, Ho, Hs, Hr] at hOuter hW1 hW2 hC1_0 hC1_1 hE1 hC2 hE2 hmul hbB ⊢
+  generalize compCostW (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (implECDFShiftedPaperGen b1 hk (q + 1) l Δ qep maxForwardJumps mo.tStar (modeCfgEC OO_cka mo)
+      mo.policy (Γ' := [esT, smqdfT]) .v0 .v1) = w0 at hOuter ⊢
+  generalize compCostW (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (implECShiftedPaperGen b1 hk (q + 1) l Δ qep maxForwardJumps mo.tStar (modeCfgEC OO_cka mo)
+      mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0) = w1 at hOuter hW1
+  generalize compCostW (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (deliverForgeECGen b1 hk (q + 1) Δ qep mo.tStar (modeCfgEC OO_cka mo)
+      (Γ' := dfqT :: Γ0) (.fst .v1) .v0) = w2 at hOuter hW2
+  generalize (implECShiftedPaperGen b1 hk (q + 1) l Δ qep maxForwardJumps mo.tStar
+    (modeCfgEC OO_cka mo) mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0).cost = c1 at hC1_0 hW1
+  generalize (implEC hk (q + 1) 3 qep maxForwardJumps (modeCfgEC OO_cka mo) mo.policy
+    (Γ' := smqT :: Γ0) (.fst .v1) .v0).cost = c1b at hC1_0 hC1_1
+  generalize compExcessUB (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (implECShiftedPaperGen b1 hk (q + 1) l Δ qep maxForwardJumps mo.tStar (modeCfgEC OO_cka mo)
+      mo.policy (Γ' := smqT :: Γ0) (.fst .v1) .v0) = e1 at hE1 hW1
+  generalize (deliverForgeECGen b1 hk (q + 1) Δ qep mo.tStar (modeCfgEC OO_cka mo)
+    (Γ' := dfqT :: Γ0) (.fst .v1) .v0).cost = c2 at hC2 hW2
+  generalize compExcessUB (ckaOpC ((q + 1) * (maxForwardJumps + 1))) ckaSampC qC
+    (deliverForgeECGen b1 hk (q + 1) Δ qep mo.tStar (modeCfgEC OO_cka mo)
+      (Γ' := dfqT :: Γ0) (.fst .v1) .v0) = e2 at hE2 hW2
   generalize bits ((q + 1) * (maxForwardJumps + 1)) = bB at hE1 hE2 hbB
-  generalize (q + 1) * (maxForwardJumps + 1) = Bv at hOuter hW1 hW2 hC1_0 hC1_1 hE1 hC2 hE2 hbB ⊢
+  generalize (q + 1) * (maxForwardJumps + 1) = Bv at hC1_1 hE1 hC2 hE2 hbB ⊢
   generalize (q + 1) * (3 * bits qep + 60) = Lbq at hmul ⊢
+  generalize bits qep = bqep at htStar_bits htL_bits hl_bits hC1_1 hC2 ⊢
+  generalize bits mo.tStar = btS at htStar_bits hC1_0 hC1_1 hC2 hmul
+  generalize bits (mo.tL.getD 0) = btL at htL_bits hC1_1 hmul
+  generalize bits l = bl at hl_bits hC1_0
+  clear * - hmfj htStar_bits htL_bits hl_bits hbB hOuter hW1 hW2 hC1_0 hC1_1 hE1 hC2 hE2 hmul
   omega
 
 private theorem hooksCKAShiftedC_costBounded (B l tStar : ℕ) :

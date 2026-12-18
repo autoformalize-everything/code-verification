@@ -294,6 +294,7 @@ theorem evalBitfield_bfi8_bytes (b0 : BitVec 8) (h16 : BitVec 16) (b3 : BitVec 8
       { offset := 0x204, kind := .call26, target := .atom rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage16SessionStructureECsc0EQJte0mPO_21libsignal_cli_ratchetAtomId 0, addend := 0 },
       { offset := 0x234, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
       { offset := 0x264, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 } ] }
+#derive_code_word_tree decWin2288Atom
 
 @[expose] def decWin1e08Atom : CodeAtom :=
   { id := { unit := "__ratchet_dec_sub", idx := 0x1e08 }, align := 4,
@@ -320,6 +321,7 @@ theorem evalBitfield_bfi8_bytes (b0 : BitVec 8) (h16 : BitVec 16) (b3 : BitVec 8
       { offset := 0xd4, kind := .addLo12, target := .atom libsignal_cli_ratchet_rNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signalAtomId 0, addend := 15 },
       { offset := 0xe0, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
       { offset := 0x17c, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 } ] }
+#derive_code_word_tree decWin1e08Atom
 
 @[expose] def decWin20ecAtom : CodeAtom :=
   { id := { unit := "__ratchet_dec_sub", idx := 0x20ec }, align := 4,

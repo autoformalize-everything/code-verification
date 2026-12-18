@@ -114,6 +114,7 @@ attribute [local simp]
       { offset := 0x250, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
       { offset := 0x28c, kind := .call26, target := .sym "memcpy" false, addend := 0 },
       { offset := 0x2b4, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 }] }
+#derive_code_word_tree mdpWin025cAtom
 
 @[expose] def mdpWin0538Atom : CodeAtom :=
   { id := { unit := "__mdp_win", idx := 0x0538 }, align := 4

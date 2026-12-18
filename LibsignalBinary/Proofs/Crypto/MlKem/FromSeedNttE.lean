@@ -115,6 +115,7 @@ private def eLoopBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x500c 0x15c4
 
 private def eLoopSubAtom : CodeAtom := subAtom 716 eLoopBytes
+#derive_code_word_tree eLoopSubAtom
 
 private theorem eLoop_sub (pl : LinkPlacement) :
     CodeAtomLoaded generateKeypairAtom pl ⊢

@@ -114,6 +114,7 @@ abbrev chainIntoPbAtom :=
 
 abbrev chainFromPbAtom :=
   rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7from_pbAtom
+#derive_code_word_tree chainFromPbAtom
 
 abbrev chainNewAtom :=
   rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain3newAtom
@@ -129,9 +130,11 @@ abbrev chainAddEpochAtom :=
 
 abbrev chainSendKeyAtom :=
   rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8send_keyAtom
+#derive_code_word_tree chainSendKeyAtom
 
 abbrev chainRecvKeyAtom :=
   rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8recv_keyAtom
+#derive_code_word_tree chainRecvKeyAtom
 
 abbrev hkdfToSliceAtom :=
   rNvNtCs9vWyNfiRYgx_4spqr3kdf13hkdf_to_sliceAtom

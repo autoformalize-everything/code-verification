@@ -66,6 +66,11 @@ For the full trusted computing base, specification deviations, and comparisons w
     --component rust-src,llvm-tools-preview
   ```
 - **`protoc`** (Protocol Buffers compiler, used by `libsignal`'s `prost-build` scripts), **LLVM `ld.lld` `22.1.8`**, and **[Zig `0.16.0`](https://ziglang.org/)** on `PATH`.
+- **`libsignal` `v0.105.4` checkout** (commit `b2a5c30f3245c1bcad04b27b1e752a38321c793d`, required by `scripts/cli-elf-stock` and by `lake build` when extracting `.GeneratedLean/`). Set `LIBSIGNAL_SRC` to the absolute path of a Git checkout at tag `v0.105.4` (alternatively, place or symlink it at `third_party/libsignal/libsignal-session/vendor/libsignal` or `~/sw/libsignal`). For a fresh checkout, run from the repository root before `lake build`:
+  ```bash
+  git clone --depth 1 --branch v0.105.4 https://github.com/signalapp/libsignal.git ../libsignal
+  export LIBSIGNAL_SRC="$PWD/../libsignal"
+  ```
 
 ### Build and Kernel-Check All Proofs
 

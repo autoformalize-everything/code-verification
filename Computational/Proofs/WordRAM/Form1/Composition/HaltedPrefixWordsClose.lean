@@ -3320,6 +3320,34 @@ private theorem PrefixDriverCtx.phase_wqc_at (c : PrefixDriverCtx Pt)
 
 /-- Unified `PrefixChainWithin` + `PrefixCountChainWithin` + `RAMStage1ChainHaltsOrAbortByKind` +
 `PrefixFlatPhasePack` closer from `PrefixRed2SimHyp` + `PrefixRed2HaltHyp`. -/
+private theorem prefixWords_hQSum_aux {ci cpre cpost ccd cres cfin tc qTot cnt0 cnt1 c_u c_k : ℕ}
+    (hTotB : ci + ccd + cres + cfin + 2 * (qTot * max cpre cpost) ≤ 2 * tc)
+    (hCostU : tc ≤ c_u)
+    (hCostK : (ci + ccd + cres + cfin) + cnt0 * max cpre cpost + cnt1 * 1689 ≤ 2 * c_k) :
+    let qPreM : Fin 2 → ℕ := fun ki => if ki.val = 0 then cpre else min cpre 1689
+    let qPostM : Fin 2 → ℕ := fun ki => if ki.val = 0 then cpost else min cpost 1689
+    let c_min := min c_u c_k
+    (ci + qTot * max (qPreM 0) (qPreM 1) +
+      max ccd (cres + qTot * max (qPostM 0) (qPostM 1)) + cfin ≤ 2 * c_min) ∨
+    (ci + cnt0 * max (qPreM 0) (qPostM 0) + cnt1 * max (qPreM 1) (qPostM 1) +
+      max ccd cres + cfin ≤ 2 * c_min) := by
+  intro qPreM qPostM c_min
+  by_cases hck : c_u ≤ c_k
+  · left; rw [show c_min = c_u from min_eq_left hck]
+    have h1 : max (qPreM 0) (qPreM 1) = cpre := max_eq_left (Nat.min_le_left _ _)
+    have h2 : max (qPostM 0) (qPostM 1) = cpost := max_eq_left (Nat.min_le_left _ _)
+    rw [h1, h2]
+    have hM1 := Nat.mul_le_mul_left qTot (le_max_left cpre cpost)
+    have hM2 := Nat.mul_le_mul_left qTot (le_max_right cpre cpost)
+    clear * - hTotB hCostU hM1 hM2; omega
+  · right; rw [show c_min = c_k from min_eq_right (Nat.le_of_not_ge hck)]
+    have h0 : max (qPreM 0) (qPostM 0) = max cpre cpost := rfl
+    have h1 : max (qPreM 1) (qPostM 1) = max (min cpre 1689) (min cpost 1689) := rfl
+    rw [h0, h1]
+    have hM1 := Nat.mul_le_mul_left cnt1
+      (max_le (Nat.min_le_right cpre 1689) (Nat.min_le_right cpost 1689))
+    clear * - hCostK hM1; omega
+
 private theorem prefixWords_counts_flatPack_of_simHalt (c : PrefixDriverCtx Pt)
     (qep : ℕ) (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) {k : ℕ} (hk : k < qStart)
     (hqTot : c.qTot = b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i)
@@ -3398,7 +3426,10 @@ private theorem prefixWords_counts_flatPack_of_simHalt (c : PrefixDriverCtx Pt)
     rcases bhQueryKind_eq_zero_or_roQuery gq with hk0 | ⟨sec, rfl⟩
     · rw [show wPreK (bhQueryKind gq) = xPO / 64 by dsimp only [wPreK]; rw [hk0]; rfl]
       exact mkP hImp pc cm _ (xCap := xPO) hXB (hX0 hk0) hQB hOp hAct hRm le_rfl hfl snap _ hDS hFit hQD
-    · exact mkP hImp pc cm _ (xCap := roX) hXB (hXRo sec rfl) hQB hOp hAct hRm le_rfl hfl snap _ hDS hFit hQD
+    · have hw1 : ∀ a b : ℕ, (if (bhQueryKind (RoQ (S := c.S) (ℓ := c.ℓ) sec)).val = 0 then a else b) = b :=
+        fun _ _ => rfl
+      rw [show wPreK (bhQueryKind (RoQ sec)) = roX / 64 from hw1 (xPO / 64) (roX / 64)]
+      exact mkP hImp pc cm _ (xCap := roX) hXB (hXRo sec rfl) hQB hOp hAct hRm le_rfl hfl snap _ hDS hFit hQD
   have p8 : ∀ {Γ u} {cm : Comp (aPO(c.ℓ, Pt)) c.J Γ u}, QueriesIn
     (@isPow8Tag c.ℓ Pt _ c.MP c.w c.hw0) cm → ∀ (ρ : Env Γ) {Q₂},
       (∀ g x, isPow8Tag g → Q₂ g x) → WireQDom c.J c.A Q₂ (wireEval cm ρ) := fun {_ _ _} hP ρ {_} hImp =>
@@ -3458,28 +3489,16 @@ private theorem prefixWords_counts_flatPack_of_simHalt (c : PrefixDriverCtx Pt)
         R0.finish.cost ≤ 2 * c_min) ∨
       (R0.init.cost + counts 0 * max (qPreM 0) (qPostM 0) +
         counts 1 * max (qPreM 1) (qPostM 1) +
-        max R0.chDone.cost R0.resume.cost + R0.finish.cost ≤ 2 * c_min) := by
-    let c_u := bhE2ECostBudgetMin c.S b qStart qDR qInst qep c.ℓ
-    let c_k := bhE2ECostBudgetByKindN c.S b qStart qDR qInst qep c.ℓ
-    by_cases hck : c_u ≤ c_k
-    · left; rw [show c_min = c_u from min_eq_left hck]
-      have hCostU : R0.totalCost c.qTot ≤ c_u := by
+        max R0.chDone.cost R0.resume.cost + R0.finish.cost ≤ 2 * c_min) :=
+    prefixWords_hQSum_aux (red2_totalCost_bounds_w R0 c.qTot).2
+      (by
         have h := redsHalted_prefixRed_totalCost_le_min
           (Pt := Pt) c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K qep c.MP.sp.decT c.MP.sp.encT b qStart qs k
-        dsimp only at h; rw [← hR0, ← hqTot] at h; exact h
-      rw [show max (qPreM 0) (qPreM 1) = R0.handlePre.cost from max_eq_left (Nat.min_le_left _ _),
-          show max (qPostM 0) (qPostM 1) = R0.handlePost.cost from max_eq_left (Nat.min_le_left _ _)]
-      have hTotB := (red2_totalCost_bounds_w R0 c.qTot).2
-      have := Nat.mul_le_mul_left c.qTot (le_max_left R0.handlePre.cost R0.handlePost.cost)
-      have := Nat.mul_le_mul_left c.qTot (le_max_right R0.handlePre.cost R0.handlePost.cost); omega
-    · right; rw [show c_min = c_k from min_eq_right (Nat.le_of_not_ge hck)]
-      have hCostK : (R0.init.cost + R0.chDone.cost + R0.resume.cost + R0.finish.cost) +
-          counts 0 * max R0.handlePre.cost R0.handlePost.cost + counts 1 * 1689 ≤ 2 * c_k := by
-        subst hR0; exact redsHalted_prefixRed_unlifted_costs_le
+        dsimp only at h; rw [← hR0, ← hqTot] at h; exact h)
+      (by
+        have h := redsHalted_prefixRed_unlifted_costs_le
           (Pt := Pt) c.S c.ℓ c.MP.P c.MP.sp.C c.MP.sp.K qep c.MP.sp.decT c.MP.sp.encT b qStart qs hk
-      have := Nat.mul_le_mul_left (counts 1) (max_le (Nat.min_le_right R0.handlePre.cost 1689) (Nat.min_le_right R0.handlePost.cost 1689))
-      change R0.init.cost + counts 0 * max R0.handlePre.cost R0.handlePost.cost +
-        counts 1 * max (min R0.handlePre.cost 1689) (min R0.handlePost.cost 1689) + max R0.chDone.cost R0.resume.cost + R0.finish.cost ≤ 2 * c_k; omega
+        dsimp only at h; rw [← hR0] at h; exact h)
   obtain ⟨hQLeI, hQLeP, hQLeC, hQLeR, hQLeO, hQLeF⟩ := hQLe6
   let pack : PrefixFlatPhasePack (Pt := Pt) c.S c.ℓ c.w c.nIO c.nAns c.qTot c.S_R
     (2 * c_min) W_R_exec counts c.R :=

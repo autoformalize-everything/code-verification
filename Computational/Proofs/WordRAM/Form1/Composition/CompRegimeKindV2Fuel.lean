@@ -616,18 +616,38 @@ private theorem guardSub_pure (isRepr : Bool) (b : QueryBudget) (qStart : ℕ) :
     ExprOps IsPureE2EOp (LE (guardChkOpkE (S := S) (ℓ := ℓ) (MP := MP) b isRepr)) ∧
     ExprOps IsPureE2EOp (LE (guardOpkAvailE (S := S) (ℓ := ℓ) (MP := MP) b qStart)) ∧
     ExprOps IsPureE2EOp (LE (guardCorrOkSubE (S := S) (ℓ := ℓ) (MP := MP) b)) := by
-  cases isRepr <;>
-    (refine ⟨pure_of_e2e_lift _ ?_, pure_of_e2e_lift _ ?_, pure_of_e2e_lift _ ?_,
-        pure_of_e2e_lift _ ?_, pure_of_e2e_lift _ ?_, pure_of_e2e_lift _ ?_,
-        pure_of_e2e_lift _ ?_⟩ <;>
-      simp [guardInnerRaw, guardSid1E, guardFindSendE, guardFindBndE, guardChkOpkE,
-        guardOpkAvailE, guardCorrOkSubE, guardFindBundleE, guardCheckPrinOpkE,
-        guardOpkAvailableE, guardCorrOkE, bhBaseOpkOkE, e2eSidEqE, rSidEqE, rFindBndE,
-        rChkOpkE, rBaseOpkE, rMbPrins, rMbOpks, sidEqE, nat4EqE, nat3EqE, nat2EqE, sidKeyE,
-        finValE, drvInsts, drvInstMeta, drvConsumedOpks, drvBase, drvCorrPrins, mbSends,
-        mbBundles, mbPrins, mbOpks, miSid, miHdr, imRespPrin, imRespSpkIdx, imOpkId, bndSpkB,
-        bndPqB, bndIkB, bndOpkB, hdrEkA, hdrSpkId, hdrPqId, optMapE, eLet, eCaseOpt, eCaseSum,
-        eFind, eAny, v, e2ePureOp, ExprOps, Sum.elim])
+  have hS1 : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardSid1E (S := S) (ℓ := ℓ) (MP := MP) b qStart isRepr) := by
+    cases isRepr <;> simp [guardSid1E, e2eSidEqE, rSidEqE, sidEqE, nat4EqE, nat3EqE, nat2EqE,
+      sidKeyE, finValE, drvInsts, miSid, eLet, eCaseSum, eAny, v, e2ePureOp, ExprOps, Sum.elim]
+  have hFS : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardFindSendE (S := S) (ℓ := ℓ) (MP := MP) b isRepr) := by
+    cases isRepr <;> simp [guardFindSendE, e2eSidEqE, rSidEqE, sidEqE, nat4EqE, nat3EqE, nat2EqE,
+      sidKeyE, finValE, drvBase, mbSends, eLet, eCaseSum, eFind, v, e2ePureOp, ExprOps, Sum.elim]
+  have hFB : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardFindBndE (S := S) (ℓ := ℓ) (MP := MP) b isRepr) := by
+    cases isRepr <;> simp [guardFindBndE, guardFindBundleE, rFindBndE, drvBase, mbBundles,
+      bndSpkB, bndPqB, hdrSpkId, hdrPqId, optMapE, eCaseOpt, eLet, eFind, v, e2ePureOp, ExprOps, Sum.elim]
+  have hCO : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardChkOpkE (S := S) (ℓ := ℓ) (MP := MP) b isRepr) := by
+    cases isRepr <;> simp [guardChkOpkE, guardCheckPrinOpkE, rChkOpkE, bhBaseOpkOkE, rBaseOpkE,
+      rMbPrins, rMbOpks, drvBase, mbPrins, mbOpks, bndIkB, bndOpkB, eLet, eCaseOpt, eAny, v,
+      e2ePureOp, ExprOps, Sum.elim]
+  have hOA : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardOpkAvailE (S := S) (ℓ := ℓ) (MP := MP) b qStart) := by
+    simp [guardOpkAvailE, guardOpkAvailableE, drvInstMeta, drvConsumedOpks, imRespPrin,
+      imRespSpkIdx, imOpkId, bndOpkB, eLet, eCaseOpt, eAny, v, e2ePureOp, ExprOps, Sum.elim]
+  have hCC : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardCorrOkSubE (S := S) (ℓ := ℓ) (MP := MP) b) := by
+    simp [guardCorrOkSubE, guardCorrOkE, drvCorrPrins, bndOpkB, eLet, eCaseOpt, eAny, v,
+      e2ePureOp, ExprOps, Sum.elim]
+  have hInner : ExprOps (Sum.elim (fun _ => True) (fun _ => False))
+      (guardInnerRaw (S := S) (ℓ := ℓ) (MP := MP) isRepr b qStart) := by
+    unfold guardInnerRaw
+    simp [ExprOps, eCaseOpt, eAny, drvInsts, hdrEkA, miHdr, v, e2ePureOp, Sum.elim,
+      hS1, hFS, hFB, hCO, hOA, hCC]
+  exact ⟨pure_of_e2e_lift _ hInner, pure_of_e2e_lift _ hS1, pure_of_e2e_lift _ hFS,
+    pure_of_e2e_lift _ hFB, pure_of_e2e_lift _ hCO, pure_of_e2e_lift _ hOA, pure_of_e2e_lift _ hCC⟩
 
 private theorem natLit_cost0 [BitCodec Pt] (hWin : RAMWordWindow w)
     {Γ : KACtx ℓ Pt} {ε : AbsEnv kBA Γ} (k : ℕ)
@@ -695,6 +715,54 @@ private theorem guardSidKey_auto [BitCodec Pt] (hWin : RAMWordWindow w)
       (fv hS.2.1 (autoExprRel_fst (autoExprRel_snd (autoExprRel_var Var.zero))))
       (fv hS.2.2.2.1 (autoExprRel_snd (autoExprRel_snd (autoExprRel_var Var.zero))))
 
+private theorem sidKey_pure {Δ : KECtx ℓ} {s : Expr EO Δ (cSidT S)}
+    (hs : ExprOps (Sum.elim (fun _ => True) (fun _ => False)) s) :
+    ExprOps IsPureE2EOp (LE (sidKeyE
+      (mkStepAPqxdhHooks ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
+        (e2eSessionTargetIface ℓ)) s)) := by
+  refine pure_of_e2e_lift _ ?_
+  simp only [sidKeyE, finValE, eCaseSum, v, e2ePureOp, ExprOps, Sum.elim, hs, and_self]
+
+private theorem nat4Eq_auto [BitCodec Pt] {Γ : KACtx ℓ Pt} {ε : AbsEnv kBA Γ}
+    {e1 e2 : Expr POp Γ (.prod .nat (.prod .nat (.prod .nat .nat)))}
+    {a1 a2 : AbsVal kBA (.prod .nat (.prod .nat (.prod .nat .nat)))}
+    (h1 : AOK ε RelTrue e1 a1 PostTrue 0) (h2 : AOK ε RelTrue e2 a2 PostTrue 0) :
+    AOK ε RelTrue (.and (.eqN (.fst e1) (.fst e2))
+      (.and (.eqN (.fst (.snd e1)) (.fst (.snd e2)))
+        (.and (.eqN (.fst (.snd (.snd e1))) (.fst (.snd (.snd e2))))
+          (.eqN (.snd (.snd (.snd e1))) (.snd (.snd (.snd e2))))))) BoolAbs.top PostTrue 0 :=
+  and_cost0 (autoExprRel_eqN (autoExprRel_fst h1) (autoExprRel_fst h2) le_rfl)
+    (and_cost0 (autoExprRel_eqN (autoExprRel_fst (autoExprRel_snd h1))
+        (autoExprRel_fst (autoExprRel_snd h2)) le_rfl)
+      (and_cost0 (autoExprRel_eqN (autoExprRel_fst (autoExprRel_snd (autoExprRel_snd h1)))
+          (autoExprRel_fst (autoExprRel_snd (autoExprRel_snd h2))) le_rfl)
+        (autoExprRel_eqN (autoExprRel_snd (autoExprRel_snd (autoExprRel_snd h1)))
+          (autoExprRel_snd (autoExprRel_snd (autoExprRel_snd h2))) le_rfl)))
+
+private theorem pureify_lift_letE {Δ : KECtx ℓ} {a b : KETy ℓ}
+    (x : Expr EO Δ a) (y : Expr EO (a :: Δ) b) (h : ExprOps IsPureE2EOp (LE (.letE x y))) :
+    pureifyExpr (LE (.letE x y)) h = .letE (pureifyExpr (LE x) h.1) (pureifyExpr (LE y) h.2) := rfl
+
+private theorem pureify_lift_anyB {Δ : KECtx ℓ} {a : KETy ℓ}
+    (K : ℕ) (l : Expr EO Δ (.list a)) (p : Expr EO (a :: Δ) .bool)
+    (h : ExprOps IsPureE2EOp (LE (.anyB K l p))) :
+    pureifyExpr (LE (.anyB K l p)) h = .anyB K (pureifyExpr (LE l) h.1) (pureifyExpr (LE p) h.2) := rfl
+
+private theorem pureify_lift_findB {Δ : KECtx ℓ} {a : KETy ℓ}
+    (K : ℕ) (l : Expr EO Δ (.list a)) (p : Expr EO (a :: Δ) .bool)
+    (h : ExprOps IsPureE2EOp (LE (.findB K l p))) :
+    pureifyExpr (LE (.findB K l p)) h = .findB K (pureifyExpr (LE l) h.1) (pureifyExpr (LE p) h.2) := rfl
+
+private theorem pureify_lift_nat4Eq {Δ : KECtx ℓ}
+    (x y : Expr EO Δ (.prod .nat (.prod .nat (.prod .nat .nat))))
+    (hx : ExprOps IsPureE2EOp (LE x)) (hy : ExprOps IsPureE2EOp (LE y))
+    (h : ExprOps IsPureE2EOp (LE (nat4EqE x y))) :
+    pureifyExpr (LE (nat4EqE x y)) h =
+      .and (.eqN (.fst (pureifyExpr (LE x) hx)) (.fst (pureifyExpr (LE y) hy)))
+        (.and (.eqN (.fst (.snd (pureifyExpr (LE x) hx))) (.fst (.snd (pureifyExpr (LE y) hy))))
+          (.and (.eqN (.fst (.snd (.snd (pureifyExpr (LE x) hx)))) (.fst (.snd (.snd (pureifyExpr (LE y) hy)))))
+            (.eqN (.snd (.snd (.snd (pureifyExpr (LE x) hx)))) (.snd (.snd (.snd (pureifyExpr (LE y) hy))))))) := rfl
+
 private theorem guardSidEqBody_auto [BitCodec Pt] (hWin : RAMWordWindow w)
     (hS : SetupFits32 S) (hPt : ∀ p : Pt, (bEnc p).length ≤ 768)
     {Δ : KECtx ℓ} {εΔ : AbsEnv kBA (lΓ Δ)}
@@ -704,27 +772,22 @@ private theorem guardSidEqBody_auto [BitCodec Pt] (hWin : RAMWordWindow w)
       (.fst (.var (Var.zero : Var (.prod (cSidT S) (cSidT S) :: Δ) _)))
       (.snd (.var (Var.zero : Var (.prod (cSidT S) (cSidT S) :: Δ) _)))))) :
     AOK (.cons (a1, a2) εΔ) RelTrue (pureifyExpr _ hP) BoolAbs.top PostTrue 0 := by
-  dsimp only [sidEqE, nat4EqE, nat3EqE, nat2EqE, liftE2EExpr, pureifyExpr, exprUnInl]
   let εP : AbsEnv kBA (lΓ (.prod (cSidT S) (cSidT S) :: Δ)) := .cons (a1, a2) εΔ
   have hV0 := autoExprRel_var (O := POp) (w := w) (enc := aE)
     (B := kBA) (opW := costGateOpW ℓ w 27200 Pt) (ε := εP) (R := RelTrue) Var.zero
+  have hP1 := sidKey_pure (S := S) (MP := MP) (Δ := .prod (cSidT S) (cSidT S) :: Δ)
+    (s := .fst (.var .zero)) trivial
+  have hP2 := sidKey_pure (S := S) (MP := MP) (Δ := .prod (cSidT S) (cSidT S) :: Δ)
+    (s := .snd (.var .zero)) trivial
   have hK1 := guardSidKey_auto (MP := MP) hWin hS hPt (εΔ := εP)
     (s := .fst (.var (Var.zero : Var (.prod (cSidT S) (cSidT S) :: Δ) _))) (a := a1)
-    (by simp [liftE2EExpr, ExprOps])
-    (by dsimp only [liftE2EExpr, liftVar, pureifyExpr, exprUnInl]; exact autoExprRel_fst hV0)
-    (by refine pure_of_e2e_lift _ ?_; simp [sidKeyE, finValE, eCaseSum, v, e2ePureOp, ExprOps, Sum.elim])
+    trivial (autoExprRel_fst hV0) hP1
   have hK2 := guardSidKey_auto (MP := MP) hWin hS hPt (εΔ := εP)
     (s := .snd (.var (Var.zero : Var (.prod (cSidT S) (cSidT S) :: Δ) _))) (a := a2)
-    (by simp [liftE2EExpr, ExprOps])
-    (by dsimp only [liftE2EExpr, liftVar, pureifyExpr, exprUnInl]; exact autoExprRel_snd hV0)
-    (by refine pure_of_e2e_lift _ ?_; simp [sidKeyE, finValE, eCaseSum, v, e2ePureOp, ExprOps, Sum.elim])
-  exact and_cost0 (autoExprRel_eqN (autoExprRel_fst hK1) (autoExprRel_fst hK2) le_rfl)
-    (and_cost0 (autoExprRel_eqN (autoExprRel_fst (autoExprRel_snd hK1))
-        (autoExprRel_fst (autoExprRel_snd hK2)) le_rfl)
-      (and_cost0 (autoExprRel_eqN (autoExprRel_fst (autoExprRel_snd (autoExprRel_snd hK1)))
-          (autoExprRel_fst (autoExprRel_snd (autoExprRel_snd hK2))) le_rfl)
-        (autoExprRel_eqN (autoExprRel_snd (autoExprRel_snd (autoExprRel_snd hK1)))
-          (autoExprRel_snd (autoExprRel_snd (autoExprRel_snd hK2))) le_rfl)))
+    trivial (autoExprRel_snd hV0) hP2
+  dsimp only [sidEqE] at hP ⊢
+  rw [pureify_lift_nat4Eq (MP := MP) _ _ hP1 hP2]
+  exact nat4Eq_auto hK1 hK2
 
 section GuardAutoSub
 variable [BitCodec Pt] {b : QueryBudget} {qStart nIO nInst k : ℕ}
@@ -748,7 +811,8 @@ private theorem rSidEq_loop_auto {tE : KETy ℓ} {uE : AbsVal kBA (lT (.prod (cS
         (.snd (v (Var.succ Var.zero : Var (.prod (cSidT S) tE :: [gPS S ℓ]) _))) :
         Expr EO (.prod (cSidT S) tE :: [gPS S ℓ]) .bool)) hP)
       BoolAbs.top PostTrue 0 := by
-  dsimp only [rSidEqE, eLet, v, Ext.wk, Ext.refl, Ext.step, liftE2EExpr, liftVar, pureifyExpr, exprUnInl]
+  dsimp only [rSidEqE, eLet, v, Ext.wk, Ext.refl, Ext.step] at hP ⊢
+  rw [pureify_lift_letE (MP := MP)]
   exact letE_cost0 (autoExprRel_pair (Pa := PostTrue) (autoExprRel_fst (autoExprRel_var Var.zero))
       (autoExprRel_snd (autoExprRel_var (.succ Var.zero))) le_rfl)
     (guardSidEqBody_auto (MP := MP) (Δ := [.prod (cSidT S) tE, gPS S ℓ]) hWin hS hPt
@@ -760,8 +824,8 @@ private theorem guardSid1_auto (isRepr : Bool)
   have hqI : Fits w (kLim S b qStart) := fits_mono (fits_mono hqF (min_le_left _ _)) (min_le_right _ _)
   cases isRepr
   · rcases hS with ⟨_, _, _, _, _, _⟩; guard_auto_run_core hWin hPt
-  · dsimp only [guardSid1E, drvInsts, miSid, eAny, v, Ext.wk, Ext.refl, Ext.step,
-      liftE2EExpr, liftVar, pureifyExpr, exprUnInl]
+  · dsimp only [guardSid1E, drvInsts, miSid, eAny, v, Ext.wk, Ext.refl, Ext.step] at hP ⊢
+    rw [pureify_lift_anyB (MP := MP)]
     exact anyB_cost0 hqI (autoExprRel_fst (autoExprRel_snd (autoExprRel_snd
       (autoExprRel_snd (autoExprRel_fst (autoExprRel_var Var.zero))))))
       (rSidEq_loop_auto (MP := MP) hWin hS hPt hP.2)
@@ -772,8 +836,8 @@ private theorem guardFindSend_auto (isRepr : Bool)
   have hqSend : Fits w (sLim S b) := fits_mono hqF (min_le_left _ _)
   cases isRepr
   · rcases hS with ⟨_, _, _, _, _, _⟩; guard_auto_run_core hWin hPt
-  · dsimp only [guardFindSendE, drvBase, mbSends, eFind, v, Ext.wk, Ext.refl, Ext.step,
-      liftE2EExpr, liftVar, pureifyExpr, exprUnInl]
+  · dsimp only [guardFindSendE, drvBase, mbSends, eFind, v, Ext.wk, Ext.refl, Ext.step] at hP ⊢
+    rw [pureify_lift_findB (MP := MP)]
     exact findB_cost0 hqSend (autoExprRel_snd (autoExprRel_snd (autoExprRel_snd
       (autoExprRel_fst (autoExprRel_fst (autoExprRel_var Var.zero))))))
       (rSidEq_loop_auto (MP := MP) hWin hS hPt hP.2)

@@ -109,6 +109,61 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common (byt
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x7800 0x2c
 @[expose] def dkTailSubAtom : CodeAtom := subAtom 4523 dkTailBytes
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def dkWin : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x73e8 0x0444
+
+private theorem dkWin_eq :
+    dkWin = (generateKeypairAtom.bytes.drop 0x73e8).take 0x0444 :=
+  fast_slice_eq rfl rfl
+
+private theorem dkWin_len : dkWin.length = 0x0444 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem dk_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x73e8 ≤ start := by decide)
+    (hbnd : start - 0x73e8 + len ≤ 0x0444 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x73e8) dkWin)).isSome = true := by rfl) :
+    sub = (generateKeypairAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := dkWin) (start := start - 0x73e8) (len := len) hlen hm
+  rw [dkWin_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x73e8 + (start - 0x73e8) = start by omega] at hsub
+  exact hsub
+
+private theorem dk_call26_word {off : Nat}
+    (hge : 0x73e8 ≤ off := by decide)
+    (hbnd : off - 0x73e8 + 4 ≤ 0x0444 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x73e8) dkWin) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE generateKeypairAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake := dk_slice_eq (sub := (dkWin.drop (off - 0x73e8)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, dkWin_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((dkWin.drop (off - 0x73e8)).take 4) ((dkWin.drop (off - 0x73e8)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      Arm64.word32OfBytesLE xs k = Arm64.word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [Arm64.word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw generateKeypairAtom.bytes off, ← htake, ← hw dkWin (off - 0x73e8),
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private theorem out_off_len_bound {outPtr : BitVec 64} (hbnd : outPtr.toNat + 2400 ≤ 2 ^ 64)
     (off len : Nat) (h : off + len ≤ 2400 ∧ 0 < len := by decide) :
     (outPtr + BitVec.ofNat 64 off).toNat + len ≤ 2 ^ 64 := by
@@ -218,7 +273,7 @@ theorem step_trackD : TrackDContract := by
       ptsToUninit_384_eq_slots24 (sp + 0x4410#64)]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine reaches_pull_kp_ctx (pl := pl) ?_
-  refine reaches_enter_kp_subAtom (start := 0x73e8) (len := 0xa8) serBZero0SubAtom rfl (by decide +kernel) fun plZ0 hlinkZ0 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x73e8) (len := 0xa8) serBZero0SubAtom rfl dk_slice_eq fun plZ0 hlinkZ0 => ?_
   rcases hkA with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbA; rename_i simdA; cases simdA
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -253,7 +308,7 @@ theorem step_trackD : TrackDContract := by
   swap
   · rw [hrho_7190, hhPk_71b0, ← slots24_zero_eq_ptsTo_384 (sp + 0x4410#64)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame
-  refine reaches_enter_kp_subAtom (start := 0x7490) (len := 0x98) serB0SubAtom rfl (by decide +kernel) fun plB0 hlinkB0 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x7490) (len := 0x98) serB0SubAtom rfl dk_slice_eq fun plB0 hlinkB0 => ?_
   refine with_kp_regs ?_; intro rbCur0
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (step_serB0_loop (pl' := plB0) (sp := sp) (x19v := sp + 0x3db0#64) (x20v := sp + 0x2730#64) (x21v := outPtr) (x22v := sp + 0x0ed0#64) (rb0 := rbCur0)
@@ -298,7 +353,7 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_7544 hsp16 (byteEncode_length 12 _)
     (sp_off_len_bound hsp_bnd 0x6cf0 384) (sp_off_len_bound hsp_bnd 0x4410 384)
-    (hcont := fun rbB0a hkB0a => ?_)
+    (hw := dk_call26_word) (hcont := fun rbB0a hkB0a => ?_)
   rcases hkB0a with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbB0a; rename_i simdB0a; cases simdB0a
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -309,14 +364,14 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_7558 hsp16 (byteEncode_length 12 _)
     (by omega) (sp_off_len_bound hsp_bnd 0x6cf0 384)
-    (hcont := fun rbB0b hkB0b => ?_)
+    (hw := dk_call26_word) (hcont := fun rbB0b hkB0b => ?_)
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x4410#64) ?_
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x6cf0#64) ?_
   -- 2. Preamble 1 (`+0x755c .. +0x75dc`) + `step_serB12_loop` #1 (`+0x75dc .. +0x7674`):
   rw [ptsToUninit_384_eq_slots24 (sp + 0x4410#64)]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine reaches_pull_kp_ctx (pl := pl) ?_
-  refine reaches_enter_kp_subAtom (start := 0x755c) (len := 0x80) serBZero1SubAtom rfl (by decide +kernel) fun plZ1 hlinkZ1 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x755c) (len := 0x80) serBZero1SubAtom rfl dk_slice_eq fun plZ1 hlinkZ1 => ?_
   rcases hkB0b with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbB0b; rename_i simdB0b; cases simdB0b
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -351,7 +406,7 @@ theorem step_trackD : TrackDContract := by
   swap
   · rw [← slots24_zero_eq_ptsTo_384 (sp + 0x4410#64)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame
-  refine reaches_enter_kp_subAtom (start := 0x75dc) (len := 0x98) serB12SubAtom rfl (by decide +kernel) fun plB1 hlinkB1 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x75dc) (len := 0x98) serB12SubAtom rfl dk_slice_eq fun plB1 hlinkB1 => ?_
   refine with_kp_regs ?_; intro rbCur1
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (step_serB12_loop (pl' := plB1) (sp := sp) (x19v := sp + 0x3db0#64) (x21v := outPtr) (x22v := sp + 0x0ed0#64) (rb0 := rbCur1)
@@ -396,7 +451,7 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_7690 hsp16 (byteEncode_length 12 _)
     (sp_off_len_bound hsp_bnd 0x6cf0 384) (sp_off_len_bound hsp_bnd 0x4410 384)
-    (hcont := fun rbB1a hkB1a => ?_)
+    (hw := dk_call26_word) (hcont := fun rbB1a hkB1a => ?_)
   rcases hkB1a with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbB1a; rename_i simdB1a; cases simdB1a
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -407,14 +462,14 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_76a4 hsp16 (byteEncode_length 12 _)
     (out_off_len_bound hout_bnd 0x180 384) (sp_off_len_bound hsp_bnd 0x6cf0 384)
-    (hcont := fun rbB1b hkB1b => ?_)
+    (hw := dk_call26_word) (hcont := fun rbB1b hkB1b => ?_)
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x4410#64) ?_
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x6cf0#64) ?_
   -- 3. Preamble 2 (`+0x76a8 .. +0x7728`) + `step_serB12_loop` #2 (`+0x7728 .. +0x77c0`):
   rw [ptsToUninit_384_eq_slots24 (sp + 0x4410#64)]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine reaches_pull_kp_ctx (pl := pl) ?_
-  refine reaches_enter_kp_subAtom (start := 0x76a8) (len := 0x80) serBZero2SubAtom rfl (by decide +kernel) fun plZ2 hlinkZ2 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x76a8) (len := 0x80) serBZero2SubAtom rfl dk_slice_eq fun plZ2 hlinkZ2 => ?_
   rcases hkB1b with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbB1b; rename_i simdB1b; cases simdB1b
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -451,7 +506,7 @@ theorem step_trackD : TrackDContract := by
   · rw [← slots24_zero_eq_ptsTo_384 (sp + 0x4410#64)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame
   refine reaches_enter_kp_subAtom serB12SubAtom rfl
-    (start := 0x7728) (len := 0x98) (by decide +kernel) fun plB2 hlinkB2 => ?_
+    (start := 0x7728) (len := 0x98) dk_slice_eq fun plB2 hlinkB2 => ?_
   refine with_kp_regs ?_; intro rbCur2
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (step_serB12_loop (pl' := plB2) (sp := sp) (x19v := sp + 0x3db0#64) (x21v := outPtr) (x22v := sp + 0x0ed0#64) (rb0 := rbCur2)
@@ -495,7 +550,7 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_77d4 hsp16 (byteEncode_length 12 _)
     (sp_off_len_bound hsp_bnd 0x6cf0 384) (sp_off_len_bound hsp_bnd 0x4410 384)
-    (hcont := fun rbB2a hkB2a => ?_)
+    (hw := dk_call26_word) (hcont := fun rbB2a hkB2a => ?_)
   rcases hkB2a with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbB2a; rename_i simdB2a; cases simdB2a
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -506,7 +561,7 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_77e8 hsp16 (byteEncode_length 12 _)
     (out_off_len_bound hout_bnd 0x300 384) (sp_off_len_bound hsp_bnd 0x6cf0 384)
-    (hcont := fun rbB2b hkB2b => ?_)
+    (hw := dk_call26_word) (hcont := fun rbB2b hkB2b => ?_)
   rcases hkB2b with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbB2b; rename_i simdB2b; cases simdB2b
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22
@@ -517,7 +572,7 @@ theorem step_trackD : TrackDContract := by
     (x21v := outPtr) (x22v := sp + 0x0ed0#64)
     hpl.ven_77fc hsp16 hpk2_len
     (out_off_len_bound hout_bnd 0x480 1152) (sp_off_len_bound hsp_bnd 0x6870 1152)
-    (hcont := fun rbPk hkPk => ?_)
+    (hw := dk_call26_word) (hcont := fun rbPk hkPk => ?_)
   -- 4. Tail stores `rho || hPk || z` (`+0x7800 .. +0x782c`):
   have hz_2710 : ptsTo (sp + 0x2710#64) .full z =
       (ptsTo (sp + 0x2710#64) .full (leBytes128 vz0) ∗
@@ -525,7 +580,7 @@ theorem step_trackD : TrackDContract := by
     rw [hz_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [hz_2710]
-  refine reaches_enter_kp_subAtom (start := 0x7800) (len := 0x2c) dkTailSubAtom rfl (by decide +kernel) fun plT hlinkT => ?_
+  refine reaches_enter_kp_subAtom (start := 0x7800) (len := 0x2c) dkTailSubAtom rfl dk_slice_eq fun plT hlinkT => ?_
   rcases hkPk with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbPk; rename_i simdPk; cases simdPk
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; subst hfp h19 h20 h22

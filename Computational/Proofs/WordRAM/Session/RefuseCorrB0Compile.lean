@@ -3839,6 +3839,445 @@ private theorem onSendCode_subprogs {p : RAMProgram rRefuse} {M : RefuseParams}
       show basePC + (26 + 18 + 24) = basePC + 68 by omega] using progAt_append_right hProg
   exact ⟨hPreA, hPreB, hSl, hSuf⟩
 
+private theorem onSendPreA_noStore (basePC exitPC : ℕ) :
+    blkNoStore (onSendPreA basePC exitPC) = true := by
+  simp [blkNoStore, onSendPreA, instrIsStore]
+
+private theorem onSendPreA_noWr (basePC exitPC : ℕ) :
+    ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB] →
+      blkWritesReg rg (onSendPreA basePC exitPC) = false := fun rg hrg => by
+  simp only [blkWritesReg, onSendPreA, instrWritesReg, List.any_cons, List.any_nil,
+    Bool.or_false, Bool.false_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]; revert rg hrg; decide
+
+private theorem onSendPreB_noWr (M : RefuseParams) (basePC : ℕ) :
+    ∀ rg : Fin rRefuse, rg ∉ [regS2, regS3, regCurB, regL1] →
+      blkWritesReg rg (onSendPreB M basePC) = false := fun rg hrg => by
+  simp only [blkWritesReg, onSendPreB, instrWritesReg, List.any_cons, List.any_nil,
+    Bool.or_false, Bool.false_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]; revert rg hrg; decide
+
+private theorem onSendSuf_noWr (basePC exitPC : ℕ) :
+    ∀ rg : Fin rRefuse, rg ∉ [regS2, regHeap, regCnt] →
+      blkWritesReg rg (onSendSuf basePC exitPC) = false := fun rg hrg => by
+  simp only [blkWritesReg, onSendSuf, instrWritesReg, List.any_cons, List.any_nil,
+    Bool.or_false, Bool.false_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]; revert rg hrg; decide
+
+private structure TransSlotFits (M : RefuseParams) (j : ℕ) : Prop where
+  fj : Fits M.w j
+  f6j : Fits M.w (6 * j)
+  fj6 : Fits M.w (j * 6)
+  fTB : Fits M.w M.transBase
+  fa0 : Fits M.w (M.transBase + 6 * j)
+  fa1 : Fits M.w (M.transBase + 6 * j + 1)
+  fa2 : Fits M.w (M.transBase + 6 * j + 2)
+  fa3 : Fits M.w (M.transBase + 6 * j + 3)
+  fa4 : Fits M.w (M.transBase + 6 * j + 4)
+  fa5 : Fits M.w (M.transBase + 6 * j + 5)
+  fj1 : Fits M.w (j + 1)
+
+private theorem transSlot_fits {bankSize : ℕ} (M : RefuseParams) (hB : M.BoundsOK bankSize)
+    {j : ℕ} (hj : j < M.q) : TransSlotFits M j := by
+  have hBts := hB.bases_lt
+  exact ⟨hB.fit_le_top (by omega), hB.fit_le_top (by omega), hB.fit_le_top (by omega),
+    hB.fit_le_top (by omega), hB.fit_le_top (by omega), hB.fit_le_top (by omega),
+    hB.fit_le_top (by omega), hB.fit_le_top (by omega), hB.fit_le_top (by omega),
+    hB.fit_le_top (by omega), hB.fit_le_top (by omega)⟩
+
+private theorem upd6_slot_vals (m : ℕ → ℕ) (a v0 v1 v2 v3 v4 v5 : ℕ) :
+    let m123 := Function.update (Function.update (Function.update m (a + 1) v1) (a + 2) v2) (a + 3) v3
+    let mFull := Function.update (Function.update (Function.update m123 a v0) (a + 4) v4) (a + 5) v5
+    mFull a = v0 ∧ mFull (a + 1) = v1 ∧ mFull (a + 2) = v2 ∧
+      mFull (a + 3) = v3 ∧ mFull (a + 4) = v4 ∧ mFull (a + 5) = v5 := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, Function.update_self _ _ _⟩
+  · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
+  · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+        Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
+  · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+        Function.update_of_ne (by omega), Function.update_self]
+  · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+        Function.update_self]
+  · rw [Function.update_of_ne (by omega), Function.update_self]
+
+private theorem upd6_gt5 (m : ℕ → ℕ) (a v0 v1 v2 v3 v4 v5 x : ℕ) (hx : a + 5 < x) :
+    let m123 := Function.update (Function.update (Function.update m (a + 1) v1) (a + 2) v2) (a + 3) v3
+    let mFull := Function.update (Function.update (Function.update m123 a v0) (a + 4) v4) (a + 5) v5
+    mFull x = m x := by
+  dsimp only
+  rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+      Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+      Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+
+private theorem onSend_runPreA_at10 (w basePC exitPC outBufBase w0 cBitLen epP idxP : ℕ)
+    (P : Party) (d : RAMData rRefuse) (tch : Finset ℕ)
+    (hZ : d.regs regZ = 0) (hO : d.regs regO = 1) (hOB : d.regs regOutB = outBufBase)
+    (hAL : d.regs regAnsL = cBitLen + 1) (hPty : d.regs regParty = partyBit P)
+    (hEpA : P = .A → d.regs regEpA = epP) (hIdxA : P = .A → d.regs regIdxA = idxP)
+    (hEpB : P = .B → d.regs regEpB = epP) (hIdxB : P = .B → d.regs regIdxB = idxP)
+    (hw0 : d.mem outBufBase = w0) (hw0_1 : w0 &&& 1 = 1) (hFit1 : Fits w 1) :
+    ∃ n ≤ 8,
+      runSegSafe w basePC (onSendPreA basePC exitPC) n basePC d ∧
+      let res := runSeg basePC (onSendPreA basePC exitPC) n basePC d tch
+      res.1 = basePC + 10 ∧ res.2.2 = insert outBufBase tch ∧
+      res.2.1.regs regP1 = epP ∧ res.2.1.regs regP2 = idxP ∧
+      ∀ rg : Fin rRefuse, rg ∉ [regS1, regP1, regP2] → res.2.1.regs rg = d.regs rg := by
+  have hALNe0 : cBitLen + 1 ≠ 0 := Nat.succ_ne_zero _
+  dsimp only [regZ, regO, regOutB, regAnsL, regParty, regEpA, regIdxA, regEpB, regIdxB]
+    at hZ hO hOB hAL hPty hEpA hIdxA hEpB hIdxB
+  cases P with
+  | A =>
+      have hEpA' := hEpA rfl; have hIdxA' := hIdxA rfl
+      refine ⟨7, by decide, ?_⟩
+      seg_simp [onSendPreA, regZ, regO, regEpA, regIdxA, regParty, regOutB, regAnsL, regS1, regP1, regP2,
+        hZ, hO, hEpA', hIdxA', hPty, hOB, hAL, hALNe0, partyBit, hw0, hw0_1, hFit1]
+      intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
+  | B =>
+      have hEpB' := hEpB rfl; have hIdxB' := hIdxB rfl
+      refine ⟨8, by decide, ?_⟩
+      seg_simp [onSendPreA, regZ, regO, regEpB, regIdxB, regParty, regOutB, regAnsL, regS1, regP1, regP2,
+        hZ, hO, hEpB', hIdxB', hPty, hOB, hAL, hALNe0, partyBit, hw0, hw0_1, hFit1]
+      intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
+
+private theorem onSend_runPreA_at20 (w basePC exitPC epP idxP : ℕ) (P : Party)
+    (d : RAMData rRefuse) (tch : Finset ℕ) (hw : 64 ≤ w)
+    (hO : d.regs regO = 1) (hW : d.regs regWidth = w) (hPty : d.regs regParty = partyBit P)
+    (hP1 : d.regs regP1 = epP) (hP2 : d.regs regP2 = idxP)
+    (hFitP : Fits w (partyBit P)) (hFitMod : Fits w (epP % 2)) (hFitIdx1 : Fits w (idxP + 1)) :
+    let newEp := if epP % 2 = partyBit P then (if epP < 2 ^ (w - 1) then epP + 1 else epP) else epP
+    let newIdx := if epP % 2 = partyBit P then 1 else idxP + 1
+    ∃ n ≤ 7,
+      runSegSafe w basePC (onSendPreA basePC exitPC) n (basePC + 10) d ∧
+      let res := runSeg basePC (onSendPreA basePC exitPC) n (basePC + 10) d tch
+      res.1 = basePC + 20 ∧ res.2.2 = tch ∧ res.2.1.regs regP1 = newEp ∧ res.2.1.regs regP2 = newIdx ∧
+      ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2] → res.2.1.regs rg = d.regs rg := by
+  intro newEp newIdx
+  have hAndMod : epP &&& 1 = epP % 2 := Nat.and_one_is_mod epP
+  have hShiftHalf : 1 <<< (w - 1) = 2 ^ (w - 1) := by rw [Nat.shiftLeft_eq, Nat.one_mul]
+  dsimp only [regO, regWidth, regParty, regP1, regP2] at hO hW hPty hP1 hP2
+  by_cases hPar : epP % 2 = partyBit P
+  · have hFitW1 : Fits w (w - 1) := lt_trans (by omega : w - 1 < w) Nat.lt_two_pow_self
+    have hFitHalf : Fits w (2 ^ (w - 1)) := Nat.pow_lt_pow_right (by decide) (by omega)
+    by_cases hHalf : epP < 2 ^ (w - 1)
+    · have hFitEp1 : Fits w (epP + 1) := by
+        unfold Fits; have := Nat.pow_lt_pow_right (a := 2) (by decide) (by omega : w - 1 < w); omega
+      refine ⟨7, by decide, ?_⟩
+      seg_simp [onSendPreA, regO, regWidth, regParty, regP1, regP2, regS1, regS2,
+        hO, hW, hPty, hP1, hP2, hAndMod, hPar, hShiftHalf, hHalf, hFitP, hFitW1, hFitHalf, hFitEp1, newEp, newIdx]
+      intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
+    · refine ⟨7, by decide, ?_⟩
+      seg_simp [onSendPreA, regO, regWidth, regParty, regP1, regP2, regS1, regS2,
+        hO, hW, hPty, hP1, hP2, hAndMod, hPar, hShiftHalf, hHalf, hFitP, hFitW1, hFitHalf, newEp, newIdx]
+      intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
+  · refine ⟨4, by decide, ?_⟩
+    seg_simp [onSendPreA, regO, regWidth, regParty, regP1, regP2, regS1, regS2,
+      hO, hW, hPty, hP1, hP2, hAndMod, hPar, hFitMod, hFitIdx1, newEp, newIdx]
+    intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
+
+private theorem onSend_runPreA_at26 (w basePC exitPC newEp newIdx epA0 epB0 idxA0 idxB0 : ℕ)
+    (P : Party) (d : RAMData rRefuse) (tch : Finset ℕ)
+    (hZ : d.regs regZ = 0) (hPty : d.regs regParty = partyBit P)
+    (hP1 : d.regs regP1 = newEp) (hP2 : d.regs regP2 = newIdx)
+    (hEpA : d.regs regEpA = epA0) (hEpB : d.regs regEpB = epB0)
+    (hIdxA : d.regs regIdxA = idxA0) (hIdxB : d.regs regIdxB = idxB0) :
+    ∃ n ≤ 4,
+      runSegSafe w basePC (onSendPreA basePC exitPC) n (basePC + 20) d ∧
+      let res := runSeg basePC (onSendPreA basePC exitPC) n (basePC + 20) d tch
+      res.1 = basePC + 26 ∧ res.2.2 = tch ∧ res.2.1.regs regP1 = newEp ∧ res.2.1.regs regP2 = newIdx ∧
+      res.2.1.regs regEpA = (if P = .A then newEp else epA0) ∧
+      res.2.1.regs regEpB = (if P = .B then newEp else epB0) ∧
+      res.2.1.regs regIdxA = (if P = .A then newIdx else idxA0) ∧
+      res.2.1.regs regIdxB = (if P = .B then newIdx else idxB0) := by
+  dsimp only [regZ, regParty, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB]
+    at hZ hPty hP1 hP2 hEpA hEpB hIdxA hIdxB
+  cases P with
+  | A => exact ⟨3, by decide, by seg_simp [onSendPreA, regZ, regParty, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB, hZ, hPty, hP1, hP2, hEpA, hEpB, hIdxA, hIdxB, partyBit]⟩
+  | B => exact ⟨4, by decide, by seg_simp [onSendPreA, regZ, regParty, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB, hZ, hPty, hP1, hP2, hEpA, hEpB, hIdxA, hIdxB, partyBit]⟩
+
+private theorem onSend_runPreB_38 (M : RefuseParams) (basePC cnt newEp newIdx cBitLen : ℕ)
+    (P : Party) (d : RAMData rRefuse) (tch : Finset ℕ)
+    (hCnt : d.regs regCnt = cnt) (hO : d.regs regO = 1) (hPty : d.regs regParty = partyBit P)
+    (hP1 : d.regs regP1 = newEp) (hP2 : d.regs regP2 = newIdx) (hAL : d.regs regAnsL = cBitLen + 1)
+    (hFit6 : Fits M.w 6) (hFit6Cnt : Fits M.w (6 * cnt)) (hFitTB : Fits M.w M.transBase)
+    (hFitA0 : Fits M.w (M.transBase + 6 * cnt)) (hFitA1 : Fits M.w (M.transBase + 6 * cnt + 1))
+    (hFitA2 : Fits M.w (M.transBase + 6 * cnt + 2)) (hFitA3 : Fits M.w (M.transBase + 6 * cnt + 3))
+    (hFitCBL : Fits M.w cBitLen) (hFitCap : Fits M.w M.ctCap) :
+    let addr := M.transBase + 6 * cnt
+    let m123 := Function.update (Function.update (Function.update d.mem (addr + 1) (partyBit P)) (addr + 2) newEp) (addr + 3) newIdx
+    runSegSafe M.w (basePC + 26) (onSendPreB M basePC) 12 (basePC + 26) d ∧
+    let res := runSeg (basePC + 26) (onSendPreB M basePC) 12 (basePC + 26) d tch
+    res.1 = basePC + 26 + 12 ∧ res.2.1.mem = m123 ∧
+    res.2.2 = insert (addr + 3) (insert (addr + 2) (insert (addr + 1) tch)) ∧
+    res.2.1.regs regCurB = addr ∧ res.2.1.regs regS3 = addr + 3 ∧
+    res.2.1.regs regL1 = cBitLen ∧ res.2.1.regs regS2 = M.ctCap := by
+  intro addr m123
+  have hMul6 : cnt * 6 = 6 * cnt := Nat.mul_comm cnt 6
+  have hSubCBL : cBitLen + 1 - 1 = cBitLen := Nat.add_sub_cancel cBitLen 1
+  dsimp only [regCnt, regO, regParty, regP1, regP2, regAnsL] at hCnt hO hPty hP1 hP2 hAL
+  dsimp only [m123]
+  seg_simp [onSendPreB, regCnt, regO, regParty, regP1, regP2, regAnsL, regCurB, regL1, regS2, regS3,
+    hCnt, hO, hPty, hP1, hP2, hAL, hMul6, hSubCBL, show M.transBase + 6 * cnt = addr from rfl,
+    hFit6, hFit6Cnt, hFitTB, hFitA0, hFitA1, hFitA2, hFitA3, hFitCBL, hFitCap]
+  exact ⟨hFitA0, hFitA1, hFitA2, hFitA3⟩
+
+private theorem onSend_runPreB_44 (M : RefuseParams) (basePC addr cBitLen hp : ℕ)
+    (d : RAMData rRefuse) (tch : Finset ℕ) (hNotOver : ¬ M.ctCap < cBitLen)
+    (hO : d.regs regO = 1) (hHp : d.regs regHeap = hp) (hCurB : d.regs regCurB = addr)
+    (hS3 : d.regs regS3 = addr + 3) (hL1 : d.regs regL1 = cBitLen) (hS2 : d.regs regS2 = M.ctCap)
+    (hFitA4 : Fits M.w (addr + 4)) (hFitA5 : Fits M.w (addr + 5)) :
+    let mFull := Function.update (Function.update (Function.update d.mem addr 1) (addr + 4) cBitLen) (addr + 5) hp
+    runSegSafe M.w (basePC + 26) (onSendPreB M basePC) 6 (basePC + 26 + 12) d ∧
+    let res := runSeg (basePC + 26) (onSendPreB M basePC) 6 (basePC + 26 + 12) d tch
+    res.1 = basePC + 44 ∧ res.2.1.mem = mFull ∧
+    res.2.2 = insert (addr + 5) (insert (addr + 4) (insert addr tch)) ∧
+    res.2.1.regs regL1 = cBitLen := by
+  intro mFull
+  dsimp only [regO, regHeap] at hO hHp
+  dsimp only [mFull]
+  seg_simp [onSendPreB, regO, regHeap, regCurB, regL1, regS2, regS3,
+    hO, hHp, hCurB, hS3, hL1, hS2, hNotOver, hFitA4, hFitA5]
+
+private theorem onSend_runSuf_over (w basePC exitPC cnt addr : ℕ) (d : RAMData rRefuse) (tch : Finset ℕ)
+    (hZ : d.regs regZ = 0) (hO : d.regs regO = 1) (hCnt : d.regs regCnt = cnt)
+    (hCB : d.regs regCurB = addr) (hFitCnt1 : Fits w (cnt + 1)) :
+    runSegSafe w (basePC + 68) (onSendSuf basePC exitPC) 3 (basePC + 68 + 4) d ∧
+    let res := runSeg (basePC + 68) (onSendSuf basePC exitPC) 3 (basePC + 68 + 4) d tch
+    res.1 = exitPC ∧ res.2.1.mem = Function.update d.mem addr 0 ∧
+    res.2.2 = insert addr tch ∧ res.2.1.regs regCnt = cnt + 1 ∧
+    ∀ rg : Fin rRefuse, rg ≠ regCnt → res.2.1.regs rg = d.regs rg := by
+  seg_simp [onSendSuf, regZ, regO, regCnt, regCurB, hZ, hO, hCnt, hCB, hFitCnt1]
+  intro rg hnw; exact dite_eq_right_iff.2 fun h => absurd h hnw
+
+private theorem onSend_runSuf_ok (w basePC exitPC cnt cBitLen hp : ℕ) (d : RAMData rRefuse) (tch : Finset ℕ)
+    (hL1 : d.regs regL1 = cBitLen) (hO : d.regs regO = 1) (hW : d.regs regWidth = w)
+    (hCnt : d.regs regCnt = cnt) (hHp : d.regs regHeap = hp)
+    (hFitDiv : Fits w (cBitLen / w)) (hFitDiv1 : Fits w (cBitLen / w + 1))
+    (hFitHp1 : Fits w (hp + (cBitLen / w + 1))) (hFitCnt1 : Fits w (cnt + 1)) :
+    runSegSafe w (basePC + 68) (onSendSuf basePC exitPC) 6 (basePC + 68) d ∧
+    let res := runSeg (basePC + 68) (onSendSuf basePC exitPC) 6 (basePC + 68) d tch
+    res.1 = exitPC ∧ res.2.1.mem = d.mem ∧ res.2.2 = tch ∧
+    res.2.1.regs regHeap = hp + (cBitLen / w + 1) ∧ res.2.1.regs regCnt = cnt + 1 := by
+  dsimp only [regL1, regO, regWidth, regCnt, regHeap] at hL1 hO hW hCnt hHp
+  seg_simp [onSendSuf, regO, regWidth, regCnt, regHeap, regL1, regS2,
+    hL1, hO, hW, hCnt, hHp, hFitDiv, hFitDiv1, hFitHp1, hFitCnt1]
+
+private theorem onSend_ok_invs {bankSize qRem : ℕ} (M : RefuseParams) (hB : M.BoundsOK bankSize)
+    (snap : RAMSnapshot rRefuse) (hLoop : LoopInv M bankSize (qRem + 1) snap)
+    (P : Party) (ct : Bytes) (hCapLe : (BitCodec.encode ct).length ≤ M.ctCap)
+    (m0 : ℕ → ℕ) (hMemHiC : ∀ a, M.transBase ≤ a → m0 a = snap.data.mem a)
+    (newEp newIdx : ℕ)
+    (hNewEpDef : newEp =
+      (let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
+       if epP % 2 = partyBit P then (if epP < 2 ^ (M.w - 1) then epP + 1 else epP) else epP))
+    (hNewIdxDef : newIdx =
+      (let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
+       let idxP := if P = .A then snap.data.regs regIdxA else snap.data.regs regIdxB
+       if epP % 2 = partyBit P then 1 else idxP + 1))
+    (d : RAMData rRefuse)
+    (hZ : d.regs regZ = 0) (hO : d.regs regO = 1) (hW : d.regs regWidth = M.w)
+    (hEpA : d.regs regEpA = (if P = .A then newEp else snap.data.regs regEpA))
+    (hEpB : d.regs regEpB = (if P = .B then newEp else snap.data.regs regEpB))
+    (hIdxA : d.regs regIdxA = (if P = .A then newIdx else snap.data.regs regIdxA))
+    (hIdxB : d.regs regIdxB = (if P = .B then newIdx else snap.data.regs regIdxB))
+    (hCnt : d.regs regCnt = snap.data.regs regCnt + 1)
+    (hHp : d.regs regHeap = snap.data.regs regHeap + ((BitCodec.encode ct).length / M.w + 1))
+    (hMem :
+      let addr := M.transBase + 6 * snap.data.regs regCnt
+      let m123 := Function.update (Function.update (Function.update m0 (addr + 1) (partyBit P)) (addr + 2) newEp) (addr + 3) newIdx
+      let mFull := Function.update (Function.update (Function.update m123 addr 1) (addr + 4) (BitCodec.encode ct).length) (addr + 5) (snap.data.regs regHeap)
+      d.mem = writeWords mFull (snap.data.regs regHeap) (packBits M.w (BitCodec.encode ct))) :
+    (∀ t_f, (∀ a ∈ t_f, a < bankSize) → LoopInv M bankSize qRem ⟨d, t_f⟩) ∧
+    (∀ es rs, HonestInv M bankSize (qRem + 1) es rs snap →
+      ∀ t_f, (∀ a ∈ t_f, a < bankSize) →
+        ∃ es', HonestInv M bankSize qRem es' (rs.onSend P ct) ⟨d, t_f⟩) := by
+  have hw := hB.w_ge; have hBts := hB.bases_lt
+  let cnt := snap.data.regs regCnt; let addr := M.transBase + 6 * cnt; let hp := snap.data.regs regHeap
+  let cBitLen := (BitCodec.encode ct).length
+  let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
+  let idxP := if P = .A then snap.data.regs regIdxA else snap.data.regs regIdxB
+  let m123 := Function.update (Function.update (Function.update m0 (addr + 1) (partyBit P)) (addr + 2) newEp) (addr + 3) newIdx
+  let mFull := Function.update (Function.update (Function.update m123 addr 1) (addr + 4) cBitLen) (addr + 5) hp
+  have hCntLt : cnt < M.q := by have := hLoop.cnt_le; omega
+  have hEpPLt : epP < 2 ^ M.w := by dsimp [epP]; split_ifs <;> [exact hLoop.epA_lt; exact hLoop.epB_lt]
+  have hIdxPLe : idxP + (qRem + 1) ≤ M.q := by dsimp [idxP]; split_ifs <;> [exact hLoop.idxA_le; exact hLoop.idxB_le]
+  have hNewEpLt : newEp < 2 ^ M.w := by
+    rw [hNewEpDef]; change (if epP % 2 = partyBit P then if epP < 2 ^ (M.w - 1) then epP + 1 else epP else epP) < 2 ^ M.w; split_ifs
+    · have hlt : 2 ^ (M.w - 1) < 2 ^ M.w := Nat.pow_lt_pow_right (by decide) (by omega); omega
+    · exact hEpPLt
+    · exact hEpPLt
+  have hNewIdxLe : newIdx + qRem ≤ M.q := by
+    rw [hNewIdxDef]; change (if epP % 2 = partyBit P then 1 else idxP + 1) + qRem ≤ M.q; split_ifs <;> omega
+  have hHpGe : M.arenaBase ≤ hp := hLoop.heap_ge
+  have hHpStepLe : hp + (cBitLen / M.w + 1) ≤ M.arenaBase + (M.q - qRem) * (wordsFor M.w M.ctCap + 1) := by
+    have h1 := hLoop.heap_le; have h2 := div_add_one_le_wordsFor_add_one hB.hw_pos hCapLe; have h3 := hLoop.cnt_le
+    dsimp only [cBitLen]
+    rw [show M.q - qRem = (M.q - (qRem + 1)) + 1 by omega, Nat.add_mul, Nat.one_mul]; omega
+  have hWF_le_div := wordsFor_le_div_succ M.w cBitLen
+  have hOldTrans : ∀ j < cnt, ∀ k < 6, d.mem (M.transBase + 6 * j + k) = snap.data.mem (M.transBase + 6 * j + k) := fun j hj k hk => by
+    rw [hMem, writeWords_out _ _ _ _ (Or.inl (by omega))]
+    simp only [Function.update_apply]; split_ifs <;> (try omega); exact hMemHiC _ (by omega)
+  have hNewTrans : d.mem addr = 1 ∧ d.mem (addr + 1) = partyBit P ∧
+      d.mem (addr + 2) = newEp ∧ d.mem (addr + 3) = newIdx ∧
+      d.mem (addr + 4) = cBitLen ∧ d.mem (addr + 5) = hp := by
+    have hOutHp : ∀ k < 6, writeWords mFull hp (packBits M.w (BitCodec.encode ct)) (addr + k) = mFull (addr + k) :=
+      fun k hk => writeWords_out _ _ _ _ (Or.inl (by dsimp [addr]; omega))
+    rw [hMem]; have h0 := hOutHp 0 (by decide); rw [Nat.add_zero] at h0
+    rw [h0, hOutHp 1 (by decide), hOutHp 2 (by decide), hOutHp 3 (by decide), hOutHp 4 (by decide), hOutHp 5 (by decide)]
+    exact upd6_slot_vals m0 addr 1 (partyBit P) newEp newIdx cBitLen hp
+  have hLoop75 : ∀ t_f, (∀ a ∈ t_f, a < bankSize) → LoopInv M bankSize qRem ⟨d, t_f⟩ := fun t_f htf =>
+    { z_eq := hZ, o_eq := hO, w_eq := hW
+      epA_lt := by rw [hEpA]; split_ifs <;> [exact hNewEpLt; exact hLoop.epA_lt]
+      epB_lt := by rw [hEpB]; split_ifs <;> [exact hNewEpLt; exact hLoop.epB_lt]
+      idxA_le := by rw [hIdxA]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxA_le; omega)]
+      idxB_le := by rw [hIdxB]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxB_le; omega)]
+      cnt_le := by rw [hCnt]; have := hLoop.cnt_le; omega
+      heap_ge := by rw [hHp]; exact le_trans hHpGe (Nat.le_add_right _ _), heap_le := by rw [hHp]; exact hHpStepLe, touched_lt := htf
+      live_valid := fun j hj hAlive => by
+        rw [hCnt] at hj; rw [hHp]
+        by_cases hjc : j = cnt
+        · subst hjc
+          change d.mem (addr + 2) < 2 ^ M.w ∧ d.mem (addr + 4) ≤ M.ctCap ∧
+            M.arenaBase ≤ d.mem (addr + 5) ∧ d.mem (addr + 5) + wordsFor M.w (d.mem (addr + 4)) ≤ hp + (cBitLen / M.w + 1)
+          rw [hNewTrans.2.2.1, hNewTrans.2.2.2.2.1, hNewTrans.2.2.2.2.2]
+          exact ⟨hNewEpLt, hCapLe, hHpGe, Nat.add_le_add_left hWF_le_div hp⟩
+        · have hjLt : j < cnt := by omega
+          have hA0 := hOldTrans j hjLt 0 (by decide); rw [Nat.add_zero] at hA0; rw [hA0] at hAlive
+          have hLV := hLoop.live_valid j hjLt hAlive
+          rw [hOldTrans j hjLt 2 (by decide), hOldTrans j hjLt 4 (by decide), hOldTrans j hjLt 5 (by decide)]
+          exact ⟨hLV.1, hLV.2.1, hLV.2.2.1, le_trans hLV.2.2.2 (Nat.le_add_right hp _)⟩ }
+  refine ⟨hLoop75, fun es rs hHon t_f htf => ?_⟩
+  have hEpPEq : epP = rs.epoch P := by cases P <;> simp [epP, hHon.epA_eq, hHon.epB_eq]
+  have hIdxPEq : idxP = rs.idx P := by cases P <;> simp [idxP, hHon.idxA_eq, hHon.idxB_eq]
+  have hEpPHalf : rs.epoch P + (qRem + 1) < 2 ^ (M.w - 1) := by cases P <;> [exact hHon.epA_half; exact hHon.epB_half]
+  have hNewEpEq : newEp = (if P.sendsIn (rs.epoch P + 1) then rs.epoch P + 1 else rs.epoch P) := by
+    rw [hNewEpDef]; change (if epP % 2 = partyBit P then (if epP < 2 ^ (M.w - 1) then epP + 1 else epP) else epP) = _
+    rw [hEpPEq]; have hLt : rs.epoch P < 2 ^ (M.w - 1) := by omega
+    by_cases hPar : rs.epoch P % 2 = partyBit P <;> simp [sendsIn_succ_eq, hPar, hLt]
+  have hNewIdxEq : newIdx = (if P.sendsIn (rs.epoch P + 1) then 1 else rs.idx P + 1) := by
+    rw [hNewIdxDef]; change (if epP % 2 = partyBit P then 1 else idxP + 1) = _
+    rw [hEpPEq, hIdxPEq]; by_cases hPar : rs.epoch P % 2 = partyBit P <;> simp [sendsIn_succ_eq, hPar]
+  have hNewEpHalf : newEp + qRem < 2 ^ (M.w - 1) := by rw [hNewEpEq]; split_ifs <;> omega
+  let pos : Pos := ⟨P, newEp, newIdx⟩
+  have hOnSendEp : ∀ Q, (rs.onSend P ct).epoch Q = (if Q = P then newEp else rs.epoch Q) := fun Q => by
+    unfold RefuseState.onSend; by_cases hQP : Q = P
+    · subst hQP; by_cases hS : Q.sendsIn (rs.epoch Q + 1) = true <;> simp [hS, hNewEpEq]
+    · by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS, hQP]
+  have hOnSendIdx : ∀ Q, (rs.onSend P ct).idx Q = (if Q = P then newIdx else rs.idx Q) := fun Q => by
+    unfold RefuseState.onSend; by_cases hQP : Q = P
+    · subst hQP; by_cases hS : Q.sendsIn (rs.epoch Q + 1) = true <;> simp [hS, hNewIdxEq]
+    · by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS, hQP]
+  have hOnSendTrans : (rs.onSend P ct).trans = (pos, ct) :: rs.trans := by
+    unfold RefuseState.onSend; dsimp only [pos]; congr 2; congr 1
+    · rw [hNewEpEq]; by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS]
+    · rw [hNewIdxEq]; by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS]
+  refine ⟨es ++ [⟨true, pos, ct⟩],
+    { toLoopInv := hLoop75 t_f htf
+      epA_eq := by rw [hEpA, hOnSendEp .A, hHon.epA_eq]; cases P <;> simp
+      epB_eq := by rw [hEpB, hOnSendEp .B, hHon.epB_eq]; cases P <;> simp
+      epA_half := by rw [hOnSendEp .A]; split_ifs with hPA; (exact hNewEpHalf); (have := hHon.epA_half; omega)
+      epB_half := by rw [hOnSendEp .B]; split_ifs with hPB; (exact hNewEpHalf); (have := hHon.epB_half; omega)
+      idxA_eq := by rw [hIdxA, hOnSendIdx .A, hHon.idxA_eq]; cases P <;> simp
+      idxB_eq := by rw [hIdxB, hOnSendIdx .B, hHon.idxB_eq]; cases P <;> simp
+      cnt_eq := by rw [hCnt, List.length_append, List.length_singleton]; rw [hHon.cnt_eq]
+      trans_eq := by rw [recsToTrans_append_live, hHon.trans_eq, hOnSendTrans]
+      table_eq := fun j hj => by
+        let rowProp (j0 : ℕ) (e : TransRec) : Prop :=
+          let a0 := M.transBase + 6 * j0
+          e.pos.epoch + qRem < 2 ^ (M.w - 1) ∧ d.mem a0 = (if e.alive then 1 else 0) ∧
+          d.mem (a0 + 1) = partyBit e.pos.sender ∧ d.mem (a0 + 2) = e.pos.epoch ∧
+          d.mem (a0 + 3) = e.pos.idx ∧
+          (e.alive = true → (BitCodec.encode e.ct).length ≤ M.ctCap ∧
+            d.mem (a0 + 4) = (BitCodec.encode e.ct).length ∧ M.arenaBase ≤ d.mem (a0 + 5) ∧
+            d.mem (a0 + 5) + wordsFor M.w (BitCodec.encode e.ct).length ≤ d.regs regHeap ∧
+            ∀ (hw : 0 < M.w) i (hi : i < wordsFor M.w (BitCodec.encode e.ct).length),
+              d.mem (d.mem (a0 + 5) + i) = (packBits M.w (BitCodec.encode e.ct))[i]'(by rw [packBits_length hw]; exact hi))
+        change rowProp j ((es ++ [⟨true, pos, ct⟩])[j]'hj)
+        rw [List.length_append, List.length_singleton] at hj
+        have hCntEqEs : cnt = es.length := hHon.cnt_eq
+        by_cases hje : j < es.length
+        · rw [List.getElem_append_left hje]; dsimp only [rowProp]
+          have hT := hHon.table_eq j hje; dsimp only at hT; have hjc : j < cnt := by omega
+          have h0 := hOldTrans j hjc 0 (by decide); rw [Nat.add_zero] at h0
+          rw [h0, hOldTrans j hjc 1 (by decide), hOldTrans j hjc 2 (by decide), hOldTrans j hjc 3 (by decide)]
+          refine ⟨by have := hT.1; omega, hT.2.1, hT.2.2.1, hT.2.2.2.1, hT.2.2.2.2.1, fun hAl => ?_⟩
+          obtain ⟨hCp, hL4, hAr, hEnd, hWds⟩ := hT.2.2.2.2.2 hAl
+          rw [hOldTrans j hjc 4 (by decide), hOldTrans j hjc 5 (by decide), hHp]
+          refine ⟨hCp, hL4, hAr, le_trans hEnd (Nat.le_add_right hp _), fun hw0 i hi => ?_⟩
+          have hLtHp : snap.data.mem (M.transBase + 6 * j + 5) + i < hp := by dsimp [hp]; omega
+          have hNeAddr : addr + 5 < snap.data.mem (M.transBase + 6 * j + 5) + i := by dsimp [addr]; omega
+          rw [hMem, writeWords_out _ _ _ _ (Or.inl hLtHp),
+              upd6_gt5 m0 addr 1 (partyBit P) newEp newIdx cBitLen hp _ hNeAddr,
+              hMemHiC _ (by omega)]
+          exact hWds hw0 i hi
+        · have hjeq : j = es.length := by omega
+          subst hjeq
+          rw [List.getElem_append_right le_rfl]; simp only [Nat.sub_self, List.getElem_singleton]
+          dsimp only [rowProp]; rw [← hCntEqEs, hHp]; dsimp [pos]
+          change (newEp + qRem < 2 ^ (M.w - 1)) ∧ d.mem addr = 1 ∧
+            d.mem (addr + 1) = partyBit P ∧ d.mem (addr + 2) = newEp ∧ d.mem (addr + 3) = newIdx ∧ _
+          refine ⟨hNewEpHalf, hNewTrans.1, hNewTrans.2.1, hNewTrans.2.2.1, hNewTrans.2.2.2.1,
+            fun _ => ⟨hCapLe, hNewTrans.2.2.2.2.1, hNewTrans.2.2.2.2.2.symm ▸ hHpGe,
+              by rw [hNewTrans.2.2.2.2.2]; exact Nat.add_le_add_left hWF_le_div hp, fun hw0 i hi => ?_⟩⟩
+          rw [hNewTrans.2.2.2.2.2, hMem]
+          exact writeWords_in mFull hp (packBits M.w (BitCodec.encode ct)) i (by rw [packBits_length hw0]; exact hi) }⟩
+
+private theorem onSend_over_loopInv {bankSize qRem : ℕ} (M : RefuseParams) (hB : M.BoundsOK bankSize)
+    (snap : RAMSnapshot rRefuse) (hLoop : LoopInv M bankSize (qRem + 1) snap)
+    (P : Party) (m0 : ℕ → ℕ) (hMemHiC : ∀ a, M.transBase ≤ a → m0 a = snap.data.mem a)
+    (newEp newIdx : ℕ)
+    (hNewEpDef : newEp =
+      (let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
+       if epP % 2 = partyBit P then (if epP < 2 ^ (M.w - 1) then epP + 1 else epP) else epP))
+    (hNewIdxDef : newIdx =
+      (let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
+       let idxP := if P = .A then snap.data.regs regIdxA else snap.data.regs regIdxB
+       if epP % 2 = partyBit P then 1 else idxP + 1))
+    (d : RAMData rRefuse)
+    (hZ : d.regs regZ = 0) (hO : d.regs regO = 1) (hW : d.regs regWidth = M.w)
+    (hEpA : d.regs regEpA = (if P = .A then newEp else snap.data.regs regEpA))
+    (hEpB : d.regs regEpB = (if P = .B then newEp else snap.data.regs regEpB))
+    (hIdxA : d.regs regIdxA = (if P = .A then newIdx else snap.data.regs regIdxA))
+    (hIdxB : d.regs regIdxB = (if P = .B then newIdx else snap.data.regs regIdxB))
+    (hCnt : d.regs regCnt = snap.data.regs regCnt + 1)
+    (hHp : d.regs regHeap = snap.data.regs regHeap)
+    (hMem :
+      let addr := M.transBase + 6 * snap.data.regs regCnt
+      let m123 := Function.update (Function.update (Function.update m0 (addr + 1) (partyBit P)) (addr + 2) newEp) (addr + 3) newIdx
+      d.mem = Function.update m123 addr 0) :
+    ∀ t_f, (∀ a ∈ t_f, a < bankSize) → LoopInv M bankSize qRem ⟨d, t_f⟩ := fun t_f htf => by
+  have hw := hB.w_ge
+  let cnt := snap.data.regs regCnt; let addr := M.transBase + 6 * cnt
+  let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
+  let idxP := if P = .A then snap.data.regs regIdxA else snap.data.regs regIdxB
+  let m123 := Function.update (Function.update (Function.update m0 (addr + 1) (partyBit P)) (addr + 2) newEp) (addr + 3) newIdx
+  have hEpPLt : epP < 2 ^ M.w := by dsimp [epP]; split_ifs <;> [exact hLoop.epA_lt; exact hLoop.epB_lt]
+  have hIdxPLe : idxP + (qRem + 1) ≤ M.q := by dsimp [idxP]; split_ifs <;> [exact hLoop.idxA_le; exact hLoop.idxB_le]
+  have hNewEpLt : newEp < 2 ^ M.w := by
+    rw [hNewEpDef]; change (if epP % 2 = partyBit P then if epP < 2 ^ (M.w - 1) then epP + 1 else epP else epP) < 2 ^ M.w; split_ifs
+    · have hlt : 2 ^ (M.w - 1) < 2 ^ M.w := Nat.pow_lt_pow_right (by decide) (by omega); omega
+    · exact hEpPLt
+    · exact hEpPLt
+  have hNewIdxLe : newIdx + qRem ≤ M.q := by
+    rw [hNewIdxDef]; change (if epP % 2 = partyBit P then 1 else idxP + 1) + qRem ≤ M.q; split_ifs <;> omega
+  exact
+    { z_eq := hZ, o_eq := hO, w_eq := hW
+      epA_lt := by rw [hEpA]; split_ifs <;> [exact hNewEpLt; exact hLoop.epA_lt]
+      epB_lt := by rw [hEpB]; split_ifs <;> [exact hNewEpLt; exact hLoop.epB_lt]
+      idxA_le := by rw [hIdxA]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxA_le; omega)]
+      idxB_le := by rw [hIdxB]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxB_le; omega)]
+      cnt_le := by rw [hCnt]; have := hLoop.cnt_le; omega
+      heap_ge := by rw [hHp]; exact hLoop.heap_ge
+      heap_le := by rw [hHp]; exact le_trans hLoop.heap_le (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by omega)) _)
+      touched_lt := htf
+      live_valid := fun j hj hAlive => by
+        rw [hCnt] at hj; rw [hMem] at hAlive
+        by_cases hjc : j = cnt
+        · subst hjc; dsimp only [addr, cnt] at hAlive; simp at hAlive
+        · have hjLt : j < cnt := by omega
+          have hPres : ∀ k < 6, Function.update m123 addr 0 (M.transBase + 6 * j + k) = snap.data.mem (M.transBase + 6 * j + k) := fun k hk => by
+            dsimp [m123, addr]; simp only [Function.update_apply]; split_ifs <;> (try omega); exact hMemHiC _ (by omega)
+          have hA0 := hPres 0 (by decide); rw [Nat.add_zero] at hA0; rw [hA0] at hAlive
+          rw [hHp, hMem, hPres 2 (by decide), hPres 4 (by decide), hPres 5 (by decide)]
+          exact hLoop.live_valid j hjLt hAlive }
+
 set_option maxHeartbeats 800000 in
 theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -3877,19 +4316,10 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
             ⟨c'.data, t_f⟩) := by
   have hw := hB.w_ge; have hBts := hB.bases_lt; have hBitsFit := hB.bits_fit
   obtain ⟨hPreA, hPreB, hSl, hSuf⟩ := onSendCode_subprogs hProg
-  have hNoStoreA : blkNoStore (onSendPreA basePC exitPC) = true := by simp [blkNoStore, onSendPreA, instrIsStore]
-  have hNoWrA : ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB] →
-      blkWritesReg rg (onSendPreA basePC exitPC) = false := fun rg hrg => by
-    simp only [blkWritesReg, onSendPreA, instrWritesReg, List.any_cons, List.any_nil,
-      Bool.or_false, Bool.false_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]; revert rg hrg; decide
-  have hNoWrB : ∀ rg : Fin rRefuse, rg ∉ [regS2, regS3, regCurB, regL1] →
-      blkWritesReg rg (onSendPreB M basePC) = false := fun rg hrg => by
-    simp only [blkWritesReg, onSendPreB, instrWritesReg, List.any_cons, List.any_nil,
-      Bool.or_false, Bool.false_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]; revert rg hrg; decide
-  have hNoWrSuf : ∀ rg : Fin rRefuse, rg ∉ [regS2, regHeap, regCnt] →
-      blkWritesReg rg (onSendSuf basePC exitPC) = false := fun rg hrg => by
-    simp only [blkWritesReg, onSendSuf, instrWritesReg, List.any_cons, List.any_nil,
-      Bool.or_false, Bool.false_or, Bool.or_eq_false_iff, decide_eq_false_iff_not]; revert rg hrg; decide
+  have hNoStoreA := onSendPreA_noStore basePC exitPC
+  have hNoWrA := onSendPreA_noWr basePC exitPC
+  have hNoWrB := onSendPreB_noWr M basePC
+  have hNoWrSuf := onSendSuf_noWr basePC exitPC
   have hZ : c.data.regs regZ = 0 := (hRegs regZ (by decide)).trans hLoop.z_eq
   have hO : c.data.regs regO = 1 := (hRegs regO (by decide)).trans hLoop.o_eq
   have hW : c.data.regs regWidth = M.w := (hRegs regWidth (by decide)).trans hLoop.w_eq
@@ -3947,156 +4377,54 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
       rw [htb]; simp [hOutEq]
     let epP := if P = .A then snap.data.regs regEpA else snap.data.regs regEpB
     let idxP := if P = .A then snap.data.regs regIdxA else snap.data.regs regIdxB
-    have hEpPLt : epP < 2 ^ M.w := by dsimp [epP]; split_ifs <;> [exact hLoop.epA_lt; exact hLoop.epB_lt]
     have hIdxPLe : idxP + (qRem + 1) ≤ M.q := by dsimp [idxP]; split_ifs <;> [exact hLoop.idxA_le; exact hLoop.idxB_le]
     let newEp := if epP % 2 = partyBit P then (if epP < 2 ^ (M.w - 1) then epP + 1 else epP) else epP
     let newIdx := if epP % 2 = partyBit P then 1 else idxP + 1
-    have hNewEpLt : newEp < 2 ^ M.w := by
-      dsimp [newEp]; split_ifs
-      · have hlt : 2 ^ (M.w - 1) < 2 ^ M.w := Nat.pow_lt_pow_right (by decide) (by omega); omega
-      · exact hEpPLt
-      · exact hEpPLt
-    have hNewIdxLe : newIdx + qRem ≤ M.q := by dsimp [newIdx]; split_ifs <;> omega
     have hFitIdx1 : Fits M.w (idxP + 1) := hB.fit_le_top (by omega)
-    have hAndMod : epP &&& 1 = epP % 2 := Nat.and_one_is_mod epP
-    have hShiftHalf : 1 <<< (M.w - 1) = 2 ^ (M.w - 1) := by rw [Nat.shiftLeft_eq, Nat.one_mul]
-    have hZ' := hZ; have hO' := hO; have hW' := hW
-    have hEpA' := hRegs regEpA (by decide); have hEpB' := hRegs regEpB (by decide)
-    have hIdxA' := hRegs regIdxA (by decide); have hIdxB' := hRegs regIdxB (by decide)
-    have hPty' := hPty; have hOB' := hOB; have hAL' : c.data.regs regAnsL = cBitLen + 1 := hAL.trans hOutLen
-    dsimp only [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regParty, regOutB, regAnsL]
-      at hZ' hO' hW' hEpA' hEpB' hIdxA' hIdxB' hPty' hOB' hAL'
     have hFit1 := hB.fit_const (by decide : 1 ≤ 16); have hFit6 := hB.fit_const (by decide : 6 ≤ 16)
     have hFitP : Fits M.w (partyBit P) := hB.fit_const (by cases P <;> decide)
     have hFitMod : Fits M.w (epP % 2) := hB.fit_const (by omega)
-    have hALNe0 : cBitLen + 1 ≠ 0 := Nat.succ_ne_zero _
-    have hAt10 : ∃ c₁₀ : RAMCfg rRefuse,
-        ramExec (spec := spec) M.w p maxTime c = ramExec (spec := spec) M.w p maxTime c₁₀ ∧
-        c₁₀.pc = basePC + 10 ∧ c₁₀.data.mem = c.data.mem ∧ c₁₀.queries = c.queries ∧
-        c₁₀.touched = insert M.outBufBase c.touched ∧ c₁₀.time ≤ c.time + 8 ∧
-        c₁₀.data.regs regP1 = epP ∧ c₁₀.data.regs regP2 = idxP ∧
-        ∀ rg : Fin rRefuse, rg ∉ [regS1, regP1, regP2] → c₁₀.data.regs rg = c.data.regs rg := by
-      have finish10 : ∀ (n : ℕ), n ≤ 8 →
-          (runSegSafe M.w basePC (onSendPreA basePC exitPC) n basePC c.data ∧
-           let res := runSeg basePC (onSendPreA basePC exitPC) n basePC c.data c.touched
-           res.1 = basePC + 10 ∧ res.2.2 = insert M.outBufBase c.touched ∧
-           res.2.1.regs regP1 = epP ∧ res.2.1.regs regP2 = idxP ∧
-           ∀ rg : Fin rRefuse, rg ∉ [regS1, regP1, regP2] → res.2.1.regs rg = c.data.regs rg) →
-          ∃ c₁₀ : RAMCfg rRefuse,
-            ramExec (spec := spec) M.w p maxTime c = ramExec (spec := spec) M.w p maxTime c₁₀ ∧
-            c₁₀.pc = basePC + 10 ∧ c₁₀.data.mem = c.data.mem ∧ c₁₀.queries = c.queries ∧
-            c₁₀.touched = insert M.outBufBase c.touched ∧ c₁₀.time ≤ c.time + 8 ∧
-            c₁₀.data.regs regP1 = epP ∧ c₁₀.data.regs regP2 = idxP ∧
-            ∀ rg : Fin rRefuse, rg ∉ [regS1, regP1, regP2] → c₁₀.data.regs rg = c.data.regs rg := by
-        intro n hn ⟨hSafe, h1, h2, h3, h4, h5⟩
-        exact ⟨_, ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreA n c hpc hSafe (by omega),
-          h1, runSeg_mem_of_no_store basePC _ hNoStoreA n basePC c.data c.touched, rfl, h2, by dsimp; omega, h3, h4, h5⟩
-      cases P with
-      | A =>
-          refine finish10 7 (by decide) ?_
-          seg_simp [onSendPreA, regZ, regO, regEpA, regIdxA, regParty, regOutB, regAnsL, regS1, regP1, regP2,
-            hZ', hO', hEpA', hIdxA', hPty', hOB', hAL', hALNe0, partyBit,
-            show c.data.mem M.outBufBase = w0 from rfl, hw0_1, hFit1, epP, idxP]
-          intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
-      | B =>
-          refine finish10 8 (by decide) ?_
-          seg_simp [onSendPreA, regZ, regO, regEpB, regIdxB, regParty, regOutB, regAnsL, regS1, regP1, regP2,
-            hZ', hO', hEpB', hIdxB', hPty', hOB', hAL', hALNe0, partyBit,
-            show c.data.mem M.outBufBase = w0 from rfl, hw0_1, hFit1, epP, idxP]
-          intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
-    obtain ⟨c₁₀, hs0_10, hpc10, hmem10, hq10, htc10, ht10, hp1_10, hp2_10, hfr10⟩ := hAt10
-    have hAt20 : ∃ c₂₀ : RAMCfg rRefuse,
-        ramExec (spec := spec) M.w p maxTime c₁₀ = ramExec (spec := spec) M.w p maxTime c₂₀ ∧
-        c₂₀.pc = basePC + 20 ∧ c₂₀.data.mem = c.data.mem ∧ c₂₀.queries = c.queries ∧
-        c₂₀.touched = insert M.outBufBase c.touched ∧ c₂₀.time ≤ c.time + 16 ∧
-        c₂₀.data.regs regP1 = newEp ∧ c₂₀.data.regs regP2 = newIdx ∧
-        ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2] → c₂₀.data.regs rg = c.data.regs rg := by
-      have hO10 := (hfr10 regO (by decide)).trans hO; have hW10 := (hfr10 regWidth (by decide)).trans hW
-      have hPty10 := (hfr10 regParty (by decide)).trans hPty; have hP1_10' := hp1_10; have hP2_10' := hp2_10
-      dsimp only [regO, regWidth, regParty, regP1, regP2] at hO10 hW10 hPty10 hP1_10' hP2_10'
-      have finish20 : ∀ (n : ℕ), n ≤ 7 →
-          (runSegSafe M.w basePC (onSendPreA basePC exitPC) n (basePC + 10) c₁₀.data ∧
-           let res := runSeg basePC (onSendPreA basePC exitPC) n (basePC + 10) c₁₀.data c₁₀.touched
-           res.1 = basePC + 20 ∧ res.2.2 = c₁₀.touched ∧ res.2.1.regs regP1 = newEp ∧ res.2.1.regs regP2 = newIdx ∧
-           ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2] → res.2.1.regs rg = c₁₀.data.regs rg) →
-          ∃ c₂₀ : RAMCfg rRefuse,
-            ramExec (spec := spec) M.w p maxTime c₁₀ = ramExec (spec := spec) M.w p maxTime c₂₀ ∧
-            c₂₀.pc = basePC + 20 ∧ c₂₀.data.mem = c.data.mem ∧ c₂₀.queries = c.queries ∧
-            c₂₀.touched = insert M.outBufBase c.touched ∧ c₂₀.time ≤ c.time + 16 ∧
-            c₂₀.data.regs regP1 = newEp ∧ c₂₀.data.regs regP2 = newIdx ∧
-            ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2] → c₂₀.data.regs rg = c.data.regs rg := by
-        intro n hn ⟨hSafe, h1, h2, h3, h4, h5⟩
-        exact ⟨_, ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreA n c₁₀ hpc10 hSafe (by omega),
-          h1, (runSeg_mem_of_no_store basePC _ hNoStoreA n _ c₁₀.data c₁₀.touched).trans hmem10,
-          hq10, h2.trans htc10, by dsimp; omega, h3, h4,
-          fun rg hrg => (h5 rg hrg).trans (hfr10 rg (by revert rg hrg; decide))⟩
-      by_cases hPar : epP % 2 = partyBit P
-      · have hFitW1 : Fits M.w (M.w - 1) := lt_trans (by omega : M.w - 1 < M.w) Nat.lt_two_pow_self
-        have hFitHalf : Fits M.w (2 ^ (M.w - 1)) := Nat.pow_lt_pow_right (by decide) (by omega)
-        by_cases hHalf : epP < 2 ^ (M.w - 1)
-        · have hFitEp1 : Fits M.w (epP + 1) := by
-            unfold Fits; have := Nat.pow_lt_pow_right (a := 2) (by decide) (by omega : M.w - 1 < M.w); omega
-          refine finish20 7 (by decide) ?_
-          seg_simp [onSendPreA, regO, regWidth, regParty, regP1, regP2, regS1, regS2,
-            hO10, hW10, hPty10, hP1_10', hP2_10', hAndMod, hPar, hShiftHalf, hHalf, hFitP, hFitW1, hFitHalf, hFitEp1, newEp, newIdx]
-          intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
-        · refine finish20 7 (by decide) ?_
-          seg_simp [onSendPreA, regO, regWidth, regParty, regP1, regP2, regS1, regS2,
-            hO10, hW10, hPty10, hP1_10', hP2_10', hAndMod, hPar, hShiftHalf, hHalf, hFitP, hFitW1, hFitHalf, newEp, newIdx]
-          intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
-      · refine finish20 4 (by decide) ?_
-        seg_simp [onSendPreA, regO, regWidth, regParty, regP1, regP2, regS1, regS2,
-          hO10, hW10, hPty10, hP1_10', hP2_10', hAndMod, hPar, hFitMod, hFitIdx1, newEp, newIdx]
-        intro rg hrg; simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; simp [hrg]
-    obtain ⟨c₂₀, hs10_20, hpc20, hmem20, hq20, htc20, ht20, hp1_20, hp2_20, hfr20⟩ := hAt20
-    have hAt26 : ∃ c₂₆ : RAMCfg rRefuse,
-        ramExec (spec := spec) M.w p maxTime c₂₀ = ramExec (spec := spec) M.w p maxTime c₂₆ ∧
-        c₂₆.pc = basePC + 26 ∧ c₂₆.data.mem = c.data.mem ∧ c₂₆.queries = c.queries ∧
-        c₂₆.touched = insert M.outBufBase c.touched ∧ c₂₆.time ≤ c.time + 20 ∧
-        c₂₆.data.regs regP1 = newEp ∧ c₂₆.data.regs regP2 = newIdx ∧
-        c₂₆.data.regs regEpA = (if P = .A then newEp else snap.data.regs regEpA) ∧
-        c₂₆.data.regs regEpB = (if P = .B then newEp else snap.data.regs regEpB) ∧
-        c₂₆.data.regs regIdxA = (if P = .A then newIdx else snap.data.regs regIdxA) ∧
-        c₂₆.data.regs regIdxB = (if P = .B then newIdx else snap.data.regs regIdxB) ∧
-        ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB] →
-          c₂₆.data.regs rg = c.data.regs rg := by
-      have hZ20 := (hfr20 regZ (by decide)).trans hZ; have hPty20 := (hfr20 regParty (by decide)).trans hPty
-      have hP1_20' := hp1_20; have hP2_20' := hp2_20
-      have hEpA20 := (hfr20 regEpA (by decide)).trans (hRegs regEpA (by decide))
-      have hEpB20 := (hfr20 regEpB (by decide)).trans (hRegs regEpB (by decide))
-      have hIdxA20 := (hfr20 regIdxA (by decide)).trans (hRegs regIdxA (by decide))
-      have hIdxB20 := (hfr20 regIdxB (by decide)).trans (hRegs regIdxB (by decide))
-      dsimp only [regZ, regParty, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB]
-        at hZ20 hPty20 hP1_20' hP2_20' hEpA20 hEpB20 hIdxA20 hIdxB20
-      have finish26 : ∀ (n : ℕ), n ≤ 4 →
-          (runSegSafe M.w basePC (onSendPreA basePC exitPC) n (basePC + 20) c₂₀.data ∧
-           let res := runSeg basePC (onSendPreA basePC exitPC) n (basePC + 20) c₂₀.data c₂₀.touched
-           res.1 = basePC + 26 ∧ res.2.2 = c₂₀.touched ∧ res.2.1.regs regP1 = newEp ∧ res.2.1.regs regP2 = newIdx ∧
-           res.2.1.regs regEpA = (if P = .A then newEp else snap.data.regs regEpA) ∧
-           res.2.1.regs regEpB = (if P = .B then newEp else snap.data.regs regEpB) ∧
-           res.2.1.regs regIdxA = (if P = .A then newIdx else snap.data.regs regIdxA) ∧
-           res.2.1.regs regIdxB = (if P = .B then newIdx else snap.data.regs regIdxB)) →
-          ∃ c₂₆ : RAMCfg rRefuse,
-            ramExec (spec := spec) M.w p maxTime c₂₀ = ramExec (spec := spec) M.w p maxTime c₂₆ ∧
-            c₂₆.pc = basePC + 26 ∧ c₂₆.data.mem = c.data.mem ∧ c₂₆.queries = c.queries ∧
-            c₂₆.touched = insert M.outBufBase c.touched ∧ c₂₆.time ≤ c.time + 20 ∧
-            c₂₆.data.regs regP1 = newEp ∧ c₂₆.data.regs regP2 = newIdx ∧
-            c₂₆.data.regs regEpA = (if P = .A then newEp else snap.data.regs regEpA) ∧
-            c₂₆.data.regs regEpB = (if P = .B then newEp else snap.data.regs regEpB) ∧
-            c₂₆.data.regs regIdxA = (if P = .A then newIdx else snap.data.regs regIdxA) ∧
-            c₂₆.data.regs regIdxB = (if P = .B then newIdx else snap.data.regs regIdxB) ∧
-            ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB] →
-              c₂₆.data.regs rg = c.data.regs rg := by
-        intro n hn ⟨hSafe, h1, h2, h3, h4, h5, h6, h7, h8⟩
-        exact ⟨_, ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreA n c₂₀ hpc20 hSafe (by omega),
-          h1, (runSeg_mem_of_no_store basePC _ hNoStoreA n _ c₂₀.data c₂₀.touched).trans hmem20,
-          hq20, h2.trans htc20, by dsimp; omega, h3, h4, h5, h6, h7, h8,
-          fun rg hrg => (runSeg_regs_of_not_written basePC _ rg (hNoWrA rg hrg) n _ c₂₀.data c₂₀.touched).trans
-            (hfr20 rg (by revert rg hrg; decide))⟩
-      cases P with
-      | A => exact finish26 3 (by decide) (by seg_simp [onSendPreA, regZ, regParty, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB, hZ20, hPty20, hP1_20', hP2_20', hEpA20, hEpB20, hIdxA20, hIdxB20, partyBit])
-      | B => exact finish26 4 (by decide) (by seg_simp [onSendPreA, regZ, regParty, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB, hZ20, hPty20, hP1_20', hP2_20', hEpA20, hEpB20, hIdxA20, hIdxB20, partyBit])
-    obtain ⟨c₂₆, hs20_26, hpc26, hmem26, hq26, htc26, ht26, hp1_26, hp2_26, hepA26, hepB26, hidxA26, hidxB26, hfr26⟩ := hAt26
+    obtain ⟨n10, hn10, hSafe10, hpc10', htc10', hp1_10, hp2_10, hfr10'⟩ :=
+      onSend_runPreA_at10 M.w basePC exitPC M.outBufBase w0 cBitLen epP idxP P c.data c.touched
+        hZ hO hOB (hAL.trans hOutLen) hPty
+        (fun h => by rw [hRegs regEpA (by decide)]; simp [epP, h])
+        (fun h => by rw [hRegs regIdxA (by decide)]; simp [idxP, h])
+        (fun h => by rw [hRegs regEpB (by decide)]; simp [epP, h])
+        (fun h => by rw [hRegs regIdxB (by decide)]; simp [idxP, h]) rfl hw0_1 hFit1
+    let res10 := runSeg basePC (onSendPreA basePC exitPC) n10 basePC c.data c.touched
+    let c₁₀ : RAMCfg rRefuse := { c with pc := res10.1, data := res10.2.1, time := c.time + n10, touched := res10.2.2 }
+    have hs0_10 : ramExec (spec := spec) M.w p maxTime c = ramExec (spec := spec) M.w p maxTime c₁₀ :=
+      ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreA n10 c hpc hSafe10 (by omega)
+    have hmem10 : c₁₀.data.mem = c.data.mem := runSeg_mem_of_no_store basePC _ hNoStoreA n10 basePC c.data c.touched
+    obtain ⟨n20, hn20, hSafe20, hpc20', htc20', hp1_20, hp2_20, hfr20'⟩ :=
+      onSend_runPreA_at20 M.w basePC exitPC epP idxP P c₁₀.data c₁₀.touched hw
+        ((hfr10' regO (by decide)).trans hO) ((hfr10' regWidth (by decide)).trans hW)
+        ((hfr10' regParty (by decide)).trans hPty) hp1_10 hp2_10 hFitP hFitMod hFitIdx1
+    let res20 := runSeg basePC (onSendPreA basePC exitPC) n20 (basePC + 10) c₁₀.data c₁₀.touched
+    let c₂₀ : RAMCfg rRefuse := { c₁₀ with pc := res20.1, data := res20.2.1, time := c₁₀.time + n20, touched := res20.2.2 }
+    have hs10_20 : ramExec (spec := spec) M.w p maxTime c₁₀ = ramExec (spec := spec) M.w p maxTime c₂₀ :=
+      ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreA n20 c₁₀ hpc10' hSafe20 (by dsimp [c₁₀]; omega)
+    have hmem20 : c₂₀.data.mem = c.data.mem := (runSeg_mem_of_no_store basePC _ hNoStoreA n20 _ c₁₀.data c₁₀.touched).trans hmem10
+    have hfr20 : ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2] → c₂₀.data.regs rg = c.data.regs rg :=
+      fun rg hrg => (hfr20' rg hrg).trans (hfr10' rg (by revert rg hrg; decide))
+    obtain ⟨n26, hn26, hSafe26, hpc26, htc26', hp1_26, hp2_26, hepA26, hepB26, hidxA26, hidxB26⟩ :=
+      onSend_runPreA_at26 M.w basePC exitPC newEp newIdx (snap.data.regs regEpA) (snap.data.regs regEpB)
+        (snap.data.regs regIdxA) (snap.data.regs regIdxB) P c₂₀.data c₂₀.touched
+        ((hfr20 regZ (by decide)).trans hZ) ((hfr20 regParty (by decide)).trans hPty) hp1_20 hp2_20
+        ((hfr20 regEpA (by decide)).trans (hRegs regEpA (by decide)))
+        ((hfr20 regEpB (by decide)).trans (hRegs regEpB (by decide)))
+        ((hfr20 regIdxA (by decide)).trans (hRegs regIdxA (by decide)))
+        ((hfr20 regIdxB (by decide)).trans (hRegs regIdxB (by decide)))
+    let res26 := runSeg basePC (onSendPreA basePC exitPC) n26 (basePC + 20) c₂₀.data c₂₀.touched
+    let c₂₆ : RAMCfg rRefuse := { c₂₀ with pc := res26.1, data := res26.2.1, time := c₂₀.time + n26, touched := res26.2.2 }
+    have hs20_26 : ramExec (spec := spec) M.w p maxTime c₂₀ = ramExec (spec := spec) M.w p maxTime c₂₆ :=
+      ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreA n26 c₂₀ hpc20' hSafe26 (by dsimp [c₂₀, c₁₀]; omega)
+    have hmem26 : c₂₆.data.mem = c.data.mem := (runSeg_mem_of_no_store basePC _ hNoStoreA n26 _ c₂₀.data c₂₀.touched).trans hmem20
+    have htc26 : c₂₆.touched = insert M.outBufBase c.touched := htc26'.trans (htc20'.trans htc10')
+    have hfr26 : ∀ rg : Fin rRefuse, rg ∉ [regS1, regS2, regP1, regP2, regEpA, regEpB, regIdxA, regIdxB] →
+        c₂₆.data.regs rg = c.data.regs rg := fun rg hrg =>
+      (runSeg_regs_of_not_written basePC _ rg (hNoWrA rg hrg) n26 _ c₂₀.data c₂₀.touched).trans
+        (hfr20 rg (by revert rg hrg; decide))
     let cnt := snap.data.regs regCnt
     let addr := M.transBase + 6 * cnt
     have hCnt26 := (hfr26 regCnt (by decide)).trans (hRegs regCnt (by decide))
@@ -4105,67 +4433,43 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
     have hAL26 : c₂₆.data.regs regAnsL = cBitLen + 1 := (hfr26 regAnsL (by decide)).trans (hAL.trans hOutLen)
     have hOB26 := (hfr26 regOutB (by decide)).trans hOB
     have hHp26 := (hfr26 regHeap (by decide)).trans (hRegs regHeap (by decide))
-    have hFit6Cnt : Fits M.w (6 * cnt) := hB.fit_le_top (by omega)
-    have hFitTB : Fits M.w M.transBase := hB.fit_le_top (by omega)
-    have hFitAddr0 : Fits M.w addr := hB.fit_le_top (by dsimp [addr]; omega)
-    have hFitAddr1 : Fits M.w (addr + 1) := hB.fit_le_top (by dsimp [addr]; omega)
-    have hFitAddr2 : Fits M.w (addr + 2) := hB.fit_le_top (by dsimp [addr]; omega)
-    have hFitAddr3 : Fits M.w (addr + 3) := hB.fit_le_top (by dsimp [addr]; omega)
-    have hFitAddr4 : Fits M.w (addr + 4) := hB.fit_le_top (by dsimp [addr]; omega)
-    have hFitAddr5 : Fits M.w (addr + 5) := hB.fit_le_top (by dsimp [addr]; omega)
+    have hSF := transSlot_fits M hB hCntLt
     have hFitCBL : Fits M.w cBitLen := by unfold Fits; omega
     have hFitCap : Fits M.w M.ctCap := by unfold Fits; omega
-    have hFitCnt1 : Fits M.w (cnt + 1) := hB.fit_le_top (by omega)
     let m123 := Function.update (Function.update (Function.update c.data.mem (addr + 1) (partyBit P)) (addr + 2) newEp) (addr + 3) newIdx
-    have hCnt26' := hCnt26; have hO26' := hO26; have hPty26' := hPty26
-    have hP1_26' := hp1_26; have hP2_26' := hp2_26; have hAL26' := hAL26
-    dsimp only [regCnt, regO, regParty, regP1, regP2, regAnsL] at hCnt26' hO26' hPty26' hP1_26' hP2_26' hAL26'
-    have hMul6 : cnt * 6 = 6 * cnt := Nat.mul_comm cnt 6
-    have hSubCBL : cBitLen + 1 - 1 = cBitLen := Nat.add_sub_cancel cBitLen 1
+    obtain ⟨hSafe38, hPc38, hMem38', hTch38, hCurB38, hS3_38, hL1_38, hS2_38⟩ :=
+      onSend_runPreB_38 M basePC cnt newEp newIdx cBitLen P c₂₆.data c₂₆.touched
+        hCnt26 hO26 hPty26 hp1_26 hp2_26 hAL26 hFit6 hSF.f6j hSF.fTB hSF.fa0 hSF.fa1 hSF.fa2 hSF.fa3 hFitCBL hFitCap
     set res38 := runSeg (basePC + 26) (onSendPreB M basePC) 12 (basePC + 26) c₂₆.data c₂₆.touched
     let c₃₈ : RAMCfg rRefuse := { c₂₆ with pc := res38.1, data := res38.2.1, time := c₂₆.time + 12, touched := res38.2.2 }
     have hSeg38 : ramExec (spec := spec) M.w p maxTime c₂₆ = ramExec (spec := spec) M.w p maxTime c₃₈ :=
-      ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreB 12 c₂₆ hpc26
-        (by seg_simp [onSendPreB, regCnt, regO, regParty, regP1, regP2, regAnsL, regCurB, regL1, regS2, regS3, cnt,
-          hCnt26', hO26', hPty26', hP1_26', hP2_26', hAL26', hMul6, hSubCBL,
-          show M.transBase + 6 * cnt = addr from rfl, hFit6, hFit6Cnt, hFitTB,
-          hFitAddr0, hFitAddr1, hFitAddr2, hFitAddr3, hFitCBL, hFitCap]) (by omega)
+      ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreB 12 c₂₆ hpc26 hSafe38 (by dsimp [c₂₆, c₂₀, c₁₀]; omega)
     have hsTo38 : ramExec (spec := spec) M.w p maxTime c = ramExec (spec := spec) M.w p maxTime c₃₈ :=
       hs0_10.trans (hs10_20.trans (hs20_26.trans hSeg38))
-    have hRes38 : c₃₈.pc = basePC + 26 + 12 ∧ c₃₈.data.mem = m123 ∧
-        c₃₈.touched = insert (addr + 3) (insert (addr + 2) (insert (addr + 1) c₂₆.touched)) ∧
-        c₃₈.data.regs regCurB = addr ∧ c₃₈.data.regs regS3 = addr + 3 ∧
-        c₃₈.data.regs regL1 = cBitLen ∧ c₃₈.data.regs regS2 = M.ctCap := by
-      dsimp [c₃₈, res38, m123]; rw [← hmem26]
-      seg_simp [onSendPreB, regCnt, regO, regParty, regP1, regP2, regAnsL, regCurB, regL1, regS2, regS3, cnt,
-        hCnt26', hO26', hPty26', hP1_26', hP2_26', hAL26', hMul6, hSubCBL, show M.transBase + 6 * cnt = addr from rfl]
-    obtain ⟨hPc38, hMem38, hTch38, hCurB38, hS3_38, hL1_38, hS2_38⟩ := hRes38
+    have hMem38 : c₃₈.data.mem = m123 := hMem38'.trans (by rw [hmem26])
     have hKeep38 : ∀ rg ∈ [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regCnt, regHeap, regOutB, regAnsL],
         c₃₈.data.regs rg = c₂₆.data.regs rg := fun rg hrg =>
       runSeg_regs_of_not_written (basePC + 26) _ rg (hNoWrB rg (by revert rg hrg; decide)) 12 _ c₂₆.data c₂₆.touched
     by_cases hOver : M.ctCap < cBitLen
     · let c₇₂ := RAMCfg.mk (basePC + 68 + 4) c₃₈.data (c₃₈.time + 1) c₃₈.queries c₃₈.touched
+      have hPc38' : c₃₈.pc = basePC + 26 + 12 := hPc38
       have y38 : ramExec (spec := spec) M.w p maxTime c₃₈ = ramExec (spec := spec) M.w p maxTime c₇₂ := by
-        simpa [c₇₂, hPc38, show basePC + 72 = basePC + 68 + 4 by omega] using
-          exec_branch_lt_true (spec := spec) c₃₈ (by rw [hPc38]; exact (hPreB 12 (by simp)).trans rfl)
-            (by rw [hS2_38, hL1_38]; exact hOver) (by dsimp [c₃₈]; omega)
-      have hZ72' := (hKeep38 regZ (by decide)).trans hZ26; have hO72' := (hKeep38 regO (by decide)).trans hO26
-      have hCnt72' := (hKeep38 regCnt (by decide)).trans hCnt26; have hCB72' := hCurB38
+        simpa [c₇₂, hPc38', show basePC + 72 = basePC + 68 + 4 by omega] using
+          exec_branch_lt_true (spec := spec) c₃₈ (by rw [hPc38']; exact (hPreB 12 (by simp)).trans rfl)
+            (by dsimp only [c₃₈]; rw [hS2_38, hL1_38]; exact hOver) (by dsimp [c₃₈, c₂₆, c₂₀, c₁₀]; omega)
+      obtain ⟨hSafe75, hPc75, hMem75', hTch75, hCnt75, hKeep75'⟩ :=
+        onSend_runSuf_over M.w basePC exitPC cnt addr c₇₂.data c₇₂.touched
+          ((hKeep38 regZ (by decide)).trans hZ26) ((hKeep38 regO (by decide)).trans hO26)
+          ((hKeep38 regCnt (by decide)).trans hCnt26) hCurB38 hSF.fj1
       set res75 := runSeg (basePC + 68) (onSendSuf basePC exitPC) 3 (basePC + 68 + 4) c₇₂.data c₇₂.touched
       let c₇₅ : RAMCfg rRefuse := { c₇₂ with pc := res75.1, data := res75.2.1, time := c₇₂.time + 3, touched := res75.2.2 }
       have hSeg75 : ramExec (spec := spec) M.w p maxTime c₇₂ = ramExec (spec := spec) M.w p maxTime c₇₅ :=
         ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hSuf 3 c₇₂
-          (startPC := basePC + 68 + 4) rfl
-          (by seg_simp [onSendSuf, c₇₂, regZ, regO, regCnt, regCurB, cnt, hZ72', hO72', hCnt72', hCB72', hFitCnt1]) (by dsimp [c₇₂, c₃₈]; omega)
-      have hRes75 : c₇₅.pc = exitPC ∧ c₇₅.data.mem = Function.update m123 addr 0 ∧
-          c₇₅.touched = insert addr c₃₈.touched ∧ c₇₅.data.regs regCnt = cnt + 1 ∧
-          ∀ rg ∈ [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regHeap, regOutB, regAnsL],
-            c₇₅.data.regs rg = c₂₆.data.regs rg := by
-        dsimp [c₇₅, res75, c₇₂]; rw [← hMem38]
-        seg_simp [onSendSuf, regZ, regO, regCnt, regCurB, cnt, hZ72', hO72', hCnt72', hCB72']
-        intro rg hrg; have hnw : rg ≠ regCnt := by revert rg hrg; decide
-        exact (dite_eq_right_iff.2 fun h => absurd h hnw).trans (hKeep38 rg (by revert rg hrg; decide))
-      obtain ⟨hPc75, hMem75, hTch75, hCnt75, hRegKeep75⟩ := hRes75
+          (startPC := basePC + 68 + 4) rfl hSafe75 (by dsimp [c₇₂, c₃₈, c₂₆, c₂₀, c₁₀]; omega)
+      have hMem75 : c₇₅.data.mem = Function.update m123 addr 0 := hMem75'.trans (by dsimp [c₇₂]; rw [hMem38])
+      have hRegKeep75 : ∀ rg ∈ [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regHeap, regOutB, regAnsL],
+          c₇₅.data.regs rg = c₂₆.data.regs rg := fun rg hrg =>
+        (hKeep75' rg (by revert rg hrg; decide)).trans (hKeep38 rg (by revert rg hrg; decide))
       have hUnp75 : unpackWords M.w c₇₅.data.mem M.outBufBase outBits.length = outBits := by
         refine (unpackWords_congr M.w M.outBufBase outBits.length fun i hi => ?_).trans hUnpC
         have hLtTB : M.outBufBase + i < M.transBase := by
@@ -4173,57 +4477,36 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
         rw [hMem75]; dsimp [m123, addr]; simp only [Function.update_apply]; split_ifs <;> omega
       refine ⟨c₇₅, hsTo38.trans (y38.trans hSeg75), hPc75,
         (hRegKeep75 regOutB (by decide)).trans hOB26, (hRegKeep75 regAnsL (by decide)).trans (hAL26.trans hOutLen.symm),
-        hUnp75, hq26,
+        hUnp75, rfl,
         fun x hx => by
-          rw [hTch75, hTch38, htc26] at hx; simp only [Finset.mem_insert] at hx
+          dsimp only [c₇₅] at hx; rw [hTch75] at hx; dsimp only [c₇₂, c₃₈] at hx; rw [hTch38, htc26] at hx; simp only [Finset.mem_insert] at hx
           rcases hx with rfl | rfl | rfl | rfl | rfl | hx0
           · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by dsimp [addr]; omega, by dsimp [addr]; omega⟩)
-          · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by dsimp [addr]; omega, by dsimp [addr]; omega⟩)
-          · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by dsimp [addr]; omega, by dsimp [addr]; omega⟩)
-          · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by dsimp [addr]; omega, by dsimp [addr]; omega⟩)
+          · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by omega, by omega⟩)
+          · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by omega, by omega⟩)
+          · exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by omega, by omega⟩)
           · exact Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨le_rfl, by dsimp [RefuseParams.scratchCBase]; omega⟩))
           · exact Finset.mem_union_left _ (Finset.mem_union_left _ hx0),
-        by dsimp [c₇₅, c₇₂, c₃₈]; omega,
-        fun t_f htf =>
-          { z_eq := (hRegKeep75 regZ (by decide)).trans hZ26, o_eq := (hRegKeep75 regO (by decide)).trans hO26
-            w_eq := (hRegKeep75 regWidth (by decide)).trans hW26
-            epA_lt := by rw [hRegKeep75 regEpA (by decide), hepA26]; split_ifs <;> [exact hNewEpLt; exact hLoop.epA_lt]
-            epB_lt := by rw [hRegKeep75 regEpB (by decide), hepB26]; split_ifs <;> [exact hNewEpLt; exact hLoop.epB_lt]
-            idxA_le := by rw [hRegKeep75 regIdxA (by decide), hidxA26]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxA_le; omega)]
-            idxB_le := by rw [hRegKeep75 regIdxB (by decide), hidxB26]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxB_le; omega)]
-            cnt_le := by rw [hCnt75]; have := hLoop.cnt_le; dsimp [cnt]; omega
-            heap_ge := by rw [hRegKeep75 regHeap (by decide), hHp26]; exact hLoop.heap_ge
-            heap_le := by
-              rw [hRegKeep75 regHeap (by decide), hHp26]
-              exact le_trans hLoop.heap_le (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by omega)) _)
-            touched_lt := htf
-            live_valid := fun j hj hAlive => by
-              rw [hCnt75] at hj; rw [hMem75] at hAlive
-              by_cases hjc : j = cnt
-              · subst hjc; dsimp [addr] at hAlive; simp at hAlive
-              · have hjLt : j < cnt := by omega
-                have hPres : ∀ k < 6, Function.update m123 addr 0 (M.transBase + 6 * j + k) = snap.data.mem (M.transBase + 6 * j + k) := fun k hk => by
-                  dsimp [m123, addr]; simp only [Function.update_apply]; split_ifs <;> (try omega); exact hMemHiC _ (by omega)
-                have hA0 := hPres 0 (by decide); rw [Nat.add_zero] at hA0; rw [hA0] at hAlive
-                rw [hRegKeep75 regHeap (by decide), hHp26, hMem75, hPres 2 (by decide), hPres 4 (by decide), hPres 5 (by decide)]
-                exact hLoop.live_valid j hjLt hAlive },
+        by dsimp [c₇₅, c₇₂, c₃₈, c₂₆, c₂₀, c₁₀]; omega,
+        onSend_over_loopInv M hB snap hLoop P c.data.mem hMemHiC newEp newIdx rfl rfl c₇₅.data
+          ((hRegKeep75 regZ (by decide)).trans hZ26) ((hRegKeep75 regO (by decide)).trans hO26)
+          ((hRegKeep75 regWidth (by decide)).trans hW26)
+          ((hRegKeep75 regEpA (by decide)).trans hepA26) ((hRegKeep75 regEpB (by decide)).trans hepB26)
+          ((hRegKeep75 regIdxA (by decide)).trans hidxA26) ((hRegKeep75 regIdxB (by decide)).trans hidxB26)
+          hCnt75 ((hRegKeep75 regHeap (by decide)).trans hHp26) hMem75,
         fun _ _ _ hCap => absurd (hCap ct rfl) (by omega)⟩
     · have hCapLe : cBitLen ≤ M.ctCap := Nat.le_of_not_lt hOver
       let hp := snap.data.regs regHeap
       let mFull := Function.update (Function.update (Function.update m123 addr 1) (addr + 4) cBitLen) (addr + 5) hp
-      have hO38' := (hKeep38 regO (by decide)).trans hO26; have hHp38' : c₃₈.data.regs regHeap = hp := (hKeep38 regHeap (by decide)).trans hHp26
-      dsimp only [regO, regHeap] at hO38' hHp38'
+      obtain ⟨hSafe44, hPc44, hMem44', hTch44, hL1_44⟩ :=
+        onSend_runPreB_44 M basePC addr cBitLen hp c₃₈.data c₃₈.touched hOver
+          ((hKeep38 regO (by decide)).trans hO26) ((hKeep38 regHeap (by decide)).trans hHp26)
+          hCurB38 hS3_38 hL1_38 hS2_38 hSF.fa4 hSF.fa5
       set res44 := runSeg (basePC + 26) (onSendPreB M basePC) 6 (basePC + 26 + 12) c₃₈.data c₃₈.touched
       let c₄₄ : RAMCfg rRefuse := { c₃₈ with pc := res44.1, data := res44.2.1, time := c₃₈.time + 6, touched := res44.2.2 }
       have hSeg44 : ramExec (spec := spec) M.w p maxTime c₃₈ = ramExec (spec := spec) M.w p maxTime c₄₄ :=
-        ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreB 6 c₃₈ hPc38
-          (by seg_simp [onSendPreB, regO, regHeap, regCurB, regL1, regS2, regS3, hO38', hHp38', hCurB38, hS3_38, hL1_38, hS2_38, hOver, hFitAddr4, hFitAddr5])
-          (by dsimp [c₃₈]; omega)
-      have hRes44 : c₄₄.pc = basePC + 44 ∧ c₄₄.data.mem = mFull ∧
-          c₄₄.touched = insert (addr + 5) (insert (addr + 4) (insert addr c₃₈.touched)) ∧ c₄₄.data.regs regL1 = cBitLen := by
-        dsimp [c₄₄, res44, mFull]; rw [← hMem38]
-        seg_simp [onSendPreB, regO, regHeap, regCurB, regL1, regS2, regS3, hO38', hHp38', hCurB38, hS3_38, hL1_38, hS2_38, hOver]
-      obtain ⟨hPc44, hMem44, hTch44, hL1_44⟩ := hRes44
+        ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hPreB 6 c₃₈ hPc38 hSafe44 (by dsimp [c₃₈, c₂₆, c₂₀, c₁₀]; omega)
+      have hMem44 : c₄₄.data.mem = mFull := hMem44'.trans (by rw [hMem38])
       have hKeep44 : ∀ rg ∈ [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regCnt, regHeap, regOutB, regAnsL],
           c₄₄.data.regs rg = c₂₆.data.regs rg := fun rg hrg =>
         (runSeg_regs_of_not_written (basePC + 26) _ rg (hNoWrB rg (by revert rg hrg; decide)) 6 _ c₃₈.data c₃₈.touched).trans (hKeep38 rg hrg)
@@ -4246,7 +4529,7 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
           (by rw [hOB44, hO44, hL1_44]; exact hB.fit_le_top (by omega))
           (by rw [hL1_44]; exact hFitCBL)
           (by rw [hHp44, hL1_44]; exact hB.fit_le_top (by omega))
-          (by rw [hL1_44]; dsimp [c₄₄, c₃₈]; omega)
+          (by rw [hL1_44]; dsimp [c₄₄, c₃₈, c₂₆, c₂₀, c₁₀]; omega)
       have hSliceCt : (unpackWords M.w c₄₄.data.mem (c₄₄.data.regs regOutB)
           (c₄₄.data.regs regO + c₄₄.data.regs regL1)).drop (c₄₄.data.regs regO) = BitCodec.encode ct := by
         rw [hOB44, hO44, hL1_44, show 1 + cBitLen = outBits.length by omega]
@@ -4259,24 +4542,20 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
       rw [hSliceCt, hHp44, hMem44] at hMem68; rw [hOB44, hO44, hL1_44, hHp44] at htc68; rw [hL1_44] at ht68
       have hKeep68 : ∀ rg ∈ [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regCnt, regHeap, regOutB, regAnsL],
           c₆₈.data.regs rg = c₂₆.data.regs rg := fun rg hrg => (hfr68 rg (by revert rg hrg; decide)).trans (hKeep44 rg hrg)
-      have hL1_68' := (hfr68 regL1 (by decide)).trans hL1_44; have hO68' := (hKeep68 regO (by decide)).trans hO26
-      have hW68' := (hKeep68 regWidth (by decide)).trans hW26; have hCnt68' := (hKeep68 regCnt (by decide)).trans hCnt26
-      have hHp68' : c₆₈.data.regs regHeap = hp := (hKeep68 regHeap (by decide)).trans hHp26
-      dsimp only [regL1, regO, regWidth, regCnt, regHeap] at hL1_68' hO68' hW68' hCnt68' hHp68'
       have hFitDiv : Fits M.w (cBitLen / M.w) := lt_of_le_of_lt (Nat.div_le_self _ _) hFitCBL
       have hFitDiv1 : Fits M.w (cBitLen / M.w + 1) := hB.fit_le_top (by omega)
       have hFitHp1 : Fits M.w (hp + (cBitLen / M.w + 1)) := hB.fit_le_top hHpTop
+      obtain ⟨hSafe75, hPc75, hMem75', hTch75, hHp75, hCnt75⟩ :=
+        onSend_runSuf_ok M.w basePC exitPC cnt cBitLen hp c₆₈.data c₆₈.touched
+          ((hfr68 regL1 (by decide)).trans hL1_44) ((hKeep68 regO (by decide)).trans hO26)
+          ((hKeep68 regWidth (by decide)).trans hW26) ((hKeep68 regCnt (by decide)).trans hCnt26)
+          ((hKeep68 regHeap (by decide)).trans hHp26) hFitDiv hFitDiv1 hFitHp1 hSF.fj1
       set res75 := runSeg (basePC + 68) (onSendSuf basePC exitPC) 6 (basePC + 68) c₆₈.data c₆₈.touched
       let c₇₅ : RAMCfg rRefuse := { c₆₈ with pc := res75.1, data := res75.2.1, time := c₆₈.time + 6, touched := res75.2.2 }
       have hSeg75 : ramExec (spec := spec) M.w p maxTime c₆₈ = ramExec (spec := spec) M.w p maxTime c₇₅ :=
         ramExec_runSeg_at (spec := spec) (w := M.w) (maxTime := maxTime) hSuf 6 c₆₈ (startPC := basePC + 68) (by omega)
-          (by seg_simp [onSendSuf, regO, regWidth, regCnt, regHeap, regL1, regS2, cnt, hL1_68', hO68', hW68', hCnt68', hHp68', hFitDiv, hFitDiv1, hFitHp1, hFitCnt1])
-          (by dsimp [c₄₄, c₃₈] at ht68; omega)
-      have hRes75 : c₇₅.pc = exitPC ∧ c₇₅.data.mem = writeWords mFull hp (packBits M.w (BitCodec.encode ct)) ∧
-          c₇₅.touched = c₆₈.touched ∧ c₇₅.data.regs regHeap = hp + (cBitLen / M.w + 1) ∧ c₇₅.data.regs regCnt = cnt + 1 := by
-        dsimp [c₇₅, res75]; rw [← hMem68]
-        seg_simp [onSendSuf, regO, regWidth, regCnt, regHeap, regL1, regS2, cnt, hL1_68', hO68', hW68', hCnt68', hHp68']
-      obtain ⟨hPc75, hMem75Eq, hTch75, hHp75, hCnt75⟩ := hRes75
+          hSafe75 (by dsimp [c₄₄, c₃₈, c₂₆, c₂₀, c₁₀] at ht68; omega)
+      have hMem75Eq : c₇₅.data.mem = writeWords mFull hp (packBits M.w (BitCodec.encode ct)) := hMem75'.trans hMem68
       have hRegKeep75 : ∀ rg ∈ [regZ, regO, regWidth, regEpA, regEpB, regIdxA, regIdxB, regOutB, regAnsL],
           c₇₅.data.regs rg = c₂₆.data.regs rg := fun rg hrg =>
         (runSeg_regs_of_not_written (basePC + 68) _ rg (hNoWrSuf rg (by revert rg hrg; decide)) 6 _ c₆₈.data c₆₈.touched).trans (hKeep68 rg (by revert rg hrg; decide))
@@ -4286,56 +4565,14 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
           have := wordsFor_mono M.w hoLen; dsimp [RefuseParams.transBase, RefuseParams.scratchCBase]; omega
         rw [hMem75Eq, writeWords_out _ _ _ _ (Or.inl (by omega))]
         dsimp [mFull, m123, addr]; simp only [Function.update_apply]; split_ifs <;> omega
-      have hOldTrans : ∀ j < cnt, ∀ k < 6, c₇₅.data.mem (M.transBase + 6 * j + k) = snap.data.mem (M.transBase + 6 * j + k) := fun j hj k hk => by
-        rw [hMem75Eq, writeWords_out _ _ _ _ (Or.inl (by omega))]
-        dsimp [mFull, m123, addr]; simp only [Function.update_apply]; split_ifs <;> (try omega); exact hMemHiC _ (by omega)
-      have hNewTrans : c₇₅.data.mem addr = 1 ∧ c₇₅.data.mem (addr + 1) = partyBit P ∧
-          c₇₅.data.mem (addr + 2) = newEp ∧ c₇₅.data.mem (addr + 3) = newIdx ∧
-          c₇₅.data.mem (addr + 4) = cBitLen ∧ c₇₅.data.mem (addr + 5) = hp := by
-        have hOutHp : ∀ k < 6, writeWords mFull hp (packBits M.w (BitCodec.encode ct)) (addr + k) = mFull (addr + k) :=
-          fun k hk => writeWords_out _ _ _ _ (Or.inl (by dsimp [addr]; omega))
-        rw [hMem75Eq]; have h0 := hOutHp 0 (by decide); rw [Nat.add_zero] at h0
-        rw [h0, hOutHp 1 (by decide), hOutHp 2 (by decide), hOutHp 3 (by decide), hOutHp 4 (by decide), hOutHp 5 (by decide)]
-        dsimp [mFull, m123]
-        refine ⟨?_, ?_, ?_, ?_, ?_, Function.update_self _ _ _⟩
-        · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-        · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-        · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_self]
-        · rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_self]
-        · rw [Function.update_of_ne (by omega), Function.update_self]
-      have hLoop75 : ∀ t_f, (∀ a ∈ t_f, a < bankSize) → LoopInv M bankSize qRem ⟨c₇₅.data, t_f⟩ := fun t_f htf =>
-        { z_eq := (hRegKeep75 regZ (by decide)).trans hZ26, o_eq := (hRegKeep75 regO (by decide)).trans hO26
-          w_eq := (hRegKeep75 regWidth (by decide)).trans hW26
-          epA_lt := by rw [hRegKeep75 regEpA (by decide), hepA26]; split_ifs <;> [exact hNewEpLt; exact hLoop.epA_lt]
-          epB_lt := by rw [hRegKeep75 regEpB (by decide), hepB26]; split_ifs <;> [exact hNewEpLt; exact hLoop.epB_lt]
-          idxA_le := by rw [hRegKeep75 regIdxA (by decide), hidxA26]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxA_le; omega)]
-          idxB_le := by rw [hRegKeep75 regIdxB (by decide), hidxB26]; split_ifs <;> [exact hNewIdxLe; (have := hLoop.idxB_le; omega)]
-          cnt_le := by rw [hCnt75]; have := hLoop.cnt_le; dsimp [cnt]; omega
-          heap_ge := by rw [hHp75]; omega, heap_le := by rw [hHp75]; exact hHpStepLe, touched_lt := htf
-          live_valid := fun j hj hAlive => by
-            rw [hCnt75] at hj; rw [hHp75]
-            by_cases hjc : j = cnt
-            · subst hjc
-              change c₇₅.data.mem (addr + 2) < 2 ^ M.w ∧ c₇₅.data.mem (addr + 4) ≤ M.ctCap ∧
-                M.arenaBase ≤ c₇₅.data.mem (addr + 5) ∧ c₇₅.data.mem (addr + 5) + wordsFor M.w (c₇₅.data.mem (addr + 4)) ≤ hp + (cBitLen / M.w + 1)
-              rw [hNewTrans.2.2.1, hNewTrans.2.2.2.2.1, hNewTrans.2.2.2.2.2]
-              exact ⟨hNewEpLt, hCapLe, hHpGe, Nat.add_le_add_left hWF_le_div hp⟩
-            · have hjLt : j < cnt := by omega
-              have hA0 := hOldTrans j hjLt 0 (by decide); rw [Nat.add_zero] at hA0; rw [hA0] at hAlive
-              have hLV := hLoop.live_valid j hjLt hAlive
-              rw [hOldTrans j hjLt 2 (by decide), hOldTrans j hjLt 4 (by decide), hOldTrans j hjLt 5 (by decide)]
-              exact ⟨hLV.1, hLV.2.1, hLV.2.2.1, le_trans hLV.2.2.2 (Nat.le_add_right hp _)⟩ }
       have hTchAll : c₇₅.touched ⊆ c.touched ∪ Finset.Ico M.outBufBase M.scratchCBase ∪ Finset.Ico M.transBase M.memTop := by
         have hInIco : ∀ d < 6, addr + d ∈ Finset.Ico M.transBase M.memTop :=
           fun d hd => Finset.mem_Ico.2 ⟨by dsimp [addr]; omega, by dsimp [addr]; omega⟩
         have hIn0 : addr ∈ Finset.Ico M.transBase M.memTop := by simpa [Nat.add_zero] using hInIco 0 (by decide)
         intro x hx
-        rw [hTch75] at hx; have hx68 := htc68 hx; simp only [Finset.mem_union] at hx68
+        dsimp only [c₇₅] at hx; rw [hTch75] at hx; have hx68 := htc68 hx; simp only [Finset.mem_union] at hx68
         rcases hx68 with (hx44 | hxOB) | hxAr
-        · rw [hTch44, hTch38, htc26] at hx44; simp only [Finset.mem_insert] at hx44
+        · dsimp only [c₄₄] at hx44; rw [hTch44] at hx44; dsimp only [c₃₈] at hx44; rw [hTch38, htc26] at hx44; simp only [Finset.mem_insert] at hx44
           rcases hx44 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | hx0
           · exact Finset.mem_union_right _ (hInIco 5 (by decide))
           · exact Finset.mem_union_right _ (hInIco 4 (by decide))
@@ -4347,84 +4584,17 @@ theorem onSendCode_exec {ι : Type} {spec : OracleSpec ι}
           · exact Finset.mem_union_left _ (Finset.mem_union_left _ hx0)
         · rw [Finset.mem_Ico] at hxOB; exact Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨hxOB.1, by dsimp [RefuseParams.scratchCBase]; omega⟩))
         · rw [Finset.mem_Ico] at hxAr; exact Finset.mem_union_right _ (Finset.mem_Ico.2 ⟨by omega, by omega⟩)
+      obtain ⟨hLoop75, hHon75⟩ := onSend_ok_invs M hB snap hLoop P ct hCapLe c.data.mem hMemHiC newEp newIdx rfl rfl c₇₅.data
+        ((hRegKeep75 regZ (by decide)).trans hZ26) ((hRegKeep75 regO (by decide)).trans hO26)
+        ((hRegKeep75 regWidth (by decide)).trans hW26)
+        ((hRegKeep75 regEpA (by decide)).trans hepA26) ((hRegKeep75 regEpB (by decide)).trans hepB26)
+        ((hRegKeep75 regIdxA (by decide)).trans hidxA26) ((hRegKeep75 regIdxB (by decide)).trans hidxB26)
+        hCnt75 hHp75 hMem75Eq
       refine ⟨c₇₅, hsTo38.trans (hSeg44.trans (hsSl.trans hSeg75)), hPc75,
         (hRegKeep75 regOutB (by decide)).trans hOB26, (hRegKeep75 regAnsL (by decide)).trans (hAL26.trans hOutLen.symm),
-        hUnp75, hq68.trans hq26, hTchAll,
-        by dsimp [c₇₅]; dsimp [c₄₄, c₃₈] at ht68; omega, hLoop75,
-        fun es rs hHon _ t_f htf => by
-          have hEpPEq : epP = rs.epoch P := by cases P <;> simp [epP, hHon.epA_eq, hHon.epB_eq]
-          have hIdxPEq : idxP = rs.idx P := by cases P <;> simp [idxP, hHon.idxA_eq, hHon.idxB_eq]
-          have hEpPHalf : rs.epoch P + (qRem + 1) < 2 ^ (M.w - 1) := by cases P <;> [exact hHon.epA_half; exact hHon.epB_half]
-          have hNewEpEq : newEp = (if P.sendsIn (rs.epoch P + 1) then rs.epoch P + 1 else rs.epoch P) := by
-            dsimp only [newEp]; rw [hEpPEq]; have hLt : rs.epoch P < 2 ^ (M.w - 1) := by omega
-            by_cases hPar : rs.epoch P % 2 = partyBit P <;> simp [sendsIn_succ_eq, hPar, hLt]
-          have hNewIdxEq : newIdx = (if P.sendsIn (rs.epoch P + 1) then 1 else rs.idx P + 1) := by
-            dsimp only [newIdx]; rw [hEpPEq, hIdxPEq]; by_cases hPar : rs.epoch P % 2 = partyBit P <;> simp [sendsIn_succ_eq, hPar]
-          let pos : Pos := ⟨P, newEp, newIdx⟩
-          have hOnSendEp : ∀ Q, (rs.onSend P ct).epoch Q = (if Q = P then newEp else rs.epoch Q) := fun Q => by
-            unfold RefuseState.onSend; by_cases hQP : Q = P
-            · subst hQP; by_cases hS : Q.sendsIn (rs.epoch Q + 1) = true <;> simp [hS, hNewEpEq]
-            · by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS, hQP]
-          have hOnSendIdx : ∀ Q, (rs.onSend P ct).idx Q = (if Q = P then newIdx else rs.idx Q) := fun Q => by
-            unfold RefuseState.onSend; by_cases hQP : Q = P
-            · subst hQP; by_cases hS : Q.sendsIn (rs.epoch Q + 1) = true <;> simp [hS, hNewIdxEq]
-            · by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS, hQP]
-          have hOnSendTrans : (rs.onSend P ct).trans = (pos, ct) :: rs.trans := by
-            unfold RefuseState.onSend; dsimp only [pos]; congr 2; congr 1
-            · rw [hNewEpEq]; by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS]
-            · rw [hNewIdxEq]; by_cases hS : P.sendsIn (rs.epoch P + 1) = true <;> simp [hS]
-          refine ⟨es ++ [⟨true, pos, ct⟩],
-            { toLoopInv := hLoop75 t_f htf
-              epA_eq := by rw [hRegKeep75 regEpA (by decide), hepA26, hOnSendEp .A, hHon.epA_eq]; cases P <;> simp
-              epB_eq := by rw [hRegKeep75 regEpB (by decide), hepB26, hOnSendEp .B, hHon.epB_eq]; cases P <;> simp
-              epA_half := by rw [hOnSendEp .A]; split_ifs with hPA; (subst hPA; dsimp [newEp]; split_ifs <;> omega); have := hHon.epA_half; omega
-              epB_half := by rw [hOnSendEp .B]; split_ifs with hPB; (subst hPB; dsimp [newEp]; split_ifs <;> omega); have := hHon.epB_half; omega
-              idxA_eq := by rw [hRegKeep75 regIdxA (by decide), hidxA26, hOnSendIdx .A, hHon.idxA_eq]; cases P <;> simp
-              idxB_eq := by rw [hRegKeep75 regIdxB (by decide), hidxB26, hOnSendIdx .B, hHon.idxB_eq]; cases P <;> simp
-              cnt_eq := by rw [hCnt75, List.length_append, List.length_singleton]; dsimp [cnt]; rw [hHon.cnt_eq]
-              trans_eq := by rw [recsToTrans_append_live, hHon.trans_eq, hOnSendTrans]
-              table_eq := fun j hj => by
-                let rowProp (j0 : ℕ) (e : TransRec) : Prop :=
-                  let a0 := M.transBase + 6 * j0
-                  e.pos.epoch + qRem < 2 ^ (M.w - 1) ∧ c₇₅.data.mem a0 = (if e.alive then 1 else 0) ∧
-                  c₇₅.data.mem (a0 + 1) = partyBit e.pos.sender ∧ c₇₅.data.mem (a0 + 2) = e.pos.epoch ∧
-                  c₇₅.data.mem (a0 + 3) = e.pos.idx ∧
-                  (e.alive = true → (BitCodec.encode e.ct).length ≤ M.ctCap ∧
-                    c₇₅.data.mem (a0 + 4) = (BitCodec.encode e.ct).length ∧ M.arenaBase ≤ c₇₅.data.mem (a0 + 5) ∧
-                    c₇₅.data.mem (a0 + 5) + wordsFor M.w (BitCodec.encode e.ct).length ≤ c₇₅.data.regs regHeap ∧
-                    ∀ (hw : 0 < M.w) i (hi : i < wordsFor M.w (BitCodec.encode e.ct).length),
-                      c₇₅.data.mem (c₇₅.data.mem (a0 + 5) + i) = (packBits M.w (BitCodec.encode e.ct))[i]'(by rw [packBits_length hw]; exact hi))
-                change rowProp j ((es ++ [⟨true, pos, ct⟩])[j]'hj)
-                rw [List.length_append, List.length_singleton] at hj
-                have hCntEqEs : cnt = es.length := hHon.cnt_eq
-                by_cases hje : j < es.length
-                · rw [List.getElem_append_left hje]; dsimp only [rowProp]
-                  have hT := hHon.table_eq j hje; dsimp only at hT; have hjc : j < cnt := by omega
-                  have h0 := hOldTrans j hjc 0 (by decide); rw [Nat.add_zero] at h0
-                  rw [h0, hOldTrans j hjc 1 (by decide), hOldTrans j hjc 2 (by decide), hOldTrans j hjc 3 (by decide)]
-                  refine ⟨by have := hT.1; omega, hT.2.1, hT.2.2.1, hT.2.2.2.1, hT.2.2.2.2.1, fun hAl => ?_⟩
-                  obtain ⟨hCp, hL4, hAr, hEnd, hWds⟩ := hT.2.2.2.2.2 hAl
-                  rw [hOldTrans j hjc 4 (by decide), hOldTrans j hjc 5 (by decide), hHp75]
-                  refine ⟨hCp, hL4, hAr, le_trans hEnd (Nat.le_add_right hp _), fun hw0 i hi => ?_⟩
-                  have hLtHp : snap.data.mem (M.transBase + 6 * j + 5) + i < hp := by dsimp [hp]; omega
-                  have hNeAddr : addr + 5 < snap.data.mem (M.transBase + 6 * j + 5) + i := by dsimp [addr]; omega
-                  rw [hMem75Eq, writeWords_out _ _ _ _ (Or.inl hLtHp)]
-                  dsimp [mFull, m123]
-                  rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-                      Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-                      Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
-                  rw [hMemHiC _ (by omega)]; exact hWds hw0 i hi
-                · have hjeq : j = es.length := by omega
-                  subst hjeq
-                  rw [List.getElem_append_right le_rfl]; simp only [Nat.sub_self, List.getElem_singleton]
-                  dsimp only [rowProp]; rw [← hCntEqEs, hHp75]; dsimp [pos]
-                  change (newEp + qRem < 2 ^ (M.w - 1)) ∧ c₇₅.data.mem addr = 1 ∧
-                    c₇₅.data.mem (addr + 1) = partyBit P ∧ c₇₅.data.mem (addr + 2) = newEp ∧ c₇₅.data.mem (addr + 3) = newIdx ∧ _
-                  refine ⟨by dsimp [newEp]; split_ifs <;> omega, hNewTrans.1, hNewTrans.2.1, hNewTrans.2.2.1, hNewTrans.2.2.2.1,
-                    fun _ => ⟨hCapLe, hNewTrans.2.2.2.2.1, hNewTrans.2.2.2.2.2.symm ▸ hHpGe,
-                      by rw [hNewTrans.2.2.2.2.2]; exact Nat.add_le_add_left hWF_le_div hp, fun hw0 i hi => ?_⟩⟩
-                  rw [hNewTrans.2.2.2.2.2, hMem75Eq]
-                  exact writeWords_in mFull hp (packBits M.w (BitCodec.encode ct)) i (by rw [packBits_length hw0]; exact hi) }⟩⟩
+        hUnp75, hq68, hTchAll,
+        by dsimp [c₇₅]; dsimp [c₄₄, c₃₈, c₂₆, c₂₀, c₁₀] at ht68; omega, hLoop75,
+        fun es rs hHon _ t_f htf => hHon75 es rs hHon t_f htf⟩
 
 /-- Sub-block 7 (`119` instructions): on `.deliver (P, ct)`, if `ans = some (.accepted _ _ _)` and
 `ctLen = regQLen - 4 ≤ M.ctCap`, slice `BitCodec.encode ct` into `M.scratchCBase`, reverse-scan

@@ -510,4 +510,9 @@ theorem CliStoresIntraDeps.toTrue {onExit : ProcessOutcome → Prop} {pl : LinkP
     dir_put_string_ok := fun _ => h.dir_put_string_ok hput
     dir_put_str_ok := fun _ => h.dir_put_str_ok hput }
 
+#derive_code_word_tree
+  rNCNvXs8_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB7_16KyberPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16KyberPreKeyStore23mark_kyber_pre_key_used0B9Atom
+  rNCNvXs8_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB7_16KyberPreKeyFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits16KyberPreKeyStore17get_kyber_pre_key0B9Atom
+  rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom
+
 end LibsignalBinary.Proofs.Cli.StoresSpecs

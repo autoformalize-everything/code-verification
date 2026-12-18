@@ -56,61 +56,89 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej2 (step_rej_chunks_dec2)
 
 /-! ## 1. Outer `rej_sample` Wrapper & Clamping Sub-Atoms (`subAtom 1002..1009`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 @[expose] def rejWrapEnc1Atom : CodeAtom :=
   subAtom 1002 (slice_atom_bytes% kyberEncapsNeonAtom 0x25d0 0x334)
-theorem rejWrapEnc1Atom_len : rejWrapEnc1Atom.bytes.length = 0x334 := by decide +kernel
+theorem rejWrapEnc1Atom_len : rejWrapEnc1Atom.bytes.length = 0x334 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejWrapEnc1Atom_eq :
-    rejWrapEnc1Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x25d0).take 0x334 := by decide +kernel
+    rejWrapEnc1Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x25d0).take 0x334 :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejWrapEnc2Atom : CodeAtom :=
   subAtom 1003 (slice_atom_bytes% kyberEncapsNeonAtom 0x3370 0x334)
-theorem rejWrapEnc2Atom_len : rejWrapEnc2Atom.bytes.length = 0x334 := by decide +kernel
+theorem rejWrapEnc2Atom_len : rejWrapEnc2Atom.bytes.length = 0x334 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejWrapEnc2Atom_eq :
-    rejWrapEnc2Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x3370).take 0x334 := by decide +kernel
+    rejWrapEnc2Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x3370).take 0x334 :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejWrapDec1Atom : CodeAtom :=
   subAtom 1004 (slice_atom_bytes% kyberDecapsNeonAtom 0x5f40 0x334)
-theorem rejWrapDec1Atom_len : rejWrapDec1Atom.bytes.length = 0x334 := by decide +kernel
+theorem rejWrapDec1Atom_len : rejWrapDec1Atom.bytes.length = 0x334 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejWrapDec1Atom_eq :
-    rejWrapDec1Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x5f40).take 0x334 := by decide +kernel
+    rejWrapDec1Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x5f40).take 0x334 :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejWrapDec2Atom : CodeAtom :=
   subAtom 1005 (slice_atom_bytes% kyberDecapsNeonAtom 0x6ce0 0x334)
-theorem rejWrapDec2Atom_len : rejWrapDec2Atom.bytes.length = 0x334 := by decide +kernel
+theorem rejWrapDec2Atom_len : rejWrapDec2Atom.bytes.length = 0x334 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejWrapDec2Atom_eq :
-    rejWrapDec2Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x6ce0).take 0x334 := by decide +kernel
+    rejWrapDec2Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x6ce0).take 0x334 :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejClampEnc1Atom : CodeAtom :=
   subAtom 1006 (slice_atom_bytes% kyberEncapsNeonAtom 0x2904 0xb8)
-theorem rejClampEnc1Atom_len : rejClampEnc1Atom.bytes.length = 0xb8 := by decide +kernel
+theorem rejClampEnc1Atom_len : rejClampEnc1Atom.bytes.length = 0xb8 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejClampEnc1Atom_norel : rejClampEnc1Atom.relocs = [] := rfl
 theorem rejClampEnc1Atom_align : Nat.max rejClampEnc1Atom.align 4 % 4 = 0 := rfl
 theorem rejClampEnc1Atom_eq :
-    rejClampEnc1Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x2904).take 0xb8 := by decide +kernel
+    rejClampEnc1Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x2904).take 0xb8 :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejClampEnc2Atom : CodeAtom :=
   subAtom 1007 (slice_atom_bytes% kyberEncapsNeonAtom 0x36a4 0xdc)
-theorem rejClampEnc2Atom_len : rejClampEnc2Atom.bytes.length = 0xdc := by decide +kernel
+theorem rejClampEnc2Atom_len : rejClampEnc2Atom.bytes.length = 0xdc := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejClampEnc2Atom_norel : rejClampEnc2Atom.relocs = [] := rfl
 theorem rejClampEnc2Atom_align : Nat.max rejClampEnc2Atom.align 4 % 4 = 0 := rfl
 theorem rejClampEnc2Atom_eq :
-    rejClampEnc2Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x36a4).take 0xdc := by decide +kernel
+    rejClampEnc2Atom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x36a4).take 0xdc :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejClampDec1Atom : CodeAtom :=
   subAtom 1008 (slice_atom_bytes% kyberDecapsNeonAtom 0x6274 0xb8)
-theorem rejClampDec1Atom_len : rejClampDec1Atom.bytes.length = 0xb8 := by decide +kernel
+theorem rejClampDec1Atom_len : rejClampDec1Atom.bytes.length = 0xb8 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejClampDec1Atom_norel : rejClampDec1Atom.relocs = [] := rfl
 theorem rejClampDec1Atom_align : Nat.max rejClampDec1Atom.align 4 % 4 = 0 := rfl
 theorem rejClampDec1Atom_eq :
-    rejClampDec1Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x6274).take 0xb8 := by decide +kernel
+    rejClampDec1Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x6274).take 0xb8 :=
+  fast_slice_eq rfl rfl
 
 @[expose] def rejClampDec2Atom : CodeAtom :=
   subAtom 1009 (slice_atom_bytes% kyberDecapsNeonAtom 0x7014 0xdc)
-theorem rejClampDec2Atom_len : rejClampDec2Atom.bytes.length = 0xdc := by decide +kernel
+theorem rejClampDec2Atom_len : rejClampDec2Atom.bytes.length = 0xdc := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem rejClampDec2Atom_norel : rejClampDec2Atom.relocs = [] := rfl
 theorem rejClampDec2Atom_align : Nat.max rejClampDec2Atom.align 4 % 4 = 0 := rfl
 theorem rejClampDec2Atom_eq :
-    rejClampDec2Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x7014).take 0xdc := by decide +kernel
+    rejClampDec2Atom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x7014).take 0xdc :=
+  fast_slice_eq rfl rfl
 
 theorem reaches_subslice_code {onExit : ProcessOutcome → Prop}
     {parentAtom sub : CodeAtom} {pl : LinkPlacement} {start : Nat}

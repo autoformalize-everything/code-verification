@@ -110,6 +110,7 @@ private def cliRunSub11b4Atom : CodeAtom := {
     { offset := 0x148, kind := .call26, target := .atom readBundleClosureAtom.id 0, addend := 0 }, { offset := 0x184, kind := .call26, target := .atom splitIdAtom.id 0, addend := 0 },
     { offset := 0x1a8, kind := .call26, target := .sym "_RNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey11deserialize" false, addend := 0 },
     { offset := 0x1e4, kind := .adrpHi21, target := .atom cst4_offcAtom.id 0, addend := 0 }, { offset := 0x1e8, kind := .addLo12, target := .atom cst4_offcAtom.id 0, addend := 0 }] }
+#derive_code_word_tree cliRunSub11b4Atom
 set_option maxRecDepth 100000 in
 private theorem cliRunSub11b4Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub11b4Atom 0x11b4 = true := by decide
 private def cliRunSub0c6cAtom : CodeAtom := {

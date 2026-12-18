@@ -168,19 +168,23 @@ theorem uniformStartRedHalted_gRedBounded_succ (hqep : qep ≤ q + 10) :
     (by simp [uniformStartRedHaltedReal, CostedReduction.totalQueries,
       initEpoch0GsTrackC_queries_zero, r1OracleStepTrackC_queries_zero, Comp.queries])
     (fun hℓ => ?_) ?_
-  · have := initEpoch0GsTrackC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+  · have hinit := initEpoch0GsTrackC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-    have := r1OracleStepTrackC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    have hstep := r1OracleStepTrackC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (2 + 1) qep
-    have := cost_uniformStartHaltedFinishE_le C K Dh encPt encT decT lam ℓ
-    have := bits_mono (show qep ≤ qep + 1 by omega)
-    have := Nat.mul_le_mul_left q
-      (show max 1 ((r1OracleStepTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (2 + 1) qep).cost + 16) ≤
-        175100000 + 15000 * q + 64 * bits (qep + 1) by omega)
-    exact (show _ ≤ 3100000 + q * (175100000 + 15000 * q + 64 * bits (qep + 1)) + 1000 by
-      dsimp only [uniformStartRedHaltedReal, CostedReduction.totalCost, coinOnlyIface,
-        e2eSessionCodec, Comp.cost]; omega).trans
+    have hfin := cost_uniformStartHaltedFinishE_le C K Dh encPt encT decT lam ℓ
+    have hbq := bits_mono (show qep ≤ qep + 1 by omega)
+    dsimp only [uniformStartRedHaltedReal, CostedReduction.totalCost, coinOnlyIface,
+      e2eSessionCodec, Comp.cost]
+    generalize (initEpoch0GsTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB).cost = cInit at hinit ⊢
+    generalize (r1OracleStepTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (2 + 1) qep).cost = cStep at hstep ⊢
+    generalize (uniformStartHaltedFinishE C K Dh encPt encT decT lam ℓ).cost = cFin at hfin ⊢
+    have hmul := Nat.mul_le_mul_left q
+      (show max 1 (cStep + 16) ≤ 175100000 + 15000 * q + 64 * bits (qep + 1) by omega)
+    exact (show cInit + q * max 1 (cStep + 16) + (cFin + 1) ≤
+        3100000 + q * (175100000 + 15000 * q + 64 * bits (qep + 1)) + 1000 by omega).trans
       (session_cost_le_ratchetCostBudget q (qep + 1) 3100000 1000 175100000 15000 64
         (by omega) (by omega) (by omega) (by omega) (by omega))
   · split_ifs with hℓ

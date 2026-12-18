@@ -162,6 +162,22 @@ structure SimFig8RawStepSpec (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableT
       (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q)
       (.inr t)).run (simFullDec s_raw))
 
+private theorem nat_step_cost_combine {a b c d e f ℓ q bq : ℕ}
+    (h1 : a ≤ max (max b c) d + 50)
+    (h2 : b ≤ 60000000 + 30000000 * q + 1024 * bq)
+    (h3 : c ≤ 2000100 + 25100000 * q)
+    (h4 : d ≤ max e f + 2 * (ℓ / 32) + 500 * q + 131220000)
+    (h5 : e ≤ 24010005 + 20000000 * q + 128 * bq)
+    (h6 : f ≤ 25000005 + 20000000 * q + 128 * bq)
+    (hℓ : ℓ < 10 ^ 6) :
+    a ≤ 199000000 + 100000000 * q + 4096 * bq := by
+  omega
+
+private theorem nat_step_queries_combine {a b c d e f : ℕ}
+    (h1 : a ≤ max (max b c) d) (h2 : b ≤ 1) (h3 : c ≤ 1)
+    (h4 : d = max e f) (h5 : e ≤ 1) (h6 : f ≤ 1) : a ≤ 1 := by
+  omega
+
 @[nospecialize] def simFig8RawStepSpec {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
@@ -177,35 +193,43 @@ structure SimFig8RawStepSpec (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableT
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q
   let cRecv := recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp
   { step := stepDispatchC cSend cCorr cRecv
-    hstep_q := by
-      have := stepDispatchC_queries cSend cCorr cRecv (fun _ => 1) (fun _ => 0)
-      have := sendSpec.hstep_q
-      have := simFig8StepCorrC_queries (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q
-      have := recvHookOfBranchesC_queries C K Dh encPt encT decT lam idA idB q
-        sameSpec.comp newSpec.comp (fun _ => 1) (fun _ => 0)
-      have := newSpec.hq; have := sameSpec.hq
-      dsimp only [cSend, cCorr, cRecv] at *; omega
-    hstep_c := fun hℓ => by
-      have := stepDispatchC_cost cSend cCorr cRecv
-      have := sendSpec.hstep_c hℓ
-      have := simFig8StepCorrC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ
-      have := recvHookOfBranchesC_cost C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp
-      have := newSpec.hcost hℓ; have := sameSpec.hcost hℓ
-      dsimp only [cSend, cCorr, cRecv] at *; omega
+    hstep_q :=
+      nat_step_queries_combine
+        (stepDispatchC_queries cSend cCorr cRecv (fun _ => 1) (fun _ => 0))
+        sendSpec.hstep_q
+        (simFig8StepCorrC_queries (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q)
+        (recvHookOfBranchesC_queries C K Dh encPt encT decT lam idA idB q
+          sameSpec.comp newSpec.comp (fun _ => 1) (fun _ => 0))
+        newSpec.hq sameSpec.hq
+    hstep_c := fun hℓ =>
+      nat_step_cost_combine
+        (stepDispatchC_cost cSend cCorr cRecv)
+        (sendSpec.hstep_c hℓ)
+        (simFig8StepCorrC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ)
+        (recvHookOfBranchesC_cost C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp)
+        (newSpec.hcost hℓ) (sameSpec.hcost hℓ) hℓ
     hstep_d := fun hℓ => by
-      have := stepDispatchC_descBits_le atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) cSend cCorr cRecv
-      have := sendSpec.hstep_d hℓ
-      have := simFig8StepCorrC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      have h1 := stepDispatchC_descBits_le atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) cSend cCorr cRecv
+      have h2 := sendSpec.hstep_d hℓ
+      have h3 := simFig8StepCorrC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ
-      have := recvHookOfBranchesC_descBits_le C K Dh encPt encT decT lam idA idB q
+      have h4 := recvHookOfBranchesC_descBits_le C K Dh encPt encT decT lam idA idB q
         sameSpec.comp newSpec.comp (fun _ => 8) (fun _ => 8)
-      have := newSpec.hdesc hℓ; have := sameSpec.hdesc hℓ
+      have h5 := newSpec.hdesc hℓ; have h6 := sameSpec.hdesc hℓ
       have := bits_two_mul_add_two_le_ratchetCostBudget q (qep + 1)
       have : bits q ≤ bits (2 * q + 2) := bits_mono (by omega)
       have : bits (q + 1) ≤ bits (2 * q + 2) := bits_mono (by omega)
-      dsimp only [cSend, cCorr, cRecv] at *; omega
+      generalize (stepDispatchC cSend cCorr cRecv) = _s at h1 ⊢
+      dsimp only [cSend, cCorr, cRecv] at h1 h4
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) _s = da at h1 ⊢
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) sendSpec.step = db at h1 h2
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) (simFig8StepCorrC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q) = dc at h1 h3
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp) = dd at h1 h4
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) sameSpec.comp = de at h4 h6
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) newSpec.comp = df at h4 h5
+      omega
     hstep := by
       intro hℓ t s_raw hbnd hextra
       have hrecv : ∀ (Q : Party) (w : Bytes) (isDel : Bool),

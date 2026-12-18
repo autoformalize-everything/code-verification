@@ -94,10 +94,23 @@ theorem bind_regs2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   h r rfl
 
 theorem ser_bytes_len_ge : 31732 ≤ encapsulate1SerializedAtom.bytes.length := by
-  have h : (encapsulate1SerializedAtom.bytes.drop 31728).length = 4 := by atom_decide
-  rw [List.length_drop] at h; omega
+  rw [← AtomSep.Process.fastLenBytes_eq_length]
+  have h : AtomSep.Process.fastLenBytes encapsulate1SerializedAtom.bytes = 31732 := rfl
+  omega
 
 theorem ser_align4 : Nat.max encapsulate1SerializedAtom.align 4 % 4 = 0 := by decide
+
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
 
 private def p4aBytes : List (BitVec 8) :=
   slice_atom_bytes%
@@ -105,8 +118,8 @@ private def p4aBytes : List (BitVec 8) :=
     0x5c4c 0x3cc
 
 private theorem p4aBytes_eq :
-    p4aBytes = (encapsulate1SerializedAtom.bytes.drop 0x5c4c).take 0x3cc := by
-  atom_decide
+    p4aBytes = (encapsulate1SerializedAtom.bytes.drop 0x5c4c).take 0x3cc :=
+  fast_slice_eq rfl rfl
 
 private theorem p4a_subslice_eq {bs : List (BitVec 8)} {start sub len : Nat}
     (hstart : 0x5c4c + sub = start := by decide)

@@ -44,6 +44,7 @@ theorem rejInnerSegAtom_len : rejInnerSegAtom.bytes.length = 0x304 := by decide 
 /-- `772`-byte (`0x304`-B) scalar `rej_sample` loop variant at `dec +0x6d10..+0x7014`. -/
 @[expose] def rejInnerDec2SegAtom : CodeAtom :=
   subAtom 1001 (slice_atom_bytes% kyberDecapsNeonAtom 0x6d10 0x304)
+#derive_code_word_tree rejInnerDec2SegAtom
 
 theorem rejInnerDec2SegAtom_len : rejInnerDec2SegAtom.bytes.length = 0x304 := by decide +kernel
 

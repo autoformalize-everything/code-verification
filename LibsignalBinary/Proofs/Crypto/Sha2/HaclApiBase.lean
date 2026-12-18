@@ -200,7 +200,25 @@ private theorem leBytes128_pack4_32 (a b c d : BitVec 32) :
     leBytes128 (d ++ c ++ b ++ a) =
       leBytes32 a ++ leBytes32 b ++ leBytes32 c ++ leBytes32 d := by
   have h1 : d ++ c ++ b ++ a = (d ++ c) ++ (b ++ a) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp only [BitVec.getLsbD_append]; interval_cases i <;> rfl
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_append]
+    by_cases h32 : i < 32
+    · have h64 : i < 64 := by omega
+      simp only [h32, h64, ↓reduceIte]
+    · by_cases h64 : i < 64
+      · have h32' : i - 32 < 32 := by omega
+        simp only [h32, h64, h32', ↓reduceIte]
+      · by_cases h96 : i < 96
+        · have h32' : ¬(i - 32 < 32) := by omega
+          have h32'' : i - 32 - 32 < 32 := by omega
+          have h64' : i - 64 < 32 := by omega
+          simp only [h32, h64, h32', h32'', h64', ↓reduceIte]
+          exact congrArg c.getLsbD (by omega)
+        · have h32' : ¬(i - 32 < 32) := by omega
+          have h32'' : ¬(i - 32 - 32 < 32) := by omega
+          have h64' : ¬(i - 64 < 32) := by omega
+          simp only [h32, h64, h32', h32'', h64', ↓reduceIte]
+          exact congrArg d.getLsbD (by omega)
   have hp (x y : BitVec 32) : leBytes64 (x ++ y) = leBytes32 y ++ leBytes32 x := by
     unfold leBytes64 leBytes32
     simp (discharger := decide) only [extractLsb'_append_lo, extractLsb'_append_hi, Nat.reduceSub]; rfl

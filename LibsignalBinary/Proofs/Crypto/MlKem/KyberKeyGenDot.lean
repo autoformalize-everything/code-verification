@@ -27,6 +27,8 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt
+meta import Lean
+meta import ProofLib
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
@@ -42,9 +44,132 @@ Proves `kg_trackC_dot_ok : TrackCDotSpec` (`+0x69a4 .. +0x6e3c`, `294` instructi
 
 set_option autoImplicit false
 
-public section
-
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenDot
+
+private meta def evalDotNat? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalDotBv32? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalDotNat? (ec.getArg! 0) == some 32 then evalDotNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then
+    evalDotNat? (ec.getArg! 1)
+  else none
+
+private meta def isFastDotDecodeWord (w : UInt32) : Bool :=
+  (w &&& 0x1f800000) == 0x11000000 || (w &&& 0x1f800000) == 0x12800000 ||
+  (w &&& 0x1f000000) == 0x0a000000 || (w &&& 0x1f200000) == 0x0b000000 ||
+  ((w &&& 0x3f000000) == 0x39000000 && (w &&& 0xffc00000) != 0xf9800000) ||
+  ((w &&& 0x3e000000) == 0x2c000000 && (w &&& 0x3f800000) != 0x2c000000) ||
+  (w &&& 0x3f000000) == 0x3d000000 || (w &&& 0xbfdfd000) == 0x0d40c000 ||
+  (w &&& 0x7f20fc00) == 0x1e200000 || (w &&& 0x9f800400) == 0x0f000400 ||
+  (w &&& 0xbfe08c00) == 0x0e000000 || (w &&& 0xffe0fc00) == 0x5e000400 ||
+  (w &&& 0x9fe08400) == 0x0e000400 || (w &&& 0x9f200400) == 0x0e200400 ||
+  (w &&& 0x9f3e0c00) == 0x0e200800 || (w &&& 0x9f3e0c00) == 0x0e300800 ||
+  (w &&& 0xbf208c00) == 0x0e000800 || (w &&& 0xbfe08400) == 0x2e000000 ||
+  ((w &&& 0x9f200c00) == 0x0e200000 && (w &&& 0xbf20fc00) != 0x0e20e000)
+
+private meta def mkDotWord32FromTreeProof (atomExpr treeConst treeOkConst : Lean.Expr)
+    (nWords : Nat) (offExpr wExpr : Lean.Expr) : Lean.MetaM Lean.Expr := do
+  let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+  let optBv32 := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) bv32Ty
+  let modExpr ← Lean.Meta.mkAppM ``HMod.hMod #[offExpr, Lean.mkNatLit 4]
+  let hAlign ← Lean.Meta.mkExpectedTypeHint
+    (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) (Lean.mkNatLit 0))
+    (← Lean.Meta.mkEq modExpr (Lean.mkNatLit 0))
+  let divExpr ← Lean.Meta.mkAppM ``HDiv.hDiv #[offExpr, Lean.mkNatLit 4]
+  let lkpExpr := Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.lookupRaw) treeConst divExpr
+  let someW := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) bv32Ty wExpr
+  let hLookup ← Lean.Meta.mkExpectedTypeHint
+    (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optBv32 someW)
+    (← Lean.Meta.mkEq lkpExpr someW)
+  return Lean.mkAppN (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.word32OfBytesLE_of_lookupRaw)
+    #[atomExpr, treeConst, Lean.mkNatLit nWords, offExpr, wExpr, treeOkConst, hAlign, hLookup]
+
+private meta partial def rewriteDotProof (atomNm : Lean.Name) (atomExpr : Lean.Expr)
+    (wtInfo? : Option (Lean.Expr × Lean.Expr × Nat)) (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          if let some (treeConst, treeOkConst, nWords) := wtInfo? then
+            let bsArg := (lhsC.getArg! 0).cleanupAnnotations
+            let offExpr := lhsC.getArg! 1
+            if bsArg.isAppOfArity ``AtomSep.ObjLink.CodeAtom.bytes 1 &&
+               (bsArg.getArg! 0).cleanupAnnotations.isConstOf atomNm then
+              if let some offVal := evalDotNat? offExpr then
+                if offVal % 4 == 0 && offVal / 4 < nWords then
+                  return ← mkDotWord32FromTreeProof atomExpr treeConst treeOkConst nWords offExpr rhs
+        else if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalDotBv32? wArg then
+            let wU32 := wNat.toUInt32
+            if isFastDotDecodeWord wU32 then
+              let rhsC := rhs.cleanupAnnotations
+              if rhsC.isAppOfArity ``Option.some 2 then
+                let instExpr := rhsC.getArg! 1
+                if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastDecodeProof wU32 wArg instExpr then
+                  return prf
+        else if eqTy.cleanupAnnotations.isConstOf ``AtomSep.MachineRegs then
+          if !lhs.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? lhs rhs then
+              return prf
+    match e with
+    | .app f a =>
+      let f' ← rewriteDotProof atomNm atomExpr wtInfo? f
+      let a' ← rewriteDotProof atomNm atomExpr wtInfo? a
+      return e.updateApp! f' a'
+    | .lam _ t b _ =>
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateLambdaE! t b'
+    | .letE _ t v b _ =>
+      let v' ← rewriteDotProof atomNm atomExpr wtInfo? v
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateLetE! t v' b'
+    | .mdata _ b =>
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateMData! b'
+    | _ => return e
+
+local syntax (name := dotNttSegTac)
+  "dot_ntt_seg " ident ppSpace ident ppSpace ident ppSpace ident " to " num : tactic
+
+@[local tactic dotNttSegTac]
+private meta def elabDotNttSeg : Lean.Elab.Tactic.Tactic
+  | `(tactic| dot_ntt_seg $atomId:ident $lenId:ident $norelId:ident $alignId:ident to $stopTok:num) => do
+    let atomNm ← Lean.resolveGlobalConstNoOverload atomId
+    let atomExpr := Lean.mkConst atomNm
+    let wtInfo? ← Lean.withExporting (isExporting := false) do
+      if let some (wtAtomNm, _, tExpr, nWords) ← AtomSep.SymExecImpl.getAtomWordTreeData? atomExpr then
+        let (defNm, okNm) ← AtomSep.SymExecImpl.ensureAtomWordTreeDecl wtAtomNm atomExpr tExpr nWords
+        pure (some (Lean.mkConst defNm, Lean.mkConst okNm, nWords))
+      else pure none
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do
+      Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| sym_ntt_seg $atomId $lenId $norelId $alignId to $stopTok))
+    let remaining ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteDotProof atomNm atomExpr wtInfo? prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals remaining
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+public section
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
@@ -111,8 +236,48 @@ attribute [local simp] readReg64_gpr0 readReg64_gpr1 readReg64_gpr3 readReg64_gp
 
 /-! ## 1. Sub-Atoms, Relocation Checks, & Pure Algebraic Bridges -/
 
-private theorem kgNeon_len : kyberKeyGenNeonAtom.bytes.length = 29396 := by decide +kernel
+private theorem kgNeon_len : kyberKeyGenNeonAtom.bytes.length = 29396 :=
+  (AtomSep.Process.fastLenBytes_eq_length kyberKeyGenNeonAtom.bytes).symm.trans rfl
 private theorem kgNeon_align : Nat.max kyberKeyGenNeonAtom.align 4 % 4 = 0 := by decide +kernel
+
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winKgDot : List (BitVec 8) :=
+  slice_atom_bytes% kyberKeyGenNeonAtom 0x69a4 0x498
+
+private theorem winKgDot_eq :
+    winKgDot = (kyberKeyGenNeonAtom.bytes.drop 0x69a4).take 0x498 :=
+  fast_slice_eq rfl rfl
+
+private theorem kgDot_slice_eq (sub : List (BitVec 8)) {off len : Nat}
+    (hbound : off + len ≤ 0x498)
+    (hsub : sub = (winKgDot.drop off).take len) :
+    sub = (kyberKeyGenNeonAtom.bytes.drop (0x69a4 + off)).take len := by
+  rw [hsub, winKgDot_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega)]
+
+private theorem kgDot_word32_eq {off : Nat} {w : BitVec 32}
+    (hbound : off + 4 ≤ 0x498)
+    (hw : Arm64.word32OfBytesLE winKgDot off = w) :
+    Arm64.word32OfBytesLE kyberKeyGenNeonAtom.bytes (0x69a4 + off) = w := by
+  have hget : ∀ k, k < 4 → kyberKeyGenNeonAtom.bytes[0x69a4 + off + k]? = winKgDot[off + k]? := by
+    intro k hk
+    rw [winKgDot_eq, List.getElem?_take_of_lt (by omega), List.getElem?_drop, Nat.add_assoc]
+  have h0 := by simpa only [Nat.add_zero] using hget 0 (by decide)
+  have h1 := hget 1 (by decide)
+  have h2 := hget 2 (by decide)
+  have h3 := hget 3 (by decide)
+  rw [← hw]; unfold Arm64.word32OfBytesLE; simp only [List.getD_eq_getElem?_getD, h0, h1, h2, h3]
 
 private def kgSetupPreAtom : CodeAtom :=
   subAtom 5100 (slice_atom_bytes% kyberKeyGenNeonAtom 0x69a4 0x30)
@@ -121,24 +286,28 @@ private def kgSetupPostAtom : CodeAtom :=
 private def kgBodyAtom : CodeAtom :=
   subAtom 5102 (slice_atom_bytes% kyberKeyGenNeonAtom 0x69f8 0x444)
 private theorem kgBodyAtom_len : kgBodyAtom.bytes.length = 0x444 := by decide +kernel
+#derive_code_word_tree kgBodyAtom
 
 private def kgScratchZeroAtom : CodeAtom :=
   subAtom 5103 (slice_atom_bytes% kyberKeyGenNeonAtom 0x6a54 0x8c)
 private theorem kgScratchZeroAtom_len : kgScratchZeroAtom.bytes.length = 0x8c := by decide +kernel
 private theorem kgScratchZeroAtom_norel : kgScratchZeroAtom.relocs = [] := rfl
 private theorem kgScratchZeroAtom_align : Nat.max kgScratchZeroAtom.align 4 % 4 = 0 := rfl
+#derive_code_word_tree kgScratchZeroAtom
 
 private def kgMulAtom : CodeAtom :=
   subAtom 5104 (slice_atom_bytes% kyberKeyGenNeonAtom 0x6ae0 0x12c)
 private theorem kgMulAtom_len : kgMulAtom.bytes.length = 0x12c := by decide +kernel
 private theorem kgMulAtom_norel : kgMulAtom.relocs = [] := rfl
 private theorem kgMulAtom_align : Nat.max kgMulAtom.align 4 % 4 = 0 := rfl
+#derive_code_word_tree kgMulAtom
 
 private def kgAddAtom : CodeAtom :=
   subAtom 5105 (slice_atom_bytes% kyberKeyGenNeonAtom 0x6c0c 0x18c)
 private theorem kgAddAtom_len : kgAddAtom.bytes.length = 0x18c := by decide +kernel
 private theorem kgAddAtom_norel : kgAddAtom.relocs = [] := rfl
 private theorem kgAddAtom_align : Nat.max kgAddAtom.align 4 % 4 = 0 := rfl
+#derive_code_word_tree kgAddAtom
 
 private def kgPostAtom : CodeAtom :=
   subAtom 5106 (slice_atom_bytes% kyberKeyGenNeonAtom 0x6da8 0x80)
@@ -148,7 +317,12 @@ private def kgRowZeroAtom : CodeAtom :=
 private theorem kg_adrp_zeta_reloc :
     AtomSep.ObjLink.relaxableAdrpAddAt kyberKeyGenNeonAtom 0x69d4 =
       some (12#32, { offset := 0x69d4, kind := .adrpHi21, target := .atom zetaAtom.id 0, addend := 134 }) := by
-  decide +kernel
+  have hw0 : Arm64.word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x69d4 =
+      Arm64.word32OfBytesLE winKgDot 0x30 := kgDot_word32_eq (off := 0x30) (by decide) rfl
+  have hw1 : Arm64.word32OfBytesLE kyberKeyGenNeonAtom.bytes (0x69d4 + 4) =
+      Arm64.word32OfBytesLE winKgDot 0x34 := kgDot_word32_eq (off := 0x34) (by decide) rfl
+  unfold AtomSep.ObjLink.relaxableAdrpAddAt
+  rw [hw0, hw1]; decide +kernel
 
 /-- Constant register bundle preserved across the entire `4 × 4` dot-product loop (`+0x69f8 .. +0x6e3c`). -/
 private def KgDotConsts (sp zetaBase : BitVec 64) (rb : MachineRegs) : Prop :=
@@ -345,7 +519,7 @@ private theorem kg_mul_q_ok {onExit : ProcessOutcome → Prop}
   · dsimp only [zetaQAt, polyQAt, Nat.mul_zero, Nat.add_zero, BitVec.ofNat_eq_ofNat, BitVec.add_zero] at hx5 hx6 hcont ⊢
     subst hx5 hx6
     rw [ptsTo_zetaQ0_slots, ptsTo_polyQ0_slots, ptsTo_polyQ0_slots, ptsTo_polyQ0_slots]
-    iterate 4 (sym_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x0)
+    iterate 4 (dot_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x0)
     rw [← ptsTo_zetaQ0_slots, ← ptsTo_polyQ0_slots, ← ptsTo_polyQ0_slots]
     refine finish_mul_q (polyQ0Bytes_eq (PolyVec128 (neonPolyNttMul16 a b))
       (nttMulPair_swap_step (c := 0) (by decide) ?_ ?_ a b) (nttMulPair_swap_step (c := 1) (by decide) ?_ ?_ a b)
@@ -356,7 +530,7 @@ private theorem kg_mul_q_ok {onExit : ProcessOutcome → Prop}
   · dsimp only [zetaQAt, polyQAt, Nat.reduceMul, Nat.reduceAdd, BitVec.ofNat_eq_ofNat] at hx5 hx6 hcont ⊢
     subst hx5 hx6
     rw [ptsTo_zetaQ1_slots, ptsTo_polyQ1_slots, ptsTo_polyQ1_slots, ptsTo_polyQ1_slots]
-    iterate 4 (sym_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x0)
+    iterate 4 (dot_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x0)
     rw [← ptsTo_zetaQ1_slots, ← ptsTo_polyQ1_slots, ← ptsTo_polyQ1_slots]
     refine finish_mul_q (polyQ1Bytes_eq (PolyVec128 (neonPolyNttMul16 a b))
       (nttMulPair_swap_step (c := 4) (by decide) ?_ ?_ a b) (nttMulPair_swap_step (c := 5) (by decide) ?_ ?_ a b)
@@ -367,7 +541,7 @@ private theorem kg_mul_q_ok {onExit : ProcessOutcome → Prop}
   · dsimp only [zetaQAt, polyQAt, Nat.reduceMul, Nat.reduceAdd, BitVec.ofNat_eq_ofNat] at hx5 hx6 hcont ⊢
     subst hx5 hx6
     rw [ptsTo_zetaQ2_slots, ptsTo_polyQ2_slots, ptsTo_polyQ2_slots, ptsTo_polyQ2_slots]
-    iterate 4 (sym_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x0)
+    iterate 4 (dot_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x0)
     rw [← ptsTo_zetaQ2_slots, ← ptsTo_polyQ2_slots, ← ptsTo_polyQ2_slots]
     refine finish_mul_q (polyQ2Bytes_eq (PolyVec128 (neonPolyNttMul16 a b))
       (nttMulPair_swap_step (c := 8) (by decide) ?_ ?_ a b) (nttMulPair_swap_step (c := 9) (by decide) ?_ ?_ a b)
@@ -378,7 +552,7 @@ private theorem kg_mul_q_ok {onExit : ProcessOutcome → Prop}
   · dsimp only [zetaQAt, polyQAt, Nat.reduceMul, Nat.reduceAdd, BitVec.ofNat_eq_ofNat] at hx5 hx6 hcont ⊢
     subst hx5 hx6
     rw [ptsTo_zetaQ3_slots, ptsTo_polyQ3_slots, ptsTo_polyQ3_slots, ptsTo_polyQ3_slots]
-    sym_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x12c
+    dot_ntt_seg kgMulAtom kgMulAtom_len kgMulAtom_norel kgMulAtom_align to 0x12c
     rw [← ptsTo_zetaQ3_slots, ← ptsTo_polyQ3_slots, ← ptsTo_polyQ3_slots]
     refine finish_mul_q (polyQ3Bytes_eq (PolyVec128 (neonPolyNttMul16 a b))
       (nttMulPair_swap_step (c := 12) (by decide) ?_ ?_ a b) (nttMulPair_swap_step (c := 13) (by decide) ?_ ?_ a b)
@@ -477,7 +651,7 @@ private theorem kg_scratch_zero_ok {onExit : ProcessOutcome → Prop}
   cases hx8.symm; cases hx9.symm; cases hx10.symm; cases hx11.symm
   subst hfp hx12 hx13 hx14 hx15 hx16 hx17 hx18 hx24 hv0 hv1 hv2
   rw [ptsTo_poly32_slots]
-  sym_ntt_seg kgScratchZeroAtom kgScratchZeroAtom_len kgScratchZeroAtom_norel
+  dot_ntt_seg kgScratchZeroAtom kgScratchZeroAtom_len kgScratchZeroAtom_norel
     kgScratchZeroAtom_align to 0x8c
   rw [ptsTo_poly32_slots_tail (f := fun _ => 0#128)]
   refine reaches_exit_named_subAtom kgScratchZeroAtom rfl hlinkZ (endOff := 0x0e8) (by decide)
@@ -549,9 +723,9 @@ private theorem kg_col_add_ok {onExit : ProcessOutcome → Prop}
     cases hx8.symm; cases hx9.symm; cases hx10.symm; cases hx11.symm
     subst hfp hx1 hx12 hx13 hx14 hx15 hx16 hx17 hx18 hx24 hv0 hv1 hv2 hv3
     rw [ptsTo_poly32_slots, ptsTo_poly32_slots]
-    sym_ntt_seg kgAddAtom kgAddAtom_len kgAddAtom_norel kgAddAtom_align to 0x08
+    dot_ntt_seg kgAddAtom kgAddAtom_len kgAddAtom_norel kgAddAtom_align to 0x08
     generalize hpst : Arm64.PState.mk _ _ _ _ = pst
-    sym_ntt_seg kgAddAtom kgAddAtom_len kgAddAtom_norel kgAddAtom_align to 0x18c
+    dot_ntt_seg kgAddAtom kgAddAtom_len kgAddAtom_norel kgAddAtom_align to 0x18c
     subst hpst
     rw [ptsTo_fold_poly32_tail, ptsTo_poly32_slots_tail, poly32Bytes_add_eq prod acc]
     refine reaches_exit_named_subAtom kgAddAtom rfl hlinkA (endOff := 0x3a0) (by decide)
@@ -565,11 +739,12 @@ private theorem kg_col_add_ok {onExit : ProcessOutcome → Prop}
   cases hsp.symm; cases h0_1.symm; cases h2_1.symm; cases h8_1.symm; cases h9_1.symm; cases h10_1.symm; cases h11_1.symm
   subst hfp h1_1 h3_1 h4_1 hx12 hx13 hx14 hx15 hx16 hx17 hx18 hx24 hv0 hv1 hv2 hv3_1 hpst
   rcases hj_case with ⟨hx1_lt, hcont_lt⟩ | ⟨rfl, hcont_eq⟩
-  · rcases hx1_lt with rfl | rfl | rfl <;> (
-      sym_branch _hbr; refine with_goal_regs ?_; intro rb'
-      exact Reaches.mono_pre (by sep_perm)
-        (hcont_lt rb' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl))
+  · have _hne : (x1v + 0x200#64 != 0x800#64) = true := by
+      rcases hx1_lt with rfl | rfl | rfl <;> decide
+    sym_branch _hbr; refine with_goal_regs ?_; intro rb'
+    exact Reaches.mono_pre (by sep_perm)
+      (hcont_lt rb' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
   · sym_branch _hbr; refine with_goal_regs ?_; intro rb'
     exact Reaches.mono_pre (by sep_perm)
       (hcont_eq rb' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -1004,7 +1179,8 @@ private theorem kg_setup_ok {onExit : ProcessOutcome → Prop}
       (CodeAtomLoaded kyberKeyGenNeonAtom pl ∗ regsOwn rb ∗
        kgHeaderSep sp seedPtr outPtr rho ∗ R) post := by
   have _hsp_al : ((sp &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 sp).mpr hsp16
-  refine reaches_enter_named_subAtom kgSetupPreAtom rfl kgNeon_len (by decide +kernel)
+  refine reaches_enter_named_subAtom kgSetupPreAtom rfl kgNeon_len
+    (kgDot_slice_eq _ (off := 0) (len := 0x30) (by decide) (fast_slice_eq rfl rfl))
     (start := 0x69a4) (len := 0x30) (fun plPre hlinkPre => ?_)
     (by decide) (by decide) kgNeon_align (by decide) (by decide +kernel)
   unfold kgHeaderSep; cases rb; rename_i simd; cases simd
@@ -1017,7 +1193,8 @@ private theorem kg_setup_ok {onExit : ProcessOutcome → Prop}
   refine AtomSep.ObjLink.step_atom_adrpAdd (Entails.refl _) kg_adrp_zeta_reloc kgNeon_align ?_
   rw [show (pl.atomAddr kyberKeyGenNeonAtom.id + 0x69d4#64) + 8#64 =
       pl.atomAddr kyberKeyGenNeonAtom.id + 0x69dc#64 by rw [BitVec.add_assoc]; rfl]
-  refine reaches_enter_named_subAtom kgSetupPostAtom rfl kgNeon_len (by decide +kernel)
+  refine reaches_enter_named_subAtom kgSetupPostAtom rfl kgNeon_len
+    (kgDot_slice_eq _ (off := 0x38) (len := 0x1c) (by decide) (fast_slice_eq rfl rfl))
     (start := 0x69dc) (len := 0x1c) (fun plPost hlinkPost => ?_)
     (by decide) (by decide) kgNeon_align (by decide) (by decide +kernel)
   ntt768_chunk_steps (latch := false) to 0x1c
@@ -1067,7 +1244,8 @@ theorem kg_trackC_dot_ok : TrackCDotSpec := by
     (reaches_with_scratch512 (scratchPtr := sp + 0x5250#64) fun sInit => ?_)
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (reaches_enter_named_subAtom_zetaQ (atom := kyberKeyGenNeonAtom) (pl := pl) (rb := rbSetup)
-      (start := 0x69f8) (len := 0x444) kgBodyAtom rfl kgNeon_len (by decide +kernel)
+      (start := 0x69f8) (len := 0x444) kgBodyAtom rfl kgNeon_len
+      (kgDot_slice_eq _ (off := 0x54) (len := 0x444) (by decide) (fast_slice_eq rfl rfl))
       (fun pl' hlink => ?_) (by decide) (by decide) kgNeon_align (by decide) (by decide +kernel))
   rw [split_zero_2048 (sp + 0x49d0#64)]
   unfold aMat16Sep polyVec4Sep
@@ -1176,5 +1354,7 @@ theorem kg_trackC_dot_ok : TrackCDotSpec := by
     rcases i with ⟨iv, hiv⟩
     rcases (by omega : iv = 0 ∨ iv = 1 ∨ iv = 2 ∨ iv = 3) with rfl | rfl | rfl | rfl <;>
       simpa [tHat16, Array.getD] using hr
+
+end
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenDot

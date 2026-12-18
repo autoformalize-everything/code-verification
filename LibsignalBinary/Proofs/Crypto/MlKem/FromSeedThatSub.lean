@@ -73,6 +73,7 @@ attribute [local simp] readReg64_gpr2 bv64_add_eq
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x6620 0x44c
 
 @[expose] def thatBodySubAtom : CodeAtom := subAtom 4300 thatBodyBytes
+#derive_code_word_tree thatBodySubAtom
 
 theorem thatBodySubAtom_len : thatBodySubAtom.bytes.length = 0x44c := rfl
 

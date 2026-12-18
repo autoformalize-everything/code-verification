@@ -692,9 +692,34 @@ theorem epoch0OracleStepTrackC_cost (q Δ qep : ℕ) {Γ : List (Ty ASig)}
     (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl cCrE
   have hcr2 := epoch0CrArmC_cost (C := C) (K := K) (decT := decT) (encT := encT)
     (I := coinE2EIface (coinOnlyIface ℓ Pt)) q (Γ := [.prod (e2eGsTy ℓ) .bool]) (.fst .v0) (.snd .v0)
-  dsimp only [epoch0OracleStepTrackC, cIjE, cCrE, hooks, coins] at hij0 hij1 hij2 hcr0 hcr1 hcr2 ⊢
+  dsimp only [epoch0OracleStepTrackC, cIjE, cCrE, hooks, coins, tTop, r1T, r2T, r3T]
+    at htr hch hdl hij0 hij1 hij2 hcr0 hcr1 hcr2 ⊢
   simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
-    at htr hch hdl hij0 hij1 hij2 hcr0 hcr1 hcr2 ⊢; omega
+    at htr hch hdl hij0 hij1 hij2 hcr0 hcr1 hcr2 ⊢
+  generalize (mkSendCh q Δ qep _ _).cost = cTr at htr ⊢
+  generalize (mkSendCh q Δ qep _ _).cost = cCh at hch ⊢
+  generalize (mkDlArm q _ _).cost = cDl at hdl ⊢
+  generalize (liftGsArmTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (argT := .prod .bool (B 32)) _ _ _).cost = cIj0 at hij0 ⊢
+  generalize (liftGsArmTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (argT := .bool) _ _ _).cost = cCr0 at hcr0 ⊢
+  generalize (liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
+    (epoch0IjArmC (spqrDslHooks ℓ zeroPqxdhPrims C K decT encT)
+      (coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt))
+      q Δ qep (Γ := [.prod (e2eGsTy ℓ) (.prod .bool (EB 32))]) (.fst .v0) (.snd .v0))).cost = cIj1 at hij0 hij1
+  generalize (liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
+    (epoch0CrArmC (C := C) (K := K) (decT := decT) (encT := encT)
+      (I := coinE2EIface (coinOnlyIface ℓ Pt)) q (Γ := [.prod (e2eGsTy ℓ) .bool]) (.fst .v0) (.snd .v0))).cost = cCr1 at hcr0 hcr1
+  generalize (epoch0IjArmC (spqrDslHooks ℓ zeroPqxdhPrims C K decT encT)
+    (coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt))
+    q Δ qep (Γ := [.prod (e2eGsTy ℓ) (.prod .bool (EB 32))]) (.fst .v0) (.snd .v0)).cost = cIj2 at hij1 hij2
+  generalize (epoch0CrArmC (C := C) (K := K) (decT := decT) (encT := encT)
+    (I := coinE2EIface (coinOnlyIface ℓ Pt)) q (Γ := [.prod (e2eGsTy ℓ) .bool]) (.fst .v0) (.snd .v0)).cost = cCr2 at hcr1 hcr2
+  omega
 
 theorem epoch0OracleStepTrackC_size_le (q Δ qep : ℕ) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (epoch0HaltedStTy ℓ Pt)) (qryE : Expr AOps Γ (liftTy (Pt := Pt) smQT)) :

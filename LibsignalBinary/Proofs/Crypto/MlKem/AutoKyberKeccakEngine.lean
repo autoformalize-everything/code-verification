@@ -257,6 +257,170 @@ theorem keccakKeepX10X11_sp_x21 {sp rc : BitVec 64} {a b : MachineRegs}
     (hk : KeccakKeepX10X11 a b) (hs : a.sp = sp ∧ a.x21 = rc) : b.sp = sp ∧ b.x21 = rc := by
   mlkem_regs_trans hs hk
 
+/-! ### Fast `O(1)` `Arm64.decode` Header-Bypass Lemmas for Keccak SIMD/Memory Instructions -/
+
+private theorem k_ite_true {α : Sort _} {c : Prop} [inst : Decidable c] (hc : c) (t e : α) :
+    (if c then t else e) = t := by
+  cases inst with
+  | isTrue _ => rfl
+  | isFalse h => exact absurd hc h
+
+private theorem k_ite_false {α : Sort _} {c : Prop} [inst : Decidable c] (hc : ¬c) (t e : α) :
+    (if c then t else e) = e := by
+  cases inst with
+  | isTrue h => exact absurd h hc
+  | isFalse _ => rfl
+
+private theorem k_and_submask {u M V M' V' : BitVec 32}
+    (hu : u &&& M = V) (hsub : M &&& M' = M') (hval : V &&& M' = V') :
+    u &&& M' = V' := by
+  calc u &&& M'
+      = u &&& (M &&& M') := by rw [hsub]
+    _ = (u &&& M) &&& M' := (BitVec.and_assoc u M M').symm
+    _ = V &&& M' := by rw [hu]
+    _ = V' := hval
+
+private theorem k_guard_false {u M V M' V' : BitVec 32}
+    (hu : u &&& M = V) (hdisj : ((V &&& M') == (V' &&& M)) = false) :
+    ¬(((u &&& M') == V') = true) := by
+  intro heq
+  have h1 : u &&& M' = V' := eq_of_beq heq
+  have h2 : V &&& M' = V' &&& M := by
+    calc V &&& M'
+        = (u &&& M) &&& M' := by rw [hu]
+      _ = u &&& (M &&& M') := BitVec.and_assoc u M M'
+      _ = u &&& (M' &&& M) := by rw [BitVec.and_comm M M']
+      _ = (u &&& M') &&& M := (BitVec.and_assoc u M' M).symm
+      _ = V' &&& M := by rw [h1]
+  rw [h2, beq_self_eq_true] at hdisj
+  cases hdisj
+
+private theorem k_guard_eq_false {u M V C : BitVec 32}
+    (hu : u &&& M = V) (hdisj : ((C &&& M) == V) = false) :
+    ¬((u == C) = true) := by
+  intro heq
+  have h1 : u = C := eq_of_beq heq
+  rw [← h1, hu, beq_self_eq_true] at hdisj
+  cases hdisj
+
+private theorem k_guard_and_false {u M V M' V' : BitVec 32} {b : Bool}
+    (hu : u &&& M = V) (hdisj : ((V &&& M') == (V' &&& M)) = false) :
+    ¬((((u &&& M') == V') && b) = true) := by
+  intro heq
+  rw [Bool.and_eq_true] at heq
+  exact k_guard_false hu hdisj heq.1
+
+private theorem k_guard_or_false {u M V M1 V1 M2 V2 : BitVec 32}
+    (hu : u &&& M = V)
+    (hd1 : ((V &&& M1) == (V1 &&& M)) = false)
+    (hd2 : ((V &&& M2) == (V2 &&& M)) = false) :
+    ¬((((u &&& M1) == V1) || ((u &&& M2) == V2)) = true) := by
+  intro heq
+  rw [Bool.or_eq_true] at heq
+  cases heq with
+  | inl h1 => exact k_guard_false hu hd1 h1
+  | inr h2 => exact k_guard_false hu hd2 h2
+
+private theorem k_ite_guard_false {α : Sort _} {u M V M' V' : BitVec 32} {t e : α}
+    (hu : u &&& M = V) (hdisj : ((V &&& M') == (V' &&& M)) = false := by rfl) :
+    (if ((u &&& M') == V') = true then t else e) = e :=
+  k_ite_false (k_guard_false hu hdisj) t e
+
+private theorem k_ite_guard_eq_false {α : Sort _} {u M V C : BitVec 32} {t e : α}
+    (hu : u &&& M = V) (hdisj : ((C &&& M) == V) = false := by rfl) :
+    (if (u == C) = true then t else e) = e :=
+  k_ite_false (k_guard_eq_false hu hdisj) t e
+
+private theorem k_ite_guard_and_false {α : Sort _} {u M V M' V' : BitVec 32} {b : Bool} {t e : α}
+    (hu : u &&& M = V) (hdisj : ((V &&& M') == (V' &&& M)) = false := by rfl) :
+    (if (((u &&& M') == V') && b) = true then t else e) = e :=
+  k_ite_false (k_guard_and_false hu hdisj) t e
+
+private theorem k_ite_guard_or_false {α : Sort _} {u M V M1 V1 M2 V2 : BitVec 32} {t e : α}
+    (hu : u &&& M = V)
+    (hd1 : ((V &&& M1) == (V1 &&& M)) = false := by rfl)
+    (hd2 : ((V &&& M2) == (V2 &&& M)) = false := by rfl) :
+    (if (((u &&& M1) == V1) || ((u &&& M2) == V2)) = true then t else e) = e :=
+  k_ite_false (k_guard_or_false hu hd1 hd2) t e
+
+private theorem k_ite_guard_true {α : Sort _} {u M V M' V' : BitVec 32} {t e : α}
+    (hu : u &&& M = V)
+    (hsub : (M &&& M' == M') = true := by rfl)
+    (hval : (V &&& M' == V') = true := by rfl) :
+    (if ((u &&& M') == V') = true then t else e) = t :=
+  k_ite_true (by rw [k_and_submask hu (eq_of_beq hsub) (eq_of_beq hval), beq_self_eq_true]) t e
+
+local macro "k_step_decode_false " hu:ident : tactic =>
+  `(tactic|
+    first
+    | rw [k_ite_guard_false $hu]
+    | rw [k_ite_guard_eq_false $hu]
+    | rw [k_ite_guard_and_false $hu]
+    | rw [k_ite_guard_or_false $hu])
+
+private theorem keccak_decode_of_simdLdstUnsigned {u : BitVec 32}
+    (hu : u &&& 0x3f000000#32 = 0x3d000000#32) :
+    Arm64.decode u =
+      match Arm64.decodeSimdLoadStoreType (u.extractLsb' 30 2).toNat (u.extractLsb' 22 2).toNat with
+      | some (isLoad, sz, scale) =>
+        let offset : BitVec 64 := ((u.extractLsb' 10 12).zeroExtend 64) <<< scale
+        let addr := Arm64.AddrMode.Offset (Arm64.Reg.fromSPBits (u.extractLsb' 5 5)) offset
+        if isLoad then some (.ldrSimd sz (u.extractLsb' 0 5) addr)
+        else some (.strSimd sz (u.extractLsb' 0 5) addr)
+      | none => none := by
+  dsimp (config := { iota := false, proj := false }) only [Arm64.decode]
+  repeat k_step_decode_false hu
+  rw [k_ite_guard_true hu]
+  rfl
+
+theorem keccak_decode_simdLdstUnsigned_eq {u : BitVec 32} {inst : Arm64.Instr}
+    (hu : u &&& 0x3f000000#32 = 0x3d000000#32)
+    (hf : (match Arm64.decodeSimdLoadStoreType (u.extractLsb' 30 2).toNat (u.extractLsb' 22 2).toNat with
+      | some (isLoad, sz, scale) =>
+        let offset : BitVec 64 := ((u.extractLsb' 10 12).zeroExtend 64) <<< scale
+        let addr := Arm64.AddrMode.Offset (Arm64.Reg.fromSPBits (u.extractLsb' 5 5)) offset
+        if isLoad then some (.ldrSimd sz (u.extractLsb' 0 5) addr)
+        else some (.strSimd sz (u.extractLsb' 0 5) addr)
+      | none => none) = some inst) :
+    Arm64.decode u = some inst :=
+  (keccak_decode_of_simdLdstUnsigned hu).trans hf
+
+private theorem keccak_decode_of_simdImmShift {u : BitVec 32}
+    (hu : u &&& 0x9f800400#32 = 0x0f000400#32) :
+    Arm64.decode u =
+      some (.simdImmShift (u.getLsbD 30) (u.getLsbD 29)
+        (u.extractLsb' 19 4) (u.extractLsb' 16 3) (u.extractLsb' 11 5)
+        (u.extractLsb' 5 5) (u.extractLsb' 0 5)) := by
+  dsimp (config := { iota := false, proj := false }) only [Arm64.decode]
+  repeat k_step_decode_false hu
+  rw [k_ite_guard_true hu]
+
+theorem keccak_decode_simdImmShift_eq {u : BitVec 32} {inst : Arm64.Instr}
+    (hu : u &&& 0x9f800400#32 = 0x0f000400#32)
+    (hf : some (.simdImmShift (u.getLsbD 30) (u.getLsbD 29)
+        (u.extractLsb' 19 4) (u.extractLsb' 16 3) (u.extractLsb' 11 5)
+        (u.extractLsb' 5 5) (u.extractLsb' 0 5)) = some inst) :
+    Arm64.decode u = some inst :=
+  (keccak_decode_of_simdImmShift hu).trans hf
+
+private theorem keccak_decode_of_simdThreeSame {u : BitVec 32}
+    (hu : u &&& 0x9f200400#32 = 0x0e200400#32) :
+    Arm64.decode u =
+      some (.simdThreeSame (u.getLsbD 30) (u.getLsbD 29)
+        (u.extractLsb' 22 2) (u.extractLsb' 16 5) (u.extractLsb' 11 5)
+        (u.extractLsb' 5 5) (u.extractLsb' 0 5)) := by
+  dsimp (config := { iota := false, proj := false }) only [Arm64.decode]
+  repeat k_step_decode_false hu
+  rw [k_ite_guard_true hu]
+
+theorem keccak_decode_simdThreeSame_eq {u : BitVec 32} {inst : Arm64.Instr}
+    (hu : u &&& 0x9f200400#32 = 0x0e200400#32)
+    (hf : some (.simdThreeSame (u.getLsbD 30) (u.getLsbD 29)
+        (u.extractLsb' 22 2) (u.extractLsb' 16 5) (u.extractLsb' 11 5)
+        (u.extractLsb' 5 5) (u.extractLsb' 0 5)) = some inst) :
+    Arm64.decode u = some inst :=
+  (keccak_decode_of_simdThreeSame hu).trans hf
+
 section MetaTactics
 open Lean Meta Elab Tactic
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0 (evalGroundNatLit? evalGroundBvAny?)
@@ -288,6 +452,92 @@ private meta def extractSpOff? (addr : Expr) : Option Nat :=
 
 private meta def hwRoundLaneIdent (k : Nat) : Ident :=
   mkCIdent (`LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0a ++ Name.mkSimple s!"hwRoundLane_{k}")
+
+/-- Build an `O(log K)` `word32OfBytesLE atom.bytes off = w` proof from a certified `CodeWordTree`. -/
+private meta def mkWord32FromTreeProof (atomExpr treeConst treeOkConst : Expr)
+    (nWords : Nat) (offExpr wExpr : Expr) : MetaM Expr := do
+  let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
+  let optBv32 := mkApp (mkConst ``Option [Level.zero]) bv32Ty
+  let modExpr ← mkAppM ``HMod.hMod #[offExpr, mkNatLit 4]
+  let hAlign ← mkExpectedTypeHint
+    (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+    (← mkEq modExpr (mkNatLit 0))
+  let divExpr ← mkAppM ``HDiv.hDiv #[offExpr, mkNatLit 4]
+  let lkpExpr := mkApp2 (mkConst ``AtomSep.ObjLink.CodeWordTree.lookupRaw) treeConst divExpr
+  let someW := mkApp2 (mkConst ``Option.some [Level.zero]) bv32Ty wExpr
+  let hLookup ← mkExpectedTypeHint
+    (mkApp2 (mkConst ``Eq.refl [Level.one]) optBv32 someW)
+    (← mkEq lkpExpr someW)
+  return mkAppN (mkConst ``AtomSep.ObjLink.CodeWordTree.word32OfBytesLE_of_lookupRaw)
+    #[atomExpr, treeConst, mkNatLit nWords, offExpr, wExpr, treeOkConst, hAlign, hLookup]
+
+/-- DAG-preserving rewrite replacing every `@id (word32OfBytesLE atom.bytes off = w) _` leaf
+    with an `O(log K)` `CodeWordTree.word32OfBytesLE_of_lookupRaw` proof and every
+    `@id (Arm64.decode w = some inst) _` SIMD/ldst leaf with an `O(1)` header-bypass proof. -/
+private meta partial def rewriteWord32WithTree (atomNm : Name) (atomExpr treeConst treeOkConst : Expr)
+    (nWords : Nat) (e : Expr) : MonadCacheT ExprStructEq Expr MetaM Expr :=
+  checkCache (⟨e⟩ : ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (_, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``Arm64.word32OfBytesLE 2 then
+          let bsArg := (lhsC.getArg! 0).cleanupAnnotations
+          let offExpr := lhsC.getArg! 1
+          if bsArg.isAppOfArity ``AtomSep.ObjLink.CodeAtom.bytes 1 &&
+             (bsArg.getArg! 0).cleanupAnnotations.isConstOf atomNm then
+            if let some offVal := evalGroundNatLit? offExpr then
+              if offVal % 4 == 0 && offVal / 4 < nWords then
+                return ← mkWord32FromTreeProof atomExpr treeConst treeOkConst nWords offExpr rhs
+        else if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some (32, wNat) := evalGroundBvAny? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              let instExpr := rhsC.getArg! 1
+              let wU32 := wNat.toUInt32
+              let mkBv32 (v : UInt32) : Expr :=
+                mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit 32) (mkRawNatLit v.toNat)
+              if (wU32 &&& 0x3f000000) == 0x3d000000 then
+                return mkAppN (mkConst ``keccak_decode_simdLdstUnsigned_eq)
+                  #[wArg, instExpr, ← mkEqRefl (mkBv32 0x3d000000), ← mkEqRefl rhs]
+              else if (wU32 &&& 0x9f800400) == 0x0f000400 then
+                return mkAppN (mkConst ``keccak_decode_simdImmShift_eq)
+                  #[wArg, instExpr, ← mkEqRefl (mkBv32 0x0f000400), ← mkEqRefl rhs]
+              else if (wU32 &&& 0x9f200400) == 0x0e200400 then
+                return mkAppN (mkConst ``keccak_decode_simdThreeSame_eq)
+                  #[wArg, instExpr, ← mkEqRefl (mkBv32 0x0e200400), ← mkEqRefl rhs]
+    match e with
+    | .app f a =>
+      let f' ← rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords f
+      let a' ← rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords a
+      return e.updateApp! f' a'
+    | .lam _ t b _ =>
+      let b' ← rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords b
+      return e.updateLambdaE! t b'
+    | .letE _ t v b _ =>
+      let v' ← rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords v
+      let b' ← rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords b
+      return e.updateLetE! t v' b'
+    | .mdata _ b =>
+      let b' ← rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords b
+      return e.updateMData! b'
+    | _ => return e
+
+/-- Rewrite `Arm64.decode (word32OfBytesLE atom.bytes off) = some instr` using a `CodeWordTree`
+    word proof so `Arm64.decode` evaluates only on a 32-bit literal instead of scanning `atom.bytes`. -/
+private meta def mkDecodeFromTreeProof (atomExpr treeConst treeOkConst : Expr)
+    (nWords off : Nat) (wBv : BitVec 32) (expectedRhs : Expr) : MetaM Expr := do
+  let offExpr := mkNatLit off
+  let wExpr := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat)
+  let hWord ← mkWord32FromTreeProof atomExpr treeConst treeOkConst nWords offExpr wExpr
+  let decW := mkApp (mkConst ``Arm64.decode) wExpr
+  let optInstr := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
+  let hDec ← mkExpectedTypeHint
+    (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstr expectedRhs)
+    (← mkEq decW expectedRhs)
+  let hCongr ← mkCongrArg (mkConst ``Arm64.decode) hWord
+  mkEqTrans hCongr hDec
 
 /-- One-line tactic proving any Kyber-1024 24-round inline `Keccak-f[1600]` loop theorem
     (`encK0..7`, `decK0..7`, `kgK0..7`) directly from its atom, `Mem`/`ExitMem`/`VState` defs,
@@ -448,8 +698,19 @@ elab "prove_kyber_keccak24"
       $s0Id $s1Id ⟨$hspId, $hrcId⟩ $hcntId $hvId $hcontId))
   let [gRound, gBack, gExit] ← getGoals
     | throwError "prove_kyber_keccak24: expected 3 subgoals from step_kyber_keccak24_loop"
-  -- 2. Solve Goal 1 (Round body)
-  setGoals [gRound]
+  -- 2. Solve Goal 1 (Round body) into a fresh mvar so we can rewrite quadratic
+  -- `word32OfBytesLE atom.bytes off = w` rfl proofs to `O(log K)` `CodeWordTree` lookups.
+  let atomNm ← resolveGlobalConstNoOverload atomId
+  let atomExpr := mkConst atomNm
+  let wtInfo? ← Lean.withExporting (isExporting := false) do
+    if let some (wtAtomNm, words, tExpr, nWords) ← AtomSep.SymExecImpl.getAtomWordTreeData? atomExpr then
+      let (defNm, okNm) ← AtomSep.SymExecImpl.ensureAtomWordTreeDecl wtAtomNm atomExpr tExpr nWords
+      pure (some (mkConst defNm, mkConst okNm, words, nWords))
+    else
+      pure none
+  let mRound ← gRound.withContext do
+    mkFreshExprSyntheticOpaqueMVar (← gRound.getType) (← gRound.getTag)
+  setGoals [mRound.mvarId!]
   evalTactic (← `(tactic| cases $hstR:ident with | intro $hspR:ident $hrcR:ident => ?_))
   let mut vHypIds : Array Ident := #[]
   for i in [0 : vEntries.size - 1] do
@@ -485,7 +746,25 @@ elab "prove_kyber_keccak24"
   evalTactic (← `(tactic|
     refine $ld1rId:term $lenId $norelId $alignId (by decide) (by decide) rfl
       (rnBits := BitVec.ofNat 5 $rnBits) (rm := BitVec.ofNat 5 $rm) (vt := BitVec.ofNat 5 $vt)
-      (by decide +kernel) $hrId rfl ?_))
+      ?_ $hrId rfl ?_))
+  let [gLd1rDec, gPostLd1r] ← getGoals
+    | throwError "prove_kyber_keccak24: expected 2 subgoals from step_seg_keccakRc_ld1r"
+  setGoals [gLd1rDec]
+  let ld1rOffNat := ld1rOff.getNat
+  match wtInfo? with
+  | some (treeConst, treeOkConst, words, nWords) =>
+    if let some (some wBv) := words[ld1rOffNat / 4]? then
+      gLd1rDec.withContext do
+        let tgt ← instantiateMVars (← gLd1rDec.getType)
+        let some (_, _, rhs) := tgt.cleanupAnnotations.eq?
+          | throwError "prove_kyber_keccak24: unexpected ld1r decode goal {tgt}"
+        let prf ← mkDecodeFromTreeProof atomExpr treeConst treeOkConst nWords ld1rOffNat wBv rhs
+        gLd1rDec.assign prf
+    else
+      evalTactic (← `(tactic| decide +kernel))
+  | none =>
+    evalTactic (← `(tactic| decide +kernel))
+  setGoals [gPostLd1r]
   evalTactic (← `(tactic| sym_keccak_seg $atomId $lenId $norelId $alignId $hsp16Id to $bodyEnd))
   evalTactic (← `(tactic| refine $bind3Id:term fun $rbFinR $hrbFinR => ?_))
   for off in exitUninitOffs do
@@ -507,6 +786,13 @@ elab "prove_kyber_keccak24"
         (by rw [$hrbFinR:term]; dsimp only; rw [$add8Id:term])
         (by rw [$hrbFinR:term]; dsimp only; rw [$add8Id:term])
         (by rw [$hrbFinR:term]; exact $vTuple))))
+  gRound.withContext do
+    let prf ← instantiateMVars mRound
+    let prfFast ← match wtInfo? with
+      | some (treeConst, treeOkConst, _, nWords) =>
+        (rewriteWord32WithTree atomNm atomExpr treeConst treeOkConst nWords prf).run
+      | none => pure prf
+    gRound.assign prfFast
   let vUnfoldTacs : Array (TSyntax `tactic) ← vUnfoldIds.mapM fun id => `(tactic| dsimp only [$id:term] at $hv1R:ident ⊢)
   -- 3. Solve Goal 2 (Branch-back)
   setGoals [gBack]

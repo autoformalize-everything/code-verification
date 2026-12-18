@@ -83,6 +83,8 @@ import Computational.Proofs.WordRAM.Session.TightAdviceQC
 import Computational.Proofs.WordRAM.Session.TightAdviceSharp
 import Computational.Proofs.WordRAM.Session.TightAdviceSitesCore
 import Computational.Proofs.WordRAM.Session.TightAdviceWeight
+meta import Lean
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
 /-!
 # Unified Sharp SPK & Epoch0 Static / Relocation Advice Caps (`DynSpkRegimeTightSpk`)
@@ -105,7 +107,7 @@ open CryptoVerification.E2E.RAM (PtPrfG SessG sessionRAMTimeMax)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec RAMWidthOK RAMWordWindow natToBits)
 open ReductionDsl (AtomicCurveCheckOp AtomicGroupOp AtomicSpqrKemOp AtomicSymOp B Comp
-  CostedReduction Expr GameCodec Iface Ops PtT Sig Ty atomicSamplers
+  CostedReduction Expr GameCodec Iface Ops PtT Sig Ty Var atomicSamplers
   atomicSessionOps atomicSig bits coinOnlyIface e2eSessionCodec extractPtPrfBaseIface
   extractPtPrfIface)
 open SessionPrim (sessPrimSpec)
@@ -142,7 +144,10 @@ open Computational.Proofs.ReductionDsl.OpQueryPad (coinEmb primEmbR)
 open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum curveTbl fig8Tbl fsTbl
   grpTbl ptDecTbl ptEncTbl sessTbl sessTblL spqrTbl symTbl)
 open Computational.Proofs.SessionCostedHalt (qepClamp)
-open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (astCompM)
+open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (AstCostSpec astCompM astCompM_renameM_le
+  astExprM astExprM_renameM_le macroLenSpec metric_bool_casesOn_le metric_cond_le metric_dite_le
+  metric_ite_le metric_option_casesOn_le metric_sum_casesOn_le nat_add1_le nat_add2_le nat_add3_le
+  opWSpec)
 open Computational.Proofs.WordRAM.Compile.CodeSize (compLitW compNodes exprLitW)
 open Computational.Proofs.WordRAM.Compile.CodeSizeComp (ExtWC)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExtWOp RedOps compOpW exprOpW)
@@ -230,9 +235,9 @@ open Computational.Proofs.WordRAM.Session.SpkSessOKLib (mkSpkSessBaseParamsTight
 open Computational.Proofs.WordRAM.Session.SpkSessQuery (compNodes_le_size nativeRC_reSampR_eq
   spkSessDst spkSessFB spkSessHB spkSessTD spkSessTS spkSessXF spkSessXI spkSessXS)
 open Computational.Proofs.WordRAM.Session.SpkWidthCapOps (spkCapOpB)
-open Computational.Proofs.WordRAM.Session.DynSpkRegimeTightFig8Core (astCompM_liftCompCoins
+open Computational.Proofs.WordRAM.Session.DynSpkRegimeTightFig8Core (addSpec astCompM_liftCompCoins
   astCompM_renComp astCompM_wk1Comp astExprM_liftExpr astExprM_renExpr astExprM_wk1Expr
-  cWeightForm_eq_ast cWeightSpec compLitW_eq_ast liftE2ESpec litWSpec)
+  cWeightForm_eq_ast cWeightSpec compLitW_eq_ast liftE2ESpec litWSpec scaleSpec zipSpec)
 open Computational.Proofs.WordRAM.Session.TightAdviceBudget (Red1StaticCap SessChainBudget)
 open Computational.Proofs.WordRAM.Session.TightAdviceChainPolicy (Red1CoinCap Red1RelocCap
   SessRelocBudget)
@@ -1050,6 +1055,592 @@ private theorem spkCoin_sharp_of {w n q capB capL M L_lit : ℕ} [BitCodec Pt] [
 
 end GenericSpkSharp
 
+/-! ## §2b. Fast Zero-`brecOn` / `letE`-Hoisted AST Tactic & Flattened `cWeightSpec` -/
+
+section FastAstSpk
+
+private theorem nat_nle_of_ble {a b : Nat} (h : Nat.ble a b = true) : Nat.le a b := Nat.le_of_ble_eq_true h
+private theorem nat_nle_trans {a b c : Nat} (h1 : Nat.le a b) (h2 : Nat.le b c) : Nat.le a c := Nat.le_trans h1 h2
+private theorem nat_nle_add {a b c d : Nat} (h1 : Nat.le a b) (h2 : Nat.le c d) : Nat.le (Nat.add a c) (Nat.add b d) := Nat.add_le_add h1 h2
+private theorem nat_nle_add_right {a b : Nat} (h : Nat.le a b) (c : Nat) : Nat.le (Nat.add a c) (Nat.add b c) := Nat.add_le_add_right h c
+private theorem nat_nle_zero_add (a : Nat) : Nat.le (Nat.add 0 a) a := Nat.le_of_eq (Nat.zero_add a)
+private theorem nat_nle_add_zero (a : Nat) : Nat.le (Nat.add a 0) a := Nat.le_of_eq (Nat.add_zero a)
+
+section FastAstLemmas
+variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+
+private theorem astExprM_var_nle {sp : AstCostSpec S O I} {Γ t} (v : Var Γ t) {n} (h : Nat.le sp.cVar n) : Nat.le (astExprM sp (.var v)) n := h
+private theorem astExprM_unit_nle {sp : AstCostSpec S O I} {Γ} {n} (h : Nat.le sp.cUnit n) : Nat.le (astExprM sp (.unit (O := O) (Γ := Γ))) n := h
+private theorem astExprM_bool_nle {sp : AstCostSpec S O I} {Γ} (b : Bool) {n} (h : Nat.le sp.cBool n) : Nat.le (astExprM sp (.bool (O := O) (Γ := Γ) b)) n := h
+private theorem astExprM_nat_nle {sp : AstCostSpec S O I} {Γ} (k : Nat) {n} (h : Nat.le (sp.cNat k) n) : Nat.le (astExprM sp (.nat (O := O) (Γ := Γ) k)) n := h
+private theorem astExprM_none_nle {sp : AstCostSpec S O I} {Γ t} {n} (h : Nat.le sp.cNone n) : Nat.le (astExprM sp (.none (O := O) (Γ := Γ) (t := t))) n := h
+private theorem astExprM_nil_nle {sp : AstCostSpec S O I} {Γ t} {n} (h : Nat.le sp.cNil n) : Nat.le (astExprM sp (.nil (O := O) (Γ := Γ) (t := t))) n := h
+private theorem astExprM_op_nle {sp : AstCostSpec S O I} {Γ} (o : O.Op) (a : Expr O Γ (O.dom o)) {nc na n} (hc : Nat.le (sp.cOp o) nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.op o a)) n := nat_add1_le hc ha hs
+private theorem astExprM_not_nle {sp : AstCostSpec S O I} {Γ} (a : Expr O Γ .bool) {nc na n} (hc : Nat.le sp.cNot nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.not a)) n := nat_add1_le hc ha hs
+private theorem astExprM_fst_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ (.prod t u)) {nc na n} (hc : Nat.le sp.cFst nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.fst a)) n := nat_add1_le hc ha hs
+private theorem astExprM_snd_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ (.prod t u)) {nc na n} (hc : Nat.le sp.cSnd nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.snd a)) n := nat_add1_le hc ha hs
+private theorem astExprM_inl_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ t) {nc na n} (hc : Nat.le sp.cInl nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.inl (u := u) a)) n := nat_add1_le hc ha hs
+private theorem astExprM_inr_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ u) {nc na n} (hc : Nat.le sp.cInr nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.inr (t := t) a)) n := nat_add1_le hc ha hs
+private theorem astExprM_some_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ t) {nc na n} (hc : Nat.le sp.cSome nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.some a)) n := nat_add1_le hc ha hs
+private theorem astExprM_len_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ (.list t)) {nc na n} (hc : Nat.le sp.cLen nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.len a)) n := nat_add1_le hc ha hs
+private theorem astExprM_tconst_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ t) {nc na n} (hc : Nat.le sp.cTconst nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.tconst a)) n := nat_add1_le hc ha hs
+private theorem astExprM_mulK_nle {sp : AstCostSpec S O I} {Γ} (k : Nat) (a : Expr O Γ .nat) {nc na n} (hc : Nat.le (sp.cMulK k) nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.mulK k a)) n := nat_add1_le hc ha hs
+private theorem astExprM_divK_nle {sp : AstCostSpec S O I} {Γ} (k : Nat) (a : Expr O Γ .nat) {nc na n} (hc : Nat.le (sp.cDivK k) nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.divK k a)) n := nat_add1_le hc ha hs
+private theorem astExprM_modK_nle {sp : AstCostSpec S O I} {Γ} (k : Nat) (a : Expr O Γ .nat) {nc na n} (hc : Nat.le (sp.cModK k) nc) (ha : Nat.le (astExprM sp a) na) (hs : Nat.le (Nat.add nc na) n) : Nat.le (astExprM sp (.modK k a)) n := nat_add1_le hc ha hs
+private theorem astExprM_add_nle {sp : AstCostSpec S O I} {Γ} (a b : Expr O Γ .nat) {nc na nb n} (hc : Nat.le sp.cAdd nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.add a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_sub_nle {sp : AstCostSpec S O I} {Γ} (a b : Expr O Γ .nat) {nc na nb n} (hc : Nat.le sp.cSub nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.sub a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_lt_nle {sp : AstCostSpec S O I} {Γ} (a b : Expr O Γ .nat) {nc na nb n} (hc : Nat.le sp.cLt nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.lt a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_eqN_nle {sp : AstCostSpec S O I} {Γ} (a b : Expr O Γ .nat) {nc na nb n} (hc : Nat.le sp.cEqN nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.eqN a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_and_nle {sp : AstCostSpec S O I} {Γ} (a b : Expr O Γ .bool) {nc na nb n} (hc : Nat.le sp.cAnd nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.and a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_pair_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ t) (b : Expr O Γ u) {nc na nb n} (hc : Nat.le sp.cPair nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.pair a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_cons_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ t) (b : Expr O Γ (.list t)) {nc na nb n} (hc : Nat.le sp.cCons nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.cons a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_take_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ .nat) (b : Expr O Γ (.list t)) {nc na nb n} (hc : Nat.le sp.cTake nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.take a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_tget_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) {nc na nb n} (hc : Nat.le sp.cTget nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.tget a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_letE_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ t) (b : Expr O (t :: Γ) u) {nc na nb n} (hc : Nat.le sp.cLetE nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.letE a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_appendL_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (a b : Expr O Γ (.list t)) {nc na nb n} (hc : Nat.le (sp.cAppendL k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.appendL k a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_findB_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O (t :: Γ) .bool) {nc na nb n} (hc : Nat.le (sp.cFindB k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.findB k a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_anyB_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O (t :: Γ) .bool) {nc na nb n} (hc : Nat.le (sp.cAnyB k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.anyB k a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_mapB_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O (t :: Γ) u) {nc na nb n} (hc : Nat.le (sp.cMapB k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc na) nb) n) : Nat.le (astExprM sp (.mapB k a b)) n := nat_add2_le hc ha hb hs
+private theorem astExprM_ite_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ .bool) (b c : Expr O Γ t) {nc na nb nd n} (hc : Nat.le sp.cIte nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) : Nat.le (astExprM sp (.ite a b c)) n := nat_add3_le hc ha hb hd hs
+private theorem astExprM_caseOpt_nle {sp : AstCostSpec S O I} {Γ t u} (a : Expr O Γ (.opt t)) (b : Expr O Γ u) (c : Expr O (t :: Γ) u) {nc na nb nd n} (hc : Nat.le sp.cCaseOpt nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) : Nat.le (astExprM sp (.caseOpt a b c)) n := nat_add3_le hc ha hb hd hs
+private theorem astExprM_caseSum_nle {sp : AstCostSpec S O I} {Γ t₁ t₂ u} (a : Expr O Γ (.sum t₁ t₂)) (b : Expr O (t₁ :: Γ) u) (c : Expr O (t₂ :: Γ) u) {nc na nb nd n} (hc : Nat.le sp.cCaseSum nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) : Nat.le (astExprM sp (.caseSum a b c)) n := nat_add3_le hc ha hb hd hs
+private theorem astExprM_tset_nle {sp : AstCostSpec S O I} {Γ t} (a : Expr O Γ (.tbl t)) (b : Expr O Γ .nat) (c : Expr O Γ t) {nc na nb nd n} (hc : Nat.le sp.cTset nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) : Nat.le (astExprM sp (.tset a b c)) n := nat_add3_le hc ha hb hd hs
+private theorem astExprM_foldrB_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (a : Expr O Γ (.list t)) (b : Expr O Γ u) (c : Expr O (t :: u :: Γ) u) {nc na nb nd n} (hc : Nat.le (sp.cFoldrB k) nc) (ha : Nat.le (astExprM sp a) na) (hb : Nat.le (astExprM sp b) nb) (hd : Nat.le (astExprM sp c) nd) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc na) nb) nd) n) : Nat.le (astExprM sp (.foldrB k a b c)) n := nat_add3_le hc ha hb hd hs
+
+private theorem astCompM_ret_nle {sp : AstCostSpec S O I} {Γ t} (e : Expr O Γ t) {nc ne n} (hc : Nat.le sp.cRet nc) (he : Nat.le (astExprM sp e) ne) (hs : Nat.le (Nat.add nc ne) n) : Nat.le (astCompM sp (.ret e)) n := nat_add1_le hc he hs
+private theorem astCompM_sample_nle {sp : AstCostSpec S O I} {Γ} (s : I.smp.Samp) (e : Expr O Γ (I.smp.sDom s)) {nc ne n} (hc : Nat.le (sp.cSample s) nc) (he : Nat.le (astExprM sp e) ne) (hs : Nat.le (Nat.add nc ne) n) : Nat.le (astCompM sp (.sample s e)) n := nat_add1_le hc he hs
+private theorem astCompM_query_nle {sp : AstCostSpec S O I} {Γ} (g : I.Tag) (e : Expr O Γ (I.dom g)) {nc ne n} (hc : Nat.le (sp.cQuery g) nc) (he : Nat.le (astExprM sp e) ne) (hs : Nat.le (Nat.add nc ne) n) : Nat.le (astCompM sp (.query g e)) n := nat_add1_le hc he hs
+private theorem astCompM_bind_nle {sp : AstCostSpec S O I} {Γ t u} (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {nc n1 n2 n} (hc : Nat.le sp.cBind nc) (h1 : Nat.le (astCompM sp c) n1) (h2 : Nat.le (astCompM sp k) n2) (hs : Nat.le (Nat.add (Nat.add nc n1) n2) n) : Nat.le (astCompM sp (.bind c k)) n := nat_add2_le hc h1 h2 hs
+private theorem astCompM_ite_nle {sp : AstCostSpec S O I} {Γ t} (e : Expr O Γ .bool) (c1 c2 : Comp O I Γ t) {nc ne n1 n2 n} (hc : Nat.le sp.cCIte nc) (he : Nat.le (astExprM sp e) ne) (h1 : Nat.le (astCompM sp c1) n1) (h2 : Nat.le (astCompM sp c2) n2) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc ne) n1) n2) n) : Nat.le (astCompM sp (.ite e c1 c2)) n := nat_add3_le hc he h1 h2 hs
+private theorem astCompM_caseOpt_nle {sp : AstCostSpec S O I} {Γ t u} (e : Expr O Γ (.opt t)) (c1 : Comp O I Γ u) (c2 : Comp O I (t :: Γ) u) {nc ne n1 n2 n} (hc : Nat.le sp.cCCaseOpt nc) (he : Nat.le (astExprM sp e) ne) (h1 : Nat.le (astCompM sp c1) n1) (h2 : Nat.le (astCompM sp c2) n2) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc ne) n1) n2) n) : Nat.le (astCompM sp (.caseOpt e c1 c2)) n := nat_add3_le hc he h1 h2 hs
+private theorem astCompM_caseSum_nle {sp : AstCostSpec S O I} {Γ t₁ t₂ u} (e : Expr O Γ (.sum t₁ t₂)) (c1 : Comp O I (t₁ :: Γ) u) (c2 : Comp O I (t₂ :: Γ) u) {nc ne n1 n2 n} (hc : Nat.le sp.cCCaseSum nc) (he : Nat.le (astExprM sp e) ne) (h1 : Nat.le (astCompM sp c1) n1) (h2 : Nat.le (astCompM sp c2) n2) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc ne) n1) n2) n) : Nat.le (astCompM sp (.caseSum e c1 c2)) n := nat_add3_le hc he h1 h2 hs
+private theorem astCompM_iter_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (e : Expr O Γ t) (b : Comp O I (t :: Γ) t) {nc ne nb n} (hc : Nat.le (sp.cIter k) nc) (he : Nat.le (astExprM sp e) ne) (hb : Nat.le (astCompM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc ne) nb) n) : Nat.le (astCompM sp (.iter k e b)) n := nat_add2_le hc he hb hs
+private theorem astCompM_findM_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (e : Expr O Γ (.list t)) (b : Comp O I (t :: Γ) .bool) {nc ne nb n} (hc : Nat.le (sp.cFindM k) nc) (he : Nat.le (astExprM sp e) ne) (hb : Nat.le (astCompM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc ne) nb) n) : Nat.le (astCompM sp (.findM k e b)) n := nat_add2_le hc he hb hs
+private theorem astCompM_anyM_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (e : Expr O Γ (.list t)) (b : Comp O I (t :: Γ) .bool) {nc ne nb n} (hc : Nat.le (sp.cAnyM k) nc) (he : Nat.le (astExprM sp e) ne) (hb : Nat.le (astCompM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc ne) nb) n) : Nat.le (astCompM sp (.anyM k e b)) n := nat_add2_le hc he hb hs
+private theorem astCompM_mapM_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (e : Expr O Γ (.list t)) (b : Comp O I (t :: Γ) u) {nc ne nb n} (hc : Nat.le (sp.cMapM k) nc) (he : Nat.le (astExprM sp e) ne) (hb : Nat.le (astCompM sp b) nb) (hs : Nat.le (Nat.add (Nat.add nc ne) nb) n) : Nat.le (astCompM sp (.mapM k e b)) n := nat_add2_le hc he hb hs
+private theorem astCompM_consumeFirstM_nle {sp : AstCostSpec S O I} {Γ t} (k : Nat) (l : Expr O Γ (.list t)) (p : Comp O I (t :: Γ) .bool) (mk : Expr O (t :: Γ) t) {nc nl np nm n} (hc : Nat.le (sp.cConsumeFirstM k) nc) (hl : Nat.le (astExprM sp l) nl) (hp : Nat.le (astCompM sp p) np) (hm : Nat.le (astExprM sp mk) nm) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc nl) np) nm) n) : Nat.le (astCompM sp (.consumeFirstM k l p mk)) n := nat_add3_le hc hl hp hm hs
+private theorem astCompM_foldM_nle {sp : AstCostSpec S O I} {Γ t u} (k : Nat) (l : Expr O Γ (.list t)) (z : Expr O Γ u) (f : Comp O I (t :: u :: Γ) u) {nc nl nz nf n} (hc : Nat.le (sp.cFoldM k) nc) (hl : Nat.le (astExprM sp l) nl) (hz : Nat.le (astExprM sp z) nz) (hf : Nat.le (astCompM sp f) nf) (hs : Nat.le (Nat.add (Nat.add (Nat.add nc nl) nz) nf) n) : Nat.le (astCompM sp (.foldM k l z f)) n := nat_add3_le hc hl hz hf hs
+
+end FastAstLemmas
+
+private def flatCWeightSpec {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} (I : Iface S T)
+    (cOpFlat : O.Op → Nat) (cSFlat : I.smp.Samp → Nat) (cQFlat : I.Tag → Nat) : AstCostSpec S O I where
+  cVar := 2604; cUnit := 1736; cBool := 1736; cNat := fun _ => 1736; cNone := 1736; cNil := 4774
+  cOp := cOpFlat
+  cNot := 8680; cFst := 9114; cSnd := 9114; cInl := 12152; cInr := 12152; cSome := 12152
+  cLen := 7378; cTconst := 10850; cMulK := fun _ => 8680; cDivK := fun _ => 8680; cModK := fun _ => 8680
+  cAdd := 14756; cSub := 14756; cLt := 15190; cEqN := 16926; cAnd := 14756
+  cPair := 18228; cCons := 22568; cTake := 18662; cTget := 21700; cLetE := 2604
+  cAppendL := fun _ => 26474; cFindB := fun _ => 25606; cAnyB := fun _ => 25606; cMapB := fun _ => 27776
+  cIte := 7812; cCaseOpt := 14322; cCaseSum := 22134; cTset := 38192; cFoldrB := fun _ => 78554
+  cRet := 0; cBind := 2604; cCIte := 7812; cCCaseOpt := 14322; cCCaseSum := 22134
+  cSample := cSFlat; cQuery := cQFlat
+  cIter := fun _ => 17360; cFindM := fun _ => 25606; cAnyM := fun _ => 25606; cMapM := fun _ => 27776
+  cConsumeFirstM := fun _ => 176204; cFoldM := fun _ => 30814
+
+private theorem cWeightSpec_eq_flat {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} (I : Iface S T)
+    (opM opW : O.Op → Nat) (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat)
+    (cOpFlat : O.Op → Nat) (cSFlat : I.smp.Samp → Nat) (cQFlat : I.Tag → Nat)
+    (hOp : ∀ o, 434 * opM o + opW o = cOpFlat o)
+    (hS : ∀ s, 434 * sW s = cSFlat s) (hQ : ∀ g, 434 * qW g = cQFlat g) :
+    cWeightSpec I opM opW sW qW = flatCWeightSpec I cOpFlat cSFlat cQFlat := by
+  have h1 : (fun o => 434 * opM o + opW o) = cOpFlat := funext hOp
+  have h2 : (fun s => 434 * sW s + 0) = cSFlat := funext fun s => by rw [Nat.add_zero, hS]
+  have h3 : (fun g => 434 * qW g + 0) = cQFlat := funext fun g => by rw [Nat.add_zero, hQ]
+  unfold cWeightSpec addSpec scaleSpec zipSpec macroLenSpec opWSpec flatCWeightSpec
+  dsimp only []; rw [h1, h2, h3]
+
+private def sharpPureOpCWBy (f : ReductionDsl.AtomicPureOp → Nat) : ReductionDsl.AtomicPureOp → Nat
+  | .bytesLit w _ => if w.val == 66 then 172132 else 52926
+  | .pbytesLit _ _ => 52926
+  | .pu32Lit _ | .u8Lit _ | .u32Lit _ | .u64Lit _ | .bv128Lit _ | .bv256Lit _ | .bv512Lit _ => 47544
+  | p => f p
+
+private def sharpPureOpCW : ReductionDsl.AtomicPureOp → Nat :=
+  sharpPureOpCWBy (fun p => 434 * TightAdviceSharp.sharpPureOpMacroLDyn p + TightAdviceSharp.sharpPureOpWCap p)
+
+private def sharpSymOpCW : AtomicSymOp → Nat
+  | .sessionKeyPairGen => 114576 | .aes256EncBlock | .aes256DecBlock => 140616
+  | .aes256CbcDec => 157976 | .aes256CbcEnc | .sessionRootCreateChain => 166656
+  | .chainStep => 170996 | .signalMsgVerifyMac => 197036 | .deriveMsgKeys => 214396
+  | .signalMsgEncode => 296856 | .hmacSha256Op w => if w.val < 1024 then 227416 else 474796
+
+private def sharpGrpOpCW : AtomicGroupOp → Nat
+  | .ptBase => 84196 | .ptLam => 92876 | .ptIsZero => 110236
+  | .ptDh => 131936 | .ptEq => 136276 | _ => 144956
+
+private def sharpSpqrOpCW : AtomicSpqrKemOp → Nat
+  | .spqrV1InitOp => 131936 | .kem768ValidPk => 153636
+  | .kem768Decaps | .kem768Encaps2 | .spqrNegotiateInit => 197036
+  | .spqrChainNextKey | .kem768FromSeed | .kem768Encaps1 | .spqrBraidRecv => 257796
+  | .spqrBraidSend => 288176 | .spqrChainFromVn => 713496 | .spqrChainAddEpoch => 1247316
+
+private theorem sharpPureOpCWBy_eq (f : ReductionDsl.AtomicPureOp → Nat)
+    (h1 : ∀ bs, f (.bytesLit 66 bs) = 172132)
+    (h2 : ∀ (w : ℕ+) bs, w.val ≠ 66 → f (.bytesLit w bs) = 52926)
+    (h3 : ∀ w bs, f (.pbytesLit w bs) = 52926)
+    (h4 : ∀ k, f (.pu32Lit k) = 47544) (h5 : ∀ v, f (.u8Lit v) = 47544)
+    (h6 : ∀ v, f (.u32Lit v) = 47544) (h7 : ∀ v, f (.u64Lit v) = 47544)
+    (h8 : ∀ v, f (.bv128Lit v) = 47544) (h9 : ∀ v, f (.bv256Lit v) = 47544)
+    (h10 : ∀ v, f (.bv512Lit v) = 47544) (p : ReductionDsl.AtomicPureOp) :
+    f p = sharpPureOpCWBy f p := by
+  cases p with
+  | bytesLit w bs =>
+    by_cases h66 : w.val = 66
+    · have hw : w = 66 := Subtype.ext h66
+      subst hw; exact h1 bs
+    · rw [h2 w bs h66]
+      have hb : (w.val == 66) = false := beq_false_of_ne h66
+      dsimp only [sharpPureOpCWBy]; rw [hb]; rfl
+  | pbytesLit w bs => exact h3 w bs
+  | pu32Lit k => exact h4 k
+  | u8Lit v => exact h5 v
+  | u32Lit v => exact h6 v
+  | u64Lit v => exact h7 v
+  | bv128Lit v => exact h8 v
+  | bv256Lit v => exact h9 v
+  | bv512Lit v => exact h10 v
+  | _ => rfl
+
+private theorem sharpPureOpCW_eq (p : ReductionDsl.AtomicPureOp) :
+    434 * TightAdviceSharp.sharpPureOpMacroLDyn p + TightAdviceSharp.sharpPureOpWCap p =
+      sharpPureOpCW p :=
+  sharpPureOpCWBy_eq
+    (fun p => 434 * TightAdviceSharp.sharpPureOpMacroLDyn p + TightAdviceSharp.sharpPureOpWCap p)
+    (fun bs => by
+      have h1 : TightAdviceSharp.sharpPureOpMacroLDyn (.bytesLit 66 bs) = 348 := rfl
+      have h2 : TightAdviceSharp.sharpPureOpWCap (.bytesLit 66 bs) = 21100 := rfl
+      rw [h1, h2])
+    (fun w bs h66 => by
+      have h1 : TightAdviceSharp.sharpPureOpMacroLDyn (.bytesLit w bs) = 106 := by
+        unfold TightAdviceSharp.sharpPureOpMacroLDyn; split
+        · rename_i heq; injection heq with hw; exact absurd (congrArg Subtype.val hw) h66
+        · dsimp only [TightAdviceCore.pureOpLenTight, TightAdviceCore.isCompMFTbl0Op]; rfl
+      have h2 : TightAdviceSharp.sharpPureOpWCap (.bytesLit w bs) = 6922 := by
+        unfold TightAdviceSharp.sharpPureOpWCap; split
+        · rename_i heq; injection heq with hw; exact absurd (congrArg Subtype.val hw) h66
+        · dsimp only [TightAdviceCore.pureOpWTight]
+      rw [h1, h2])
+    (fun _ _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    (fun _ => by dsimp only [TightAdviceSharp.sharpPureOpMacroLDyn, TightAdviceSharp.sharpPureOpWCap,
+      TightAdviceCore.pureOpLenTight, TightAdviceCore.pureOpWTight, TightAdviceCore.isCompMFTbl0Op]; rfl)
+    p
+
+private theorem sharpSymOpCW_eq (o : AtomicSymOp) :
+    434 * (sessSymTagLenSharp o + 24) + 0 = sharpSymOpCW o := by
+  cases o with
+  | hmacSha256Op w => dsimp only [sharpSymOpCW, sessSymTagLenSharp]; split <;> rfl
+  | _ => dsimp only [sharpSymOpCW, sessSymTagLenSharp]
+
+private theorem sharpGrpOpCW_eq (o : AtomicGroupOp) :
+    434 * (sessGrpTagLenSharp o + 24) + 0 = sharpGrpOpCW o := by
+  cases o <;> dsimp only [sharpGrpOpCW, sessGrpTagLenSharp]
+
+private theorem sharpSpqrOpCW_eq (o : AtomicSpqrKemOp) :
+    434 * (sessSpqrTagLenSharp o + 24) + 0 = sharpSpqrOpCW o := by
+  cases o <;> dsimp only [sharpSpqrOpCW, sessSpqrTagLenSharp]
+
+private theorem cw_c224 : 434 * 224 + 0 = 97216 := rfl
+private theorem cw_c274 : 434 * 274 + 0 = 118916 := rfl
+private theorem cw_c324 : 434 * 324 + 0 = 140616 := rfl
+private theorem cw_s212 : 434 * 212 = 92008 := rfl
+private theorem cw_s87 : 434 * 87 = 37758 := rfl
+private theorem cw_pt262 : 434 * (250 + 12) = 113708 := rfl
+
+section FastAstMeta
+open Lean Meta Elab Tactic
+open Compile.Auto.AstTactic (AstM MetricKind canHoist combineMax2 decKnownBool? evalNat?
+  exprCtorMeta? hoistProof initAstState mkLeRefl natLit? normForOmega parseMetricApp unfoldHeadOne?
+  whnfNatLit? withBranchArity withLatestCtx)
+
+private meta def wrapHoistedLet (hoisted : Array (FVarId × Name × Lean.Expr × Lean.Expr)) (body : Lean.Expr) : Lean.Expr :=
+  if hoisted.isEmpty then body
+  else Id.run do
+    let allFVars := hoisted.map fun (fvId, _, _, _) => mkFVar fvId
+    let mut acc := body.abstract allFVars
+    let n := hoisted.size
+    for idx in [:n] do
+      let k := n - 1 - idx; let (_, nm, prop, prf) := hoisted[k]!
+      acc := Lean.Expr.letE nm prop (prf.abstractRange k allFVars) acc true
+    return acc
+
+private meta def mkNleProp (a b : Lean.Expr) : Lean.Expr := mkApp2 (mkConst ``Nat.le) a b
+private meta def mkNleBle (a b : Nat) : Lean.Expr :=
+  mkApp3 (mkConst ``nat_nle_of_ble) (mkRawNatLit a) (mkRawNatLit b)
+    (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+private meta def mkNAdd (a b : Lean.Expr) : Lean.Expr := mkApp2 (mkConst ``Nat.add) a b
+
+private meta def combineNAdd2 (e1 e2 : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
+  match natLit? e1, natLit? e2 with
+  | some n1, some n2 => let s := mkRawNatLit (n1 + n2); return (s, mkLeRefl s)
+  | some 0, none => return (e2, mkApp (mkConst ``nat_nle_zero_add) e2)
+  | none, some 0 => return (e1, mkApp (mkConst ``nat_nle_add_zero) e1)
+  | _, _ => let s := mkNAdd e1 e2; return (s, mkLeRefl s)
+
+private meta def combineNAdd3 (c a b : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
+  match natLit? c, natLit? a, natLit? b with
+  | some nc, some na, some nb => let s := mkRawNatLit (nc + na + nb); return (s, mkLeRefl s)
+  | _, _, _ =>
+      let (ab, hab) ← combineNAdd2 c a; let (res, hres) ← combineNAdd2 ab b
+      return (res, mkAppN (mkConst ``nat_nle_trans) #[mkNAdd (mkNAdd c a) b, mkNAdd ab b, res,
+        mkAppN (mkConst ``nat_nle_add_right) #[mkNAdd c a, ab, hab, b], hres])
+
+private meta def combineNAdd4 (c a b d : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
+  match natLit? c, natLit? a, natLit? b, natLit? d with
+  | some nc, some na, some nb, some nd => let s := mkRawNatLit (nc + na + nb + nd); return (s, mkLeRefl s)
+  | _, _, _, _ =>
+      let (cab, hcab) ← combineNAdd3 c a b; let (res, hres) ← combineNAdd2 cab d
+      return (res, mkAppN (mkConst ``nat_nle_trans) #[mkNAdd (mkNAdd (mkNAdd c a) b) d, mkNAdd cab d, res,
+        mkAppN (mkConst ``nat_nle_add_right) #[mkNAdd (mkNAdd c a) b, cab, hcab, d], hres])
+
+private meta def evalSpecFieldFast (sp : Lean.Expr) (projName : Name) (extraArg? : Option Lean.Expr := none) :
+    AstM (Lean.Expr × Lean.Expr) := do
+  let base ← mkAppM projName #[sp]
+  let cExpr := match extraArg? with | some a => mkApp base a | none => base
+  if let some hit := (← get).costMemo.get? cExpr then return hit
+  if let some hit := (← get).localBounds.get? cExpr then
+    modify fun s => { s with costMemo := s.costMemo.insert cExpr hit }; return hit
+  let mkLit (n : Nat) : AstM (Lean.Expr × Lean.Expr) := do
+    let l := mkRawNatLit n
+    if (projName == ``AstCostSpec.cOp || projName == ``AstCostSpec.cNat ||
+        projName == ``AstCostSpec.cSample || projName == ``AstCostSpec.cQuery) && (← canHoist cExpr) then
+      let fv ← hoistProof (mkNleProp cExpr l) (mkLeRefl l)
+      return (l, fv)
+    return (l, mkLeRefl l)
+  let res ← do
+    if let some n ← evalNat? cExpr then mkLit n
+    else
+      let projHit? ← match cExpr with
+        | .app projFn arg => do
+            let projW ← withTransparency .default (whnf projFn)
+            let wProj := (mkApp projW arg).headBeta
+            pure ((← get).localBounds.get? wProj)
+        | _ => pure none
+      if let some hit := projHit? then pure hit
+      else
+        let w ← withTransparency .default (whnf cExpr)
+        if let some n := natLit? w then mkLit n
+        else if let some hit := (← get).localBounds.get? w then pure hit
+        else
+          try
+            let (r, _) ← dsimp w (← Simp.mkContext)
+            if let some n := natLit? r then mkLit n
+            else if let some hit := (← get).localBounds.get? r then pure hit
+            else pure (r, mkLeRefl r)
+          catch _ => pure (w, mkLeRefl w)
+  modify fun s => { s with costMemo := s.costMemo.insert cExpr res }
+  return res
+
+private meta def exprMCtorLem? : Name → Option Name
+  | ``ReductionDsl.Expr.op => some ``astExprM_op_nle | ``ReductionDsl.Expr.not => some ``astExprM_not_nle
+  | ``ReductionDsl.Expr.fst => some ``astExprM_fst_nle | ``ReductionDsl.Expr.snd => some ``astExprM_snd_nle
+  | ``ReductionDsl.Expr.inl => some ``astExprM_inl_nle | ``ReductionDsl.Expr.inr => some ``astExprM_inr_nle
+  | ``ReductionDsl.Expr.some => some ``astExprM_some_nle | ``ReductionDsl.Expr.len => some ``astExprM_len_nle
+  | ``ReductionDsl.Expr.tconst => some ``astExprM_tconst_nle | ``ReductionDsl.Expr.mulK => some ``astExprM_mulK_nle
+  | ``ReductionDsl.Expr.divK => some ``astExprM_divK_nle | ``ReductionDsl.Expr.modK => some ``astExprM_modK_nle
+  | ``ReductionDsl.Expr.add => some ``astExprM_add_nle | ``ReductionDsl.Expr.sub => some ``astExprM_sub_nle
+  | ``ReductionDsl.Expr.lt => some ``astExprM_lt_nle | ``ReductionDsl.Expr.eqN => some ``astExprM_eqN_nle
+  | ``ReductionDsl.Expr.and => some ``astExprM_and_nle | ``ReductionDsl.Expr.pair => some ``astExprM_pair_nle
+  | ``ReductionDsl.Expr.cons => some ``astExprM_cons_nle | ``ReductionDsl.Expr.take => some ``astExprM_take_nle
+  | ``ReductionDsl.Expr.tget => some ``astExprM_tget_nle | ``ReductionDsl.Expr.letE => some ``astExprM_letE_nle
+  | ``ReductionDsl.Expr.appendL => some ``astExprM_appendL_nle | ``ReductionDsl.Expr.findB => some ``astExprM_findB_nle
+  | ``ReductionDsl.Expr.anyB => some ``astExprM_anyB_nle | ``ReductionDsl.Expr.mapB => some ``astExprM_mapB_nle
+  | ``ReductionDsl.Expr.ite => some ``astExprM_ite_nle | ``ReductionDsl.Expr.caseOpt => some ``astExprM_caseOpt_nle
+  | ``ReductionDsl.Expr.caseSum => some ``astExprM_caseSum_nle | ``ReductionDsl.Expr.tset => some ``astExprM_tset_nle
+  | ``ReductionDsl.Expr.foldrB => some ``astExprM_foldrB_nle | _ => none
+
+private meta def getIndElimInfo?' (nm : Name) (args : Array Lean.Expr) :
+    MetaM (Option (InductiveVal × Bool × Nat × Nat × Nat × Nat)) := do
+  let sfx := nm.getString!
+  if sfx != "casesOn" && sfx != "rec" then return none
+  let isRec := sfx == "rec"
+  let some (.inductInfo indInfo) := (← getEnv).find? nm.getPrefix | return none
+  let numParams := indInfo.numParams; let numMinors := indInfo.ctors.length
+  if (!isRec || !indInfo.isRec) && indInfo.numIndices == 0 && numMinors ≥ 1 &&
+      args.size == numParams + 1 + numMinors + 1 then
+    return some (indInfo, isRec, numParams, numMinors,
+      if isRec then numParams + 1 + numMinors else numParams + 1,
+      if isRec then numParams + 1 else numParams + 2)
+  return none
+
+private meta def mkIndElimProof' (fn : Lean.Expr) (nm : Name) (args : Array Lean.Expr)
+    (isRec : Bool) (numParams majorIdx : Nat) (motive : Lean.Expr) (prfMinors : Array Lean.Expr) : Lean.Expr :=
+  let lvls := fn.constLevels!
+  let lvlsProp := if lvls.isEmpty then lvls else Level.zero :: lvls.tail!
+  mkAppN (mkConst nm lvlsProp) ((args[:numParams].toArray).push motive ++
+    if isRec then prfMinors.push args[majorIdx]! else #[args[majorIdx]!] ++ prfMinors)
+
+private meta def abstractFVars' (fvs : Array (FVarId × Name × Lean.Expr)) (e : Lean.Expr) : Lean.Expr :=
+  fvs.reverse.foldl (init := e) fun acc (fvId, bName, bTy) => Lean.Expr.lam bName bTy (acc.abstract #[mkFVar fvId]) .default
+
+private meta def mkDirectExpr (lvls : List Level) (lem : Name) (hdr : Array Lean.Expr) (sp : Lean.Expr) (ctorArgs natArgs prfArgs : Array Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst lem lvls) (hdr[:5].toArray ++ #[sp] ++ ctorArgs[2:].toArray ++ natArgs ++ prfArgs)
+private meta def mkDirectComp (lvls : List Level) (lem : Name) (hdr : Array Lean.Expr) (sp : Lean.Expr) (ctorArgs natArgs prfArgs : Array Lean.Expr) : Lean.Expr :=
+  mkAppN (mkConst lem lvls) (hdr[:5].toArray ++ #[sp] ++ ctorArgs[5:].toArray ++ natArgs ++ prfArgs)
+
+private meta partial def fastSynthMetric (lvls : List Level) (k : MetricKind) (ast : Lean.Expr) :
+    AstM (Lean.Expr × Lean.Expr) := withLatestCtx do
+  modify fun s => { s with visitCount := s.visitCount + 1 }
+  let ast := ast.consumeMData; let key := k.memoKey ast
+  if let some hit := (← get).memo.get? key then return hit
+  if !(← get).localBounds.isEmpty then
+    if let some hit := (← get).localBounds.get? (← k.mkAppOn ast) then return hit
+  if let some headNm := ast.getAppFn.constName? then
+    if let some cands := (← get).localPolyBounds.get? headNm then
+      let mApp ← k.mkAppOn ast
+      for (hypExpr, isEq) in cands do
+        let saved ← Meta.saveState
+        let matched? ← do
+          let (mvars, _, body) ← forallMetaTelescopeReducing (← inferType hypExpr)
+          let (lhs, rhs) := if isEq then (body.getArg! 1, body.getArg! 2) else (body.getArg! 2, body.getArg! 3)
+          if ← withTransparency .reducible (isDefEq lhs mApp) then
+            if ← mvars.allM (·.mvarId!.isAssigned) then
+              let prf0 ← instantiateMVars (mkAppN hypExpr mvars)
+              let prf ← if isEq then mkAppM ``Nat.le_of_eq #[prf0] else pure prf0
+              pure (some (← instantiateMVars rhs, prf))
+            else pure none
+          else pure none
+        if let some (rhs', prf) := matched? then
+          let rFn := rhs'.getAppFn; let rArgs := rhs'.getAppArgs
+          let sub? : Option (MetricKind × Lean.Expr) :=
+            if rArgs.size ≥ 9 then
+              let h := rArgs[0:5].toArray; let sp := rArgs[5]!; let sub := rArgs.back!
+              if rFn.isConstOf ``astExprM then some (.exprM h sp, sub)
+              else if rFn.isConstOf ``astCompM then some (.compM h sp, sub) else none
+            else none
+          if let some (kSub, astSub) := sub? then
+            let (bSub, prfSub) ← fastSynthMetric rFn.constLevels! kSub astSub
+            return ← withLatestCtx do return (bSub, ← mkAppM ``Nat.le_trans #[prf, prfSub])
+          return (rhs', prf)
+        else saved.restore
+  let letParts? : Option (Lean.Expr × Lean.Expr × Lean.Expr) :=
+    if ast.isLet then some (ast.letValue!.consumeMData, ast.letType!.consumeMData, ast.letBody!.instantiate1 ast.letValue!)
+    else if ast.isAppOfArity ``letFun 4 then
+      let val := (ast.getArg! 2).consumeMData; some (val, (ast.getArg! 0).consumeMData, (mkApp (ast.getArg! 3) val).headBeta)
+    else none
+  if let some (val, valTy, body) := letParts? then
+    let vArgs := valTy.getAppArgs
+    let valKind? : Option MetricKind ←
+      if valTy.isAppOfArity ``ReductionDsl.Expr 4 then pure (if ← withTransparency .reducible (isDefEq vArgs[1]! k.header[1]!) then some k.toExprKind else none)
+      else if k.isComp && valTy.isAppOfArity ``ReductionDsl.Comp 7 then
+        if (← withTransparency .reducible (isDefEq vArgs[1]! k.header[1]!)) && (← withTransparency .reducible (isDefEq vArgs[4]! k.header[4]!)) then pure (some k) else pure none
+      else pure none
+    if let some vk := valKind? then
+      if ((← get).memo.get? (vk.memoKey val)).isNone && (← canHoist val) then
+        let v0 := (← get).visitCount; let (vb, vPrf) ← fastSynthMetric lvls vk val
+        if (← get).visitCount - v0 ≥ 16 then
+          let fv ← withLatestCtx (do hoistProof (mkNleProp (← vk.mkAppOn val) vb) vPrf)
+          modify fun s => { s with memo := s.memo.insert (vk.memoKey val) (vb, fv) }
+    return ← fastSynthMetric lvls k body
+  let fn := ast.getAppFn; let args := ast.getAppArgs
+  if fn.isConstOf ``ReductionDsl.Expr.renameM || fn.isConstOf ``ReductionDsl.Comp.renameM then
+    let (rDelta, rFn, inner) := (args[args.size - 4]!, args[args.size - 3]!, args[args.size - 1]!)
+    let (b, h) ← fastSynthMetric lvls k inner
+    return ← withLatestCtx do
+      let pfx := k.header[:5].toArray.map some; let tail := #[none, some rDelta, some rFn, none, some inner, some b, some h]
+      let prf ← match k with
+        | .exprM _ sp => mkAppOptM ``astExprM_renameM_le (pfx ++ #[some sp] ++ tail)
+        | .compM _ sp => mkAppOptM ``astCompM_renameM_le (pfx ++ #[some sp] ++ tail)
+        | _ => unreachable!
+      return (b, prf)
+  if fn.isConstOf ``ite && args.size == 5 then
+    match ← decKnownBool? args[2]! with
+    | some true => return ← fastSynthMetric lvls k args[3]! | some false => return ← fastSynthMetric lvls k args[4]! | none => pure ()
+  if fn.isConstOf ``dite && args.size == 5 then
+    if (← decKnownBool? args[2]!).isSome then
+      if let some ast' ← unfoldDefinition? ast then
+        let ast'' ← withTransparency .default (whnfCore ast')
+        if ast'' != ast then return ← fastSynthMetric lvls k ast''
+  if fn.isConstOf ``cond && args.size == 4 then
+    let cWhnf ← withTransparency .default (whnf args[1]!)
+    if cWhnf.isConstOf ``Bool.true then return ← fastSynthMetric lvls k args[2]!
+    if cWhnf.isConstOf ``Bool.false then return ← fastSynthMetric lvls k args[3]!
+  if fn.isConstOf ``ite || fn.isConstOf ``dite || fn.isConstOf ``cond ||
+      (fn.constName?.map (fun n => n.getString! == "casesOn" || n.getString! == "rec") |>.getD false) then
+    let astReduced ← withTransparency .default (whnfCore ast)
+    if astReduced != ast then return ← fastSynthMetric lvls k astReduced
+  let synthBranch2 (lem : Name) (tyPfx midArgs : Array Lean.Expr) (a1 a2 : Lean.Expr) (ar1 ar2 : Nat) : AstM (Lean.Expr × Lean.Expr) := do
+    let (b1, h1) ← if ar1 == 0 then fastSynthMetric lvls k a1 else withBranchArity ar1 a1 (fastSynthMetric lvls k)
+    let (b2, h2) ← if ar2 == 0 then fastSynthMetric lvls k a2 else withBranchArity ar2 a2 (fastSynthMetric lvls k)
+    withLatestCtx do
+      let astTy ← inferType ast
+      let fLam ← withLocalDeclD `_x astTy fun x => do mkLambdaFVars #[x] (← k.mkAppOn x)
+      let (bm, hm1, hm2) ← combineMax2 b1 b2
+      return (bm, ← mkAppOptM lem ((tyPfx ++ #[astTy, fLam] ++ midArgs ++ #[a1, a2, b1, b2, bm, h1, h2, hm1, hm2]).map some))
+  if fn.isConstOf ``ite && args.size == 5 then return ← synthBranch2 ``metric_ite_le #[] #[args[1]!, args[2]!] args[3]! args[4]! 0 0
+  if fn.isConstOf ``dite && args.size == 5 then return ← synthBranch2 ``metric_dite_le #[] #[args[1]!, args[2]!] args[3]! args[4]! 1 1
+  if fn.isConstOf ``cond && args.size == 4 then return ← synthBranch2 ``metric_cond_le #[] #[args[1]!] args[2]! args[3]! 0 0
+  if fn.isConstOf ``Bool.casesOn && args.size == 4 then
+    let mWhnf ← withTransparency .reducible (whnf args[1]!)
+    if mWhnf.isConstOf ``Bool.false then return ← fastSynthMetric lvls k args[2]!
+    if mWhnf.isConstOf ``Bool.true then return ← fastSynthMetric lvls k args[3]!
+    return ← synthBranch2 ``metric_bool_casesOn_le #[] #[args[1]!] args[2]! args[3]! 0 0
+  if fn.isConstOf ``Option.casesOn && args.size == 5 then
+    let mWhnf ← withTransparency .reducible (whnf args[2]!)
+    if mWhnf.isAppOf ``Option.none then return ← fastSynthMetric lvls k args[3]!
+    if mWhnf.isAppOfArity ``Option.some 2 then return ← fastSynthMetric lvls k (mkApp args[4]! (mWhnf.getArg! 1)).headBeta
+    return ← synthBranch2 ``metric_option_casesOn_le #[args[0]!] #[args[2]!] args[3]! args[4]! 0 1
+  if fn.isConstOf ``Sum.casesOn && args.size == 6 then
+    return ← synthBranch2 ``metric_sum_casesOn_le #[args[0]!, args[1]!] #[args[3]!] args[4]! args[5]! 1 1
+  if let some nm := fn.constName? then
+    if let some (indInfo, isRec, numParams, numMinors, majorIdx, minorStart) ← getIndElimInfo?' nm args then
+      let major := args[majorIdx]!
+      let majorWhnf ← withTransparency .reducible (whnf major)
+      if majorWhnf != major then
+        let ast' ← withTransparency .default (whnfCore (mkAppN fn (args.set! majorIdx majorWhnf)))
+        if ast' != ast then return ← fastSynthMetric lvls k ast'
+      let majorTy ← inferType major; let env ← getEnv
+      let mut branchRes : Array (Nat × Lean.Expr × Lean.Expr) := #[]
+      for i in [:numMinors] do
+        let numFields := match env.find? indInfo.ctors[i]! with | some (.ctorInfo ci) => ci.numFields | _ => 0
+        let (b, hLam) ← withBranchArity numFields args[minorStart + i]! (fastSynthMetric lvls k)
+        branchRes := branchRes.push (numFields, b, hLam)
+      return ← withLatestCtx do
+        let mut bm := branchRes[0]!.2.1; let mut branchHles : Array Lean.Expr := #[mkLeRefl bm]
+        for i in [1:branchRes.size] do
+          let (bm', hm1, hm2) ← combineMax2 bm branchRes[i]!.2.1
+          if bm' == bm then branchHles := branchHles.push hm2
+          else branchHles := (← branchHles.mapM fun hPrev => mkAppM ``Nat.le_trans #[hPrev, hm1]).push hm2
+          bm := bm'
+        let motive ← withLocalDeclD `_v majorTy fun v => do mkLambdaFVars #[v] (mkNleProp (← k.mkAppOn (mkAppN fn (args.set! majorIdx v))) bm)
+        let mut prfMinors : Array Lean.Expr := #[]
+        for i in [:branchRes.size] do
+          let (numFields, b, hLam) := branchRes[i]!
+          let hle := match natLit? b, natLit? bm with | some nb, some nmVal => mkNleBle nb nmVal | _, _ => if b == bm then mkLeRefl b else branchHles[i]!
+          let mut cur := hLam; let mut fvs : Array (FVarId × Name × Lean.Expr) := #[]
+          for _ in [:numFields] do
+            let fvId ← mkFreshFVarId; fvs := fvs.push (fvId, cur.bindingName!, cur.bindingDomain!); cur := cur.bindingBody!.instantiate1 (mkFVar fvId)
+          let h' ← withLCtx (fvs.foldl (init := ← getLCtx) fun lc (id, n, t) => lc.mkLocalDecl id n t) (← getLocalInstances) (mkAppM ``Nat.le_trans #[cur, hle])
+          prfMinors := prfMinors.push (abstractFVars' fvs h')
+        return (bm, mkIndElimProof' fn nm args isRec numParams majorIdx motive prfMinors)
+  let sp := k.specForNode; let hdr := k.header
+  let evalLeaf (lem projNm : Name) (extraArg? : Option Lean.Expr := none) : AstM (Lean.Expr × Lean.Expr) := do
+    let (nc, hc) ← evalSpecFieldFast sp projNm extraArg?; return (nc, mkDirectExpr lvls lem hdr sp args #[nc] #[hc])
+  match fn.constName? with
+  | some ``ReductionDsl.Expr.var => return ← evalLeaf ``astExprM_var_nle ``AstCostSpec.cVar
+  | some ``ReductionDsl.Expr.unit => return ← evalLeaf ``astExprM_unit_nle ``AstCostSpec.cUnit
+  | some ``ReductionDsl.Expr.bool => return ← evalLeaf ``astExprM_bool_nle ``AstCostSpec.cBool
+  | some ``ReductionDsl.Expr.nat => return ← evalLeaf ``astExprM_nat_nle ``AstCostSpec.cNat (some args.back!)
+  | some ``ReductionDsl.Expr.none => return ← evalLeaf ``astExprM_none_nle ``AstCostSpec.cNone
+  | some ``ReductionDsl.Expr.nil => return ← evalLeaf ``astExprM_nil_nle ``AstCostSpec.cNil
+  | some nm =>
+      if let some (projNm, _, extraArg?, children) := exprCtorMeta? nm args then
+        let (nc, hc) ← evalSpecFieldFast sp projNm extraArg?; let ek := k.toExprKind
+        let some lem := exprMCtorLem? nm | unreachable!
+        match children.size with
+        | 1 => let (n1, h1) ← fastSynthMetric lvls ek children[0]!; return ← withLatestCtx do
+            let (ntot, hs) ← combineNAdd2 nc n1; return (ntot, mkDirectExpr lvls lem hdr sp args #[nc, n1, ntot] #[hc, h1, hs])
+        | 2 => let (n1, h1) ← fastSynthMetric lvls ek children[0]!; let (n2, h2) ← fastSynthMetric lvls ek children[1]!; return ← withLatestCtx do
+            let (ntot, hs) ← combineNAdd3 nc n1 n2; return (ntot, mkDirectExpr lvls lem hdr sp args #[nc, n1, n2, ntot] #[hc, h1, h2, hs])
+        | 3 => let (n1, h1) ← fastSynthMetric lvls ek children[0]!; let (n2, h2) ← fastSynthMetric lvls ek children[1]!; let (n3, h3) ← fastSynthMetric lvls ek children[2]!; return ← withLatestCtx do
+            let (ntot, hs) ← combineNAdd4 nc n1 n2 n3; return (ntot, mkDirectExpr lvls lem hdr sp args #[nc, n1, n2, n3, ntot] #[hc, h1, h2, h3, hs])
+        | _ => unreachable!
+      let a (i : Nat) := args[args.size - i]!
+      match nm with
+      | ``ReductionDsl.Comp.ret | ``ReductionDsl.Comp.sample | ``ReductionDsl.Comp.query =>
+          let (projNm, lemM, extra?) := match nm with
+            | ``ReductionDsl.Comp.ret => (``AstCostSpec.cRet, ``astCompM_ret_nle, none)
+            | ``ReductionDsl.Comp.sample => (``AstCostSpec.cSample, ``astCompM_sample_nle, some (a 2))
+            | _ => (``AstCostSpec.cQuery, ``astCompM_query_nle, some (a 2))
+          let (nc, hc) ← evalSpecFieldFast sp projNm extra?; let (ne, he) ← fastSynthMetric lvls k.toExprKind (a 1)
+          return ← withLatestCtx do let (ntot, hs) ← combineNAdd2 nc ne; return (ntot, mkDirectComp lvls lemM hdr sp args #[nc, ne, ntot] #[hc, he, hs])
+      | ``ReductionDsl.Comp.bind =>
+          let (nc, hc) ← evalSpecFieldFast sp ``AstCostSpec.cBind
+          let (n1, h1) ← fastSynthMetric lvls k (a 2); let (n2, h2) ← fastSynthMetric lvls k (a 1)
+          return ← withLatestCtx do let (ntot, hs) ← combineNAdd3 nc n1 n2; return (ntot, mkDirectComp lvls ``astCompM_bind_nle hdr sp args #[nc, n1, n2, ntot] #[hc, h1, h2, hs])
+      | ``ReductionDsl.Comp.ite | ``ReductionDsl.Comp.caseOpt | ``ReductionDsl.Comp.caseSum =>
+          let (e, c1, c2) := (a 3, a 2, a 1)
+          let (projNm, lemM) := match nm with
+            | ``ReductionDsl.Comp.ite => (``AstCostSpec.cCIte, ``astCompM_ite_nle)
+            | ``ReductionDsl.Comp.caseOpt => (``AstCostSpec.cCCaseOpt, ``astCompM_caseOpt_nle)
+            | _ => (``AstCostSpec.cCCaseSum, ``astCompM_caseSum_nle)
+          let (nk, hk) ← evalSpecFieldFast sp projNm; let (ne, he) ← fastSynthMetric lvls k.toExprKind e
+          let (n1, h1) ← fastSynthMetric lvls k c1; let (n2, h2) ← fastSynthMetric lvls k c2
+          return ← withLatestCtx do let (ntot, hs) ← combineNAdd4 nk ne n1 n2; return (ntot, mkDirectComp lvls lemM hdr sp args #[nk, ne, n1, n2, ntot] #[hk, he, h1, h2, hs])
+      | ``ReductionDsl.Comp.iter | ``ReductionDsl.Comp.findM | ``ReductionDsl.Comp.anyM | ``ReductionDsl.Comp.mapM =>
+          let (kArg, e, b) := (a 3, a 2, a 1)
+          let (projNm, lemM) := match nm with
+            | ``ReductionDsl.Comp.iter => (``AstCostSpec.cIter, ``astCompM_iter_nle)
+            | ``ReductionDsl.Comp.findM => (``AstCostSpec.cFindM, ``astCompM_findM_nle)
+            | ``ReductionDsl.Comp.anyM => (``AstCostSpec.cAnyM, ``astCompM_anyM_nle)
+            | _ => (``AstCostSpec.cMapM, ``astCompM_mapM_nle)
+          let (nk, hk) ← evalSpecFieldFast sp projNm (some kArg); let (ne, he) ← fastSynthMetric lvls k.toExprKind e
+          let (nb, hb) ← fastSynthMetric lvls k b
+          return ← withLatestCtx do let (ntot, hs) ← combineNAdd3 nk ne nb; return (ntot, mkDirectComp lvls lemM hdr sp args #[nk, ne, nb, ntot] #[hk, he, hb, hs])
+      | ``ReductionDsl.Comp.consumeFirstM | ``ReductionDsl.Comp.foldM =>
+          let isCfm := nm == ``ReductionDsl.Comp.consumeFirstM
+          let (kArg, l, x2, x3) := (a 4, a 3, a 2, a 1)
+          let (projNm, lemM, e2, cArg) :=
+            if isCfm then (``AstCostSpec.cConsumeFirstM, ``astCompM_consumeFirstM_nle, x3, x2)
+            else (``AstCostSpec.cFoldM, ``astCompM_foldM_nle, x2, x3)
+          let (nk, hk) ← evalSpecFieldFast sp projNm (some kArg); let (nl, hl) ← fastSynthMetric lvls k.toExprKind l
+          let (ne2, he2) ← fastSynthMetric lvls k.toExprKind e2; let (nc, hc) ← fastSynthMetric lvls k cArg
+          return ← withLatestCtx do
+            let (ntot, hs) ← if isCfm then combineNAdd4 nk nl nc ne2 else combineNAdd4 nk nl ne2 nc
+            let nats := if isCfm then #[nk, nl, nc, ne2, ntot] else #[nk, nl, ne2, nc, ntot]
+            let mid := if isCfm then #[hk, hl, hc, he2, hs] else #[hk, hl, he2, hc, hs]
+            return (ntot, mkDirectComp lvls lemM hdr sp args nats mid)
+      | _ => pure ()
+  | none => pure ()
+  if let some ast' ← unfoldHeadOne? ast then
+    let v0 := (← get).visitCount; let (b, prf) ← fastSynthMetric lvls k ast'
+    if (← get).visitCount - v0 ≥ 32 && (← canHoist ast) then
+      let fv ← withLatestCtx (do hoistProof (mkNleProp (← k.mkAppOn ast) b) prf)
+      modify fun s => { s with memo := s.memo.insert key (b, fv) }; return (b, fv)
+    return (b, prf)
+  let mApp ← k.mkAppOn ast; return (mApp, mkLeRefl mApp)
+
+private meta partial def fastSynthLhs (lhs : Lean.Expr) : AstM (Lean.Expr × Lean.Expr) := withLatestCtx do
+  let lhs := lhs.consumeMData
+  if lhs.isAppOfArity ``HAdd.hAdd 6 then
+    let (na, ha) ← fastSynthLhs (lhs.getArg! 4); let (nb, hb) ← fastSynthLhs (lhs.getArg! 5)
+    return ← withLatestCtx do
+      let (ntot, hs) ← combineNAdd2 na nb
+      return (ntot, mkAppN (mkConst ``nat_nle_trans) #[mkNAdd (lhs.getArg! 4) (lhs.getArg! 5), mkNAdd na nb, ntot,
+        mkAppN (mkConst ``nat_nle_add) #[lhs.getArg! 4, na, lhs.getArg! 5, nb, ha, hb], hs])
+  if let some (mk, ast) ← parseMetricApp lhs none then return ← fastSynthMetric lhs.getAppFn.constLevels! mk ast
+  if let some n ← whnfNatLit? lhs then let lit := mkRawNatLit n; return (lit, mkLeRefl lit)
+  return (lhs, mkLeRefl lhs)
+
+private meta def runFastAst : TacticM Unit := do
+  let g ← getMainGoal
+  g.withContext do
+    let ty0 := (← instantiateMVars (← g.getType)).consumeMData
+    let ty ← if ty0.isAppOfArity ``LE.le 4 then pure ty0 else pure (← whnfR ty0).consumeMData
+    let (lhs, rhs) := (ty.getArg! 2, ty.getArg! 3)
+    let ((b, prf), st) ← (fastSynthLhs lhs).run (← initAstState g)
+    let closed ← withLCtx st.hoistLCtx (← getLocalInstances) do
+      match (← whnfNatLit? b), (← whnfNatLit? rhs) with
+      | some nb, some nr =>
+          if nb ≤ nr then
+            g.assign (wrapHoistedLet st.hoisted (mkAppN (mkConst ``nat_nle_trans) #[lhs, b, rhs, prf, mkNleBle nb nr]))
+            return true
+          throwError "fast_ast: bound {nb} > {nr}"
+      | _, _ => return false
+    if closed then setGoals []; return
+    let bNorm ← normForOmega b
+    let m ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[bNorm, rhs])
+    g.assign (wrapHoistedLet st.hoisted (← withLCtx st.hoistLCtx (← getLocalInstances) (mkAppM ``Nat.le_trans #[prf, m])))
+    setGoals [m.mvarId!]; evalTactic (← `(tactic| omega))
+
+end FastAstMeta
+end FastAstSpk
+
+local macro "fast_ast" : tactic => `(tactic| run_tac runFastAst)
+
 /-! ## §3. Modular Zero-Heartbeat Sharp Weight & `compLitW` Bounds -/
 
 section SharedSharpWeights
@@ -1061,6 +1652,49 @@ private def ptQWSharp (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [Sample
   fun g => sessPtTagLenSharp (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (.inr (.inr g)) + 12
 
+private def sharpOpCWFlat {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) :
+    (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op → Nat
+  | .inl (.inl (.inl (.inl p))) => sharpPureOpCW p
+  | .inl (.inl (.inl (.inr (.inl _)))) => 97216
+  | .inl (.inl (.inl (.inr (.inr o)))) => sharpSymOpCW o
+  | .inl (.inl (.inr o)) => sharpGrpOpCW o
+  | .inl (.inr (.inl _)) => 118916
+  | .inl (.inr (.inr _)) => 140616
+  | .inr o => sharpSpqrOpCW o
+
+private def sharpSampCWFlat {ℓ : ℕ} {Pt : Type} [SampleableType Pt] : (atomicSamplers ℓ Pt).Samp → Nat
+  | .base .pt => 92008
+  | _ => 37758
+
+private theorem sharpOpCWFlat_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op) :
+    434 * sharpOpMacroLDyn o + sharpOpWCap o = sharpOpCWFlat C K Dh encPt encT decT lam o := by
+  rcases o with (((p | (u | o)) | o) | (u | u)) | o
+  · exact sharpPureOpCW_eq p
+  · exact cw_c224
+  · exact sharpSymOpCW_eq o
+  · exact sharpGrpOpCW_eq o
+  · exact cw_c274
+  · exact cw_c324
+  · exact sharpSpqrOpCW_eq o
+
+private theorem sharpSampCWFlat_eq {ℓ : ℕ} {Pt : Type} [SampleableType Pt] (s : (atomicSamplers ℓ Pt).Samp) :
+    434 * sharpSampM s = sharpSampCWFlat (ℓ := ℓ) (Pt := Pt) s := by
+  cases s with
+  | base b => cases b <;> first | exact cw_s212 | exact cw_s87
+  | _ => exact cw_s87
+
+private theorem ptQWSharp_flat_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (g : (extractPtPrfIface ℓ Pt).Tag) :
+    434 * ptQWSharp ℓ Pt C K Dh encPt encT decT lam g = 113708 := by
+  change 434 * (250 + 12) = 113708; exact cw_pt262
+
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
   {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -1069,8 +1703,10 @@ local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 local notation "PLift" => pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam
 local notation "PtQWS" => ptQWSharp ℓ Pt C K Dh encPt encT decT lam
-local notation "CoinSp" => cWeightSpec (O := AOps) (coinOnlyIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM Empty.elim
-local notation "PtSp" => cWeightSpec (O := AOps) (extractPtPrfIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS
+local notation "FlatCoinSp" => flatCWeightSpec (O := AOps) (coinOnlyIface ℓ Pt)
+  (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) Empty.elim
+local notation "FlatPtSp" => flatCWeightSpec (O := AOps) (extractPtPrfIface ℓ Pt)
+  (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) (fun _ => 113708)
 local notation "PrgM" => prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
 local notation "PrfM" => prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
 
@@ -1081,6 +1717,17 @@ private theorem astCompM_compCoinToPrf_cw
     astCompM (cWeightSpec (extractPtPrfIface ℓ Pt) opM opW sW qW) (compCoinToPrf c) =
       astCompM (cWeightSpec (coinOnlyIface ℓ Pt) opM opW sW Empty.elim) c := by
   rw [← cWeightForm_eq_ast, ← cWeightForm_eq_ast]; exact cWeight_compCoinToPrf opM opW sW qW c
+
+private theorem astCompM_compCoinToPrf_flatCW
+    ⦃Γ : List (Ty ASig)⦄ ⦃t : Ty ASig⦄ (c : Comp AOps (coinOnlyIface ℓ Pt) Γ t) :
+    astCompM FlatPtSp (compCoinToPrf c) = astCompM FlatCoinSp c := by
+  rw [← cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS
+      (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) (fun _ => 113708)
+      (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (ptQWSharp_flat_eq C K Dh encPt encT decT lam),
+    ← cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM Empty.elim
+      (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) Empty.elim
+      (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+  exact astCompM_compCoinToPrf_cw sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS c
 
 private theorem astCompM_compCoinToPrf_lit
     ⦃Γ : List (Ty ASig)⦄ ⦃t : Ty ASig⦄ (c : Comp AOps (coinOnlyIface ℓ Pt) Γ t) :
@@ -1097,7 +1744,7 @@ local macro "spk_ast_run" sp:term "," spE:term : tactic =>
     have _ := astExprM_renExpr $sp; have _ := astCompM_renComp $sp
     have _ := astExprM_renExpr $spE; have _ := astCompM_renComp $spE
     have _ := astExprM_wk1Expr $spE; have _ := astCompM_wk1Comp $spE
-    auto_ast))
+    fast_ast))
 
 local macro "hop2_ast_run" sp:term "," spC:term : tactic =>
   `(tactic| (
@@ -1113,14 +1760,13 @@ local macro "hop2_ast_run" sp:term "," spC:term : tactic =>
     have _ := astCompM_renComp (liftE2ESpec _ rfl $sp)
     have _ := astExprM_renExpr (liftE2ESpec _ rfl $spC)
     have _ := astCompM_renComp (liftE2ESpec _ rfl $spC)
-    auto_ast))
+    fast_ast))
 
 local macro "hop2_cw_go" sp:term : tactic =>
   `(tactic| (
-    have _ := fun {Δ t} c => astCompM_compCoinToPrf_cw (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-      (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS (Γ := Δ) (t := t) c
-    hop2_ast_run $sp, CoinSp))
+    have _ := fun {Δ t} c => astCompM_compCoinToPrf_flatCW (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
+      (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ) (t := t) c
+    hop2_ast_run $sp, FlatCoinSp))
 
 local macro "hop2_lit_go" sp:term : tactic =>
   `(tactic| (
@@ -1202,16 +1848,22 @@ private theorem epoch0Init_sharp_cw_le (idA idB : IdentityKey) :
       (Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Prog.initEpoch0GsTrackC
         (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB) ≤ 14000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
-  spk_ast_run CoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl CoinSp)
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+  spk_ast_run FlatCoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl FlatCoinSp)
 
 private theorem unifInit_sharp_cw_le (idA idB : IdentityKey) :
     sharpCW sharpSampM Empty.elim
       (Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Init.initEpoch0GsTrackC
         (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
         (decT := decT) (lam := lam) idA idB) ≤ 14000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
-  spk_ast_run CoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl CoinSp)
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+  spk_ast_run FlatCoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl FlatCoinSp)
 
 set_option maxRecDepth 4096 in
 private theorem epoch0Handle_sharp_cw_le (q Δ qep : ℕ) :
@@ -1220,23 +1872,33 @@ private theorem epoch0Handle_sharp_cw_le (q Δ qep : ℕ) :
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q Δ qep
         (Γ := [Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Step.epoch0HaltedStTy ℓ Pt,
           liftTy (Pt := Pt) smQT]) .v0 .v1) ≤ 245000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
-  spk_ast_run CoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl CoinSp)
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+  spk_ast_run FlatCoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl FlatCoinSp)
 
 set_option maxRecDepth 4096 in
 private theorem unifHandle_sharp_cw_le (q Δ qep : ℕ) :
     sharpCW sharpSampM Empty.elim
       (r1OracleStepTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q Δ qep) ≤ 200000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
-  spk_ast_run CoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl CoinSp)
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+  spk_ast_run FlatCoinSp, (liftE2ESpec (coinOnlyIface ℓ Pt) rfl FlatCoinSp)
 
 set_option maxRecDepth 4096 in
 private theorem spkStepHaltedC_sharp_cw_le (q qep : ℕ) :
     sharpCW sharpSampM PtQWS (spkStepHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q qep) ≤
       318000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
-  spk_ast_run PtSp, (liftE2ESpec (extractPtPrfIface ℓ Pt) rfl PtSp)
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat (fun _ => 113708)
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq
+    (ptQWSharp_flat_eq C K Dh encPt encT decT lam)]
+  spk_ast_run FlatPtSp, (liftE2ESpec (extractPtPrfIface ℓ Pt) rfl FlatPtSp)
 
 set_option maxRecDepth 4096 in
 private theorem compLitW_spkStepHaltedC_le {q qep : ℕ}
@@ -1250,7 +1912,11 @@ set_option maxRecDepth 4096 in
 private theorem hop2PrgStepTrackC_sharp_cw_le (q qep j : ℕ) :
     sharpCW sharpSampM Empty.elim (hop2StepTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) PrgM q qep j) ≤ 818000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]; hop2_cw_go CoinSp
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+  hop2_cw_go FlatCoinSp
 
 set_option maxRecDepth 4096 in
 private theorem compLitW_hop2PrgStepTrackC_le {q qep j : ℕ} (hbq : bits q ≤ 76)
@@ -1265,7 +1931,12 @@ set_option maxRecDepth 4096 in
 private theorem hop2PrfStepTrackC_sharp_cw_le (q qep j : ℕ) :
     sharpCW sharpSampM PtQWS (hop2StepTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) PrfM q qep j) ≤ 818000000 := by
-  dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]; hop2_cw_go PtSp
+  dsimp only [sharpCW, cWeight]
+  rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) _ _ _ _
+    (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat (fun _ => 113708)
+    (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq
+    (ptQWSharp_flat_eq C K Dh encPt encT decT lam)]
+  hop2_cw_go FlatPtSp
 
 set_option maxRecDepth 4096 in
 private theorem compLitW_hop2PrfStepTrackC_le {q qep j : ℕ} (hbq : bits q ≤ 76)
@@ -1358,7 +2029,7 @@ local macro "spk_init_ast_close" iface:term "," sp:term : tactic =>
     let sp0 := $sp
     have _ := astExprM_liftExpr (I' := $iface) rfl sp0
     have _ := astExprM_wk1Expr sp0
-    auto_ast))
+    fast_ast))
 
 /-- **Sharp raw static cap** (`360M` bits, `610k` instrs) for `epoch0Red`. -/
 theorem epoch0Red_raw_cap :
@@ -1383,7 +2054,11 @@ theorem epoch0Red_raw_cap :
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q) :
         Comp AOps (coinOnlyIface ℓ Pt)
           [Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Step.epoch0HaltedStTy ℓ Pt, .bool] .bool) ≤ 1000000 := by
-    dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]; auto_ast
+    dsimp only [sharpCW, cWeight]
+    rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+      (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+      (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+    fast_ast
   have := epoch0Init_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam defaultIdKey defaultIdKey
   have := epoch0Handle_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q (2 + 1) (qepClamp qep q)
   rw [hEqR]; dsimp only [epoch0DistinguisherProgHaltedReal]; omega
@@ -1425,7 +2100,11 @@ theorem uniformStartRed_raw_cap :
       (.ret (uniformStartHaltedFinishE C K Dh encPt encT decT lam ℓ) :
         Comp AOps (coinOnlyIface ℓ Pt)
           [Computational.Proofs.Game.PromotedCostedReds.HaltedUniformEpoch0Init.sessionHaltedStTy ℓ Pt, .bool] .bool) ≤ 500000 := by
-    dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]; auto_ast
+    dsimp only [sharpCW, cWeight]
+    rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+      (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+      (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+    fast_ast
   have := unifInit_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam defaultIdKey defaultIdKey
   have := unifHandle_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q (2 + 1) (qepClamp qep q)
   rw [hEqR]; dsimp only [uniformStartRedHaltedReal]; omega
@@ -1465,12 +2144,22 @@ theorem spkLeakRed_raw_cap :
   · refine_dyn_patch_pt false, R₀, hInst
     have hI : sharpCW sharpSampM PtQWS
         (spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT defaultIdKey defaultIdKey lam) ≤ 9800000 := by
-      dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
+      dsimp only [sharpCW, cWeight]
+      rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) _ _ _ _
+        (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat (fun _ => 113708)
+        (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq
+        (ptQWSharp_flat_eq C K Dh encPt encT decT lam)]
       spk_init_ast_close (extractPtPrfIface ℓ Pt),
-        (cWeightSpec (O := AOps) (extractPtPrfIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS)
+        (flatCWeightSpec (O := AOps) (extractPtPrfIface ℓ Pt)
+          (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) (fun _ => 113708))
     have hFin : sharpCW sharpSampM PtQWS (spkLeakRedRInProgHaltedReal (Pt := Pt) C K Dh encPt
         encT decT defaultIdKey defaultIdKey lam ℓ q (qepClamp qep q)).finish ≤ 500000 := by
-      dsimp only [spkLeakRedRInProgHaltedReal, sharpCW, cWeight]; rw [cWeightForm_eq_ast]; auto_ast
+      dsimp only [spkLeakRedRInProgHaltedReal, sharpCW, cWeight]
+      rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) _ _ _ _
+        (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat (fun _ => 113708)
+        (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq
+        (ptQWSharp_flat_eq C K Dh encPt encT decT lam)]
+      fast_ast
     have := spkStepHaltedC_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q (qepClamp qep q)
     rw [hEqR]; dsimp only [spkLeakRedRInProgHaltedReal] at hFin ⊢; omega
   · dsimp only [dynSpkLeakRedTier1]; rw [dynPatchInitOnlyRed_compLitW_eq R₀ hInst, hEqR]
@@ -1481,7 +2170,7 @@ theorem spkLeakRed_raw_cap :
     have := compLitW_spkStepHaltedC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam hbq hbc hbc1
     have hF : compLitW (spkLeakRedRInProgHaltedReal (Pt := Pt) C K Dh encPt encT decT
         defaultIdKey defaultIdKey lam ℓ q (qepClamp qep q)).finish ≤ 100 := by
-      dsimp only [spkLeakRedRInProgHaltedReal]; rw [compLitW_eq_ast]; auto_ast
+      dsimp only [spkLeakRedRInProgHaltedReal]; rw [compLitW_eq_ast]; fast_ast
     dsimp only [spkLeakRedRInProgHaltedReal] at hF ⊢; omega
 
 /-- **Sharp raw static cap** (`832M` bits, `1,915k` instrs) for `hop2PrgRedK j`. -/
@@ -1508,13 +2197,21 @@ theorem hop2PrgRedK_raw_cap {j : ℕ} (hj : j < spkSwapHybridCount) :
     have hI : sharpCW sharpSampM Empty.elim ((prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
         (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)).embedCoin
         (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT defaultIdKey defaultIdKey lam j)) ≤ 10000000 := by
-      dsimp only [prgCoinMode, sharpCW, cWeight]; rw [cWeightForm_eq_ast]
+      dsimp only [prgCoinMode, sharpCW, cWeight]
+      rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+        (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+        (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
       spk_init_ast_close (coinOnlyIface ℓ Pt),
-        (cWeightSpec (O := AOps) (coinOnlyIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM Empty.elim)
+        (flatCWeightSpec (O := AOps) (coinOnlyIface ℓ Pt)
+          (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) Empty.elim)
     have := hop2PrgStepTrackC_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q (qepClamp qep q) j
     have hFin : sharpCW sharpSampM Empty.elim (spkHop2PrgProgHaltedReal (Pt := Pt) C K Dh encPt
         encT decT defaultIdKey defaultIdKey lam ℓ q (qepClamp qep q) j).finish ≤ 500000 := by
-      dsimp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed, sharpCW, cWeight]; rw [cWeightForm_eq_ast]; auto_ast
+      dsimp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed, sharpCW, cWeight]
+      rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (coinOnlyIface ℓ Pt) _ _ _ _
+        (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat Empty.elim
+        (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq (fun g => g.elim)]
+      fast_ast
     rw [hEqR]; dsimp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed] at hFin ⊢; omega
   · dsimp only [dynHop2PrgRedKTier1]; rw [dynPatchInitOnlyRed_compLitW_eq R₀ hInst, hEqR]
     have hI : compLitW ((prgCoinMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -1525,7 +2222,7 @@ theorem hop2PrgRedK_raw_cap {j : ℕ} (hj : j < spkSwapHybridCount) :
     have := compLitW_hop2PrgStepTrackC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam hbq hbq1 hbc hbc1 hbj
     have hF : compLitW (spkHop2PrgProgHaltedReal (Pt := Pt) C K Dh encPt encT decT
         defaultIdKey defaultIdKey lam ℓ q (qepClamp qep q) j).finish ≤ 100 := by
-      dsimp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed]; rw [compLitW_eq_ast]; auto_ast
+      dsimp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed]; rw [compLitW_eq_ast]; fast_ast
     dsimp only [spkHop2PrgProgHaltedReal, hop2GameTrackRed] at hF ⊢; omega
 
 /-- **Sharp raw static cap** (`832M` bits, `1,915k` instrs) for `hop2PrfRedK j`. -/
@@ -1551,17 +2248,28 @@ theorem hop2PrfRedK_raw_cap {j : ℕ} (hj : j < spkSwapHybridCount) :
   · refine_dyn_patch_pt true, R₀, hInst
     have hI : sharpCW sharpSampM PtQWS
         (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT defaultIdKey defaultIdKey lam j) ≤ 10200000 := by
-      dsimp only [sharpCW, cWeight]; rw [cWeightForm_eq_ast]
-      let sp := cWeightSpec (O := AOps) (extractPtPrfIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS
-      let spC := cWeightSpec (O := AOps) (coinOnlyIface ℓ Pt) sharpOpMacroLDyn sharpOpWCap sharpSampM Empty.elim
-      have _ := astCompM_compCoinToPrf_cw (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) sharpOpMacroLDyn sharpOpWCap sharpSampM PtQWS
+      dsimp only [sharpCW, cWeight]
+      rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) _ _ _ _
+        (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat (fun _ => 113708)
+        (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq
+        (ptQWSharp_flat_eq C K Dh encPt encT decT lam)]
+      let sp := flatCWeightSpec (O := AOps) (extractPtPrfIface ℓ Pt)
+        (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) (fun _ => 113708)
+      let spC := flatCWeightSpec (O := AOps) (coinOnlyIface ℓ Pt)
+        (sharpOpCWFlat C K Dh encPt encT decT lam) (sharpSampCWFlat (ℓ := ℓ) (Pt := Pt)) Empty.elim
+      have _ := fun {Δ t} c => astCompM_compCoinToPrf_flatCW (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ) (t := t) c
       have _ := astCompM_wk1Comp sp; have _ := astExprM_renExpr sp; have _ := astCompM_renComp sp
       have _ := astExprM_renExpr spC; spk_init_ast_close (coinOnlyIface ℓ Pt), spC
     have := hop2PrfStepTrackC_sharp_cw_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam q (qepClamp qep q) j
     have hFin : sharpCW sharpSampM PtQWS (spkHop2PrfProgHaltedReal (Pt := Pt) C K Dh encPt
         encT decT defaultIdKey defaultIdKey lam ℓ q (qepClamp qep q) j).finish ≤ 500000 := by
-      dsimp only [spkHop2PrfProgHaltedReal, hop2GameTrackRed, sharpCW, cWeight]; rw [cWeightForm_eq_ast]; auto_ast
+      dsimp only [spkHop2PrfProgHaltedReal, hop2GameTrackRed, sharpCW, cWeight]
+      rw [cWeightForm_eq_ast, cWeightSpec_eq_flat (extractPtPrfIface ℓ Pt) _ _ _ _
+        (sharpOpCWFlat C K Dh encPt encT decT lam) sharpSampCWFlat (fun _ => 113708)
+        (sharpOpCWFlat_eq C K Dh encPt encT decT lam) sharpSampCWFlat_eq
+        (ptQWSharp_flat_eq C K Dh encPt encT decT lam)]
+      fast_ast
     rw [hEqR]; dsimp only [spkHop2PrfProgHaltedReal, hop2GameTrackRed] at hFin ⊢; omega
   · dsimp only [dynHop2PrfRedKTier1]; rw [dynPatchInitOnlyRed_compLitW_eq R₀ hInst, hEqR]
     have hI : compLitW (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT
@@ -1569,14 +2277,14 @@ theorem hop2PrfRedK_raw_cap {j : ℕ} (hj : j < spkSwapHybridCount) :
       rw [compLitW_eq_ast]
       let sp := litWSpec (atomicSig ℓ Pt) AOps (extractPtPrfIface ℓ Pt)
       let spC := litWSpec (atomicSig ℓ Pt) AOps (coinOnlyIface ℓ Pt)
-      have _ := astCompM_compCoinToPrf_lit (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      have _ := fun {Δ t} c => astCompM_compCoinToPrf_lit (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Δ) (t := t) c
       have _ := astCompM_wk1Comp sp; have _ := astExprM_renExpr sp; have _ := astCompM_renComp sp
       have _ := astExprM_renExpr spC; spk_init_ast_close (coinOnlyIface ℓ Pt), spC
     have := compLitW_hop2PrfStepTrackC_le (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam hbq hbq1 hbc hbc1 hbj
     have hF : compLitW (spkHop2PrfProgHaltedReal (Pt := Pt) C K Dh encPt encT decT
         defaultIdKey defaultIdKey lam ℓ q (qepClamp qep q) j).finish ≤ 100 := by
-      dsimp only [spkHop2PrfProgHaltedReal, hop2GameTrackRed]; rw [compLitW_eq_ast]; auto_ast
+      dsimp only [spkHop2PrfProgHaltedReal, hop2GameTrackRed]; rw [compLitW_eq_ast]; fast_ast
     dsimp only [spkHop2PrfProgHaltedReal, hop2GameTrackRed] at hF ⊢; omega
 
 omit hW in

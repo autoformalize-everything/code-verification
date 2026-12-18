@@ -62,6 +62,7 @@ abbrev armv8Decrypt15Atom : AtomSep.ObjLink.CodeAtom :=
 /-- Short alias for the monomorphized `aes::armv8::encdec::decrypt_par::<15, U17>` code atom. -/
 abbrev armv8DecryptPar17Atom : AtomSep.ObjLink.CodeAtom :=
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec11decrypt_parKjf_INtNtCsiLq4j3OfiVB_7typenum4uint4UIntIBT_IBT_IBT_IBT_NtBV_5UTermNtNtBX_3bit2B1ENtB1W_2B0EB29_EB29_EB1U_EECs9gJywVhUl3q_13signal_cryptoAtom
+#derive_code_word_tree armv8DecryptPar17Atom
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C : SepProp} {φ : Prop} {R : SepProp} {post : BitVec 64 → SepProp}

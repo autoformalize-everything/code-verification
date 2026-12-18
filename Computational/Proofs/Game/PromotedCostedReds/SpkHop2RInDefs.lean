@@ -1806,20 +1806,24 @@ theorem hop2SendHalfSomeC_eval
   let tOuter : Ty ASig := .prod (hop2ChallTy ℓ Pt) (.prod .nat PtT)
   let ρ1 : Env ([tOuter] ++ Γ) := .cons (chall, (j, Q')) ρ
   rw [comp_eval_ite, show (sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) .ptIsZero (.snd (.snd .v0))).eval ρ1 = decide (Q' = 0) from rfl]
+      (decT := decT) (lam := lam) .ptIsZero (.snd (.snd .v0))).eval ρ1 = decide (Q' = 0) by
+    simp only [eval_sGroupOp, ReductionDsl.AtomicGroupOp.eval, Expr.eval, Expr.v0]; rfl]
   by_cases hQ0 : Q' = 0
-  · simp [hQ0, comp_eval_ret, Expr.eval]
+  · simp only [hQ0, decide_true, ↓reduceIte, comp_eval_ret, Expr.eval]
   · simp only [hQ0, decide_false, Bool.false_eq_true, ↓reduceIte]
     rw [comp_eval_ite, show (Expr.lt (.fst (.snd (Expr.v0 (O := AOps)))) (.nat k)).eval ρ1 = decide (j < k) from rfl]
     by_cases hlt : j < k
     · simp only [hlt, decide_true, ↓reduceIte, comp_eval_bind,
         hM.embedCoin_eq, compCoinToPrf_eval_eq_liftM, draw256Coin_eval, hop2Unif]
       exact bind_congr fun _ => by
-        simp only [comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_sPureOp]; rfl
+        simp only [comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Env.get, eval_sPureOp,
+          ReductionDsl.AtomicPureOp.eval]
     · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
       rw [comp_eval_ite, show (Expr.eqN (.fst (.snd (Expr.v0 (O := AOps)))) (.nat k)).eval ρ1 = decide (j = k) from rfl]
       by_cases heqk : j = k
-      · subst heqk; simp only [comp_eval_ret, Expr.eval, Expr.v0, Env.get, eval_sPureOp]; rfl
+      · subst heqk
+        simp only [decide_true, ↓reduceIte, comp_eval_ret, Expr.eval, Expr.v0, Env.get, eval_sPureOp,
+          ReductionDsl.AtomicPureOp.eval]
       · simp only [heqk, decide_false, Bool.false_eq_true, ↓reduceIte, comp_eval_bind]
         have hstep := hM.stepC_eval (.fst (.fst .v0)) (.snd (.snd .v0)) ρ1
         rw [show (Expr.fst (.fst (Expr.v0 (O := AOps)))).eval ρ1 = chall.1 from rfl,
@@ -2410,7 +2414,23 @@ private theorem cost_hop2StepC_tight {ι : Type} {T : OracleSpec ι} {I : Iface 
   dsimp only [hooks, coins, CoinI] at htr hch hcr
   simp only [hop2StepC, Comp.cost, M.embedCoin_cost, wk1Comp_cost, stMk, stS, stGs, stAux, stChall,
     Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6, hb3] at htr hch hcr ⊢
-  bound_solve
+  have hArith : ∀ {ctr cch cdl cij ccr qℓ bqep bqep1 bk : ℕ},
+      ctr ≤ 1 + 1 + (1 + 1) + 69000 + 10 * (qℓ + 1) + 135 * q + 2 * 2 + bqep →
+      cch ≤ 1 + 1 + (1 + 1) + 69200 + 10 * (qℓ + 1) + 135 * q + 3 * 2 + bqep →
+      cdl ≤ 5112000 + 12 * (qℓ + 1) + 790 * q + 3 * bk →
+      cij ≤ 5113000 + 14 * (qℓ + 1) + 1010 * q + 3 * bqep1 + 3 * bk →
+      ccr ≤ 1 + 1 + (1 + 1) + 75 * q + 550 →
+      1 + max (1 + 1 + 1 + 1 + 1 + 1 + (ctr + (1 + 1 + (1 + 1 + (1 + 1 + (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1) + 1) + 1) + 1) + 1 + 1) + 1) + 1)
+        (1 + max (1 + 1 + 1 + 1 + 1 + 1 + (cch + (1 + 1 + (1 + 1 + (1 + 1 + (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1) + 1) + 1) + 1) + 1 + 1) + 1) + 1)
+          (1 + max (1 + 1 + 1 + 1 + cdl + 1)
+            (1 + max (1 + 1 + 1 + 1 + cij + 1)
+              (1 + 1 + 1 + 1 + 1 + 1 + (ccr + (1 + 1 + (1 + 1 + (1 + 1 + (1 + 1 + 1 + 1 + (1 + 1 + 1 + 1) + 1) + 1) + 1) + 1 + 1) + 1) + 1) + 1) + 1) + 1) + 1 ≤
+      5115000 + 14 * (qℓ + 1) + 1015 * q + bqep + 3 * bqep1 + 3 * bk := by
+    intro _ _ _ _ _ _ _ _ _ h1 h2 h3 h4 h5
+    clear * - h1 h2 h3 h4 h5
+    simp only [Nat.reduceAdd, add_max, max_add, max_le_iff]
+    and_intros <;> omega
+  exact hArith htr hch hdl hij hcr
 
 private theorem cost_hop2InitBodyC_tight (k : ℕ) :
     (hop2InitBodyC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 65000 := by
@@ -2450,11 +2470,16 @@ private theorem hop2_totalCost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : Ifa
     have hb1 : bits qep ≤ bits qep' := bits_mono hqep
     have hb2 : bits (qep + 1) ≤ bits qep' + 1 := (bits_succ_le qep).trans (Nat.add_le_add_right hb1 1)
     have hbk : bits k ≤ 4 := (bits_mono (by bound_solve : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-    have hmul : q * max 1 (Rreal.handle.cost + 16) ≤ q * (5560000 + 1015 * q + 4 * bits qep') :=
-      Nat.mul_le_mul_left q (by rw [hhandle_eq]; bound_solve)
+    have hstep_r : Rreal.handle.cost ≤
+        5115000 + 14 * (ℓ / 32 + 1) + 1015 * q + bits qep + 3 * bits (qep + 1) + 3 * bits k :=
+      hhandle_eq.symm ▸ hstep
+    dsimp only [CostedReduction.totalCost]; rw [hu]
+    generalize Rreal.handle.cost = cHandle at hstep_r ⊢
+    have hmul : q * max 1 (cHandle + 16) ≤ q * (5560000 + 1015 * q + 4 * bits qep') :=
+      Nat.mul_le_mul_left q (by bound_solve)
     have hbud := SpkLeakRedRInDefs.session_cost_le_spkTier1Budget q qep' 65100 100 5560000 1015 4
       (by decide) (by decide) (by decide) (by decide) (by decide)
-    dsimp only [CostedReduction.totalCost]; rw [hu]; bound_solve
+    exact (Nat.add_le_add (Nat.add_le_add hinit hmul) hfin).trans hbud
   · have hbud := SpkLeakRedRInDefs.session_cost_le_spkTier1Budget q qep' 6 0 24 0 0
       (by decide) (by decide) (by decide) (by decide) (by decide)
     dsimp only [dummyBoolSessionRed, CostedReduction.totalCost, Comp.cost, Expr.cost]

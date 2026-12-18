@@ -77,6 +77,7 @@ abbrev decapsulateNeonAtom : CodeAtom :=
 
 /-- Relocation-free `772`-byte `rej_uniform` sub-atom (`idx = 101`). -/
 @[expose] def rejEncDecSubAtom : CodeAtom := subAtom 101 rejEncDecBytes
+#derive_code_word_tree rejEncDecSubAtom
 
 theorem rejEncDecSubAtom_bytes_len : rejEncDecSubAtom.bytes.length = 772 := by decide +kernel
 private theorem e1_len : encapsulate1SerializedAtom.bytes.length = 31732 := by decide +kernel

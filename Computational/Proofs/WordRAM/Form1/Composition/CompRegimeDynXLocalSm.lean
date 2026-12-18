@@ -859,6 +859,32 @@ private theorem exprDepthLt_liftE2EExpr :
     simp_all [liftE2EExpr, exprDepthLt, varLt_liftVar, exprDepthLt_castExprTy]
 
 omit S in
+private theorem exprNoOps_lfE :
+    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr (EOps ℓ MP) Γ t),
+      exprNoOps e = true → exprNoOps (LfE e) = true := by
+  intro _ _ e; induction e with
+  | op _ _ => intro h; cases h
+  | _ => intro h; simp_all [liftE2EExpr, exprNoOps, OpFreeExpr]
+
+omit S in
+private theorem letE_lift_eval_work_eq' {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
+    (xE : Expr (EOps ℓ MP) Γ a) (bodyE : Expr (EOps ℓ MP) (a :: Γ) b)
+    (ρ₁ ρ₂ : Env (liftCtx (Pt := Pt) Γ))
+    (hxEv : (LfE xE).eval ρ₁ = (LfE xE).eval ρ₂)
+    (hxWk : exprWork w (LfE xE) ρ₁ = exprWork w (LfE xE) ρ₂)
+    (hbDepth : exprDepthLt 1 bodyE = true) :
+    (LfE (.letE xE bodyE)).eval ρ₁ = (LfE (.letE xE bodyE)).eval ρ₂ ∧
+    exprWork w (LfE (.letE xE bodyE)) ρ₁ = exprWork w (LfE (.letE xE bodyE)) ρ₂ := by
+  have hbD : exprDepthLt 1 (LfE bodyE) = true := (exprDepthLt_liftE2EExpr (MP := MP) 1 bodyE).trans hbDepth
+  change (LfE bodyE).eval (.cons ((LfE xE).eval ρ₁) ρ₁) = (LfE bodyE).eval (.cons ((LfE xE).eval ρ₂) ρ₂) ∧
+    exprWork w (LfE xE) ρ₁ + exprWork w (LfE bodyE) (.cons ((LfE xE).eval ρ₁) ρ₁) =
+    exprWork w (LfE xE) ρ₂ + exprWork w (LfE bodyE) (.cons ((LfE xE).eval ρ₂) ρ₂)
+  obtain ⟨hev, hwk⟩ := eCongD w (LfE bodyE)
+    (show EnvAgree 1 (.cons ((LfE xE).eval ρ₁) ρ₁) (.cons ((LfE xE).eval ρ₂) ρ₂) from ⟨hxEv, trivial⟩) hbD
+  exact ⟨hev, congrArg₂ Nat.add hxWk hwk⟩
+
+omit S in
 private theorem letE_lift_eval_work_eq {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
     (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
     (xE : Expr (EOps ℓ MP) Γ a) (bodyE : Expr (EOps ℓ MP) (a :: Γ) b)
@@ -866,13 +892,53 @@ private theorem letE_lift_eval_work_eq {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (
     (hxEv : (LfE xE).eval ρ₁ = (LfE xE).eval ρ₂)
     (hxNo : exprNoOps (LfE xE) = true) (hbDepth : exprDepthLt 1 bodyE = true) :
     (LfE (.letE xE bodyE)).eval ρ₁ = (LfE (.letE xE bodyE)).eval ρ₂ ∧
-    exprWork w (LfE (.letE xE bodyE)) ρ₁ = exprWork w (LfE (.letE xE bodyE)) ρ₂ := by
-  have hbD : exprDepthLt 1 (LfE bodyE) = true := (exprDepthLt_liftE2EExpr (MP := MP) 1 bodyE).trans hbDepth
-  change (LfE bodyE).eval (.cons ((LfE xE).eval ρ₁) ρ₁) = (LfE bodyE).eval (.cons ((LfE xE).eval ρ₂) ρ₂) ∧
-    exprWork w (LfE xE) ρ₁ + exprWork w (LfE bodyE) (.cons ((LfE xE).eval ρ₁) ρ₁) =
-    exprWork w (LfE xE) ρ₂ + exprWork w (LfE bodyE) (.cons ((LfE xE).eval ρ₂) ρ₂)
-  rw [eZ w _ ρ₁ hxNo, eZ w _ ρ₂ hxNo, Nat.zero_add, Nat.zero_add]
-  exact eCongD w _ (show EnvAgree 1 _ _ from ⟨hxEv, trivial⟩) hbD
+    exprWork w (LfE (.letE xE bodyE)) ρ₁ = exprWork w (LfE (.letE xE bodyE)) ρ₂ :=
+  letE_lift_eval_work_eq' w xE bodyE ρ₁ ρ₂ hxEv ((eZ w _ ρ₁ hxNo).trans (eZ w _ ρ₂ hxNo).symm) hbDepth
+
+private theorem scrubPost_lfE_inl {Γ : List (Ty (e2eSig ℓ))}
+    (x : Expr (EOps ℓ MP) Γ (.prod (SpecLemmas.Reductions.E2E.CompositionCostedTables.smRT
+      SpecLemmas.Reductions.E2E.CompositionCostedTables.GhostStT)
+      (Computational.Proofs.E2E.Dsl.M3Interfaces.e2eDrvStateTy S ℓ)))
+    (ρ₁ ρ₂ : Env (liftCtx (Pt := Pt) Γ)) :
+    ScrubPost ((LfE (.inl x : Expr (EOps ℓ MP) Γ (prepLocalSmOutTy S ℓ))).eval ρ₁)
+      ((LfE (.inl x : Expr (EOps ℓ MP) Γ (prepLocalSmOutTy S ℓ))).eval ρ₂) :=
+  Or.inl ⟨(LfE x).eval ρ₁, (LfE x).eval ρ₂, rfl, rfl⟩
+
+omit S in
+private theorem ite_not_caseOpt_oob {Γ : List (Ty (e2eSig ℓ))} {a u : Ty (e2eSig ℓ)}
+    (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
+    (cE : Expr (EOps ℓ MP) Γ .bool) (getE : Expr (EOps ℓ MP) Γ (.opt a))
+    (earlyE : Expr (EOps ℓ MP) Γ u) (restE : Expr (EOps ℓ MP) (a :: Γ) u)
+    (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hc : (LfE cE).eval ρ = true ∧ exprWork w (LfE cE) ρ = 0)
+    (hg : (LfE getE).eval ρ = none ∧ exprWork w (LfE getE) ρ = 0)
+    (he : exprNoOps (LfE earlyE) = true) :
+    (LfE (.ite (.not cE) earlyE (.caseOpt getE earlyE restE))).eval ρ = (LfE earlyE).eval ρ ∧
+    exprWork w (LfE (.ite (.not cE) earlyE (.caseOpt getE earlyE restE))) ρ = 0 := by
+  change (if !((LfE cE).eval ρ) then (LfE earlyE).eval ρ
+      else (Expr.caseOpt (LfE getE) (LfE earlyE) (LfE restE)).eval ρ) = _ ∧
+    exprWork w (LfE cE) ρ + max (exprWork w (LfE earlyE) ρ)
+      (exprWork w (Expr.caseOpt (LfE getE) (LfE earlyE) (LfE restE)) ρ) = 0
+  rw [hc.1, hc.2, eZ w _ ρ he, (cOptEW w _ _ _ ρ).1, (cOptEW w _ _ _ ρ).2, hg.1, hg.2, eZ w _ ρ he]
+  exact ⟨rfl, rfl⟩
+
+omit S in
+private theorem letE_caseOpt_none_oob {Γ : List (Ty (e2eSig ℓ))} {a b u : Ty (e2eSig ℓ)}
+    (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
+    (argE : Expr (EOps ℓ MP) Γ a) (getE : Expr (EOps ℓ MP) (a :: Γ) (.opt b))
+    (nE : Expr (EOps ℓ MP) (a :: Γ) u) (sE : Expr (EOps ℓ MP) (b :: a :: Γ) u)
+    (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hArgNo : exprNoOps (LfE argE) = true)
+    (hg : (LfE getE).eval (.cons ((LfE argE).eval ρ) ρ) = none ∧
+      exprWork w (LfE getE) (.cons ((LfE argE).eval ρ) ρ) = 0)
+    (hnNo : exprNoOps (LfE nE) = true) :
+    (LfE (.letE argE (.caseOpt getE nE sE))).eval ρ = (LfE nE).eval (.cons ((LfE argE).eval ρ) ρ) ∧
+    exprWork w (LfE (.letE argE (.caseOpt getE nE sE))) ρ = 0 := by
+  change (Expr.caseOpt (LfE getE) (LfE nE) (LfE sE)).eval (.cons ((LfE argE).eval ρ) ρ) = _ ∧
+    exprWork w (LfE argE) ρ + exprWork w (Expr.caseOpt (LfE getE) (LfE nE) (LfE sE)) (.cons ((LfE argE).eval ρ) ρ) = 0
+  rw [eZ w _ ρ hArgNo, Nat.zero_add, (cOptEW w _ _ _ _).1, (cOptEW w _ _ _ _).2,
+    hg.1, hg.2, eZ w _ _ hnNo]
+  exact ⟨rfl, rfl⟩
 
 private theorem ite_lift_scrub_step {Γ : List (Ty (e2eSig ℓ))}
     (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
@@ -949,36 +1015,22 @@ private theorem prepLocalSm_lift_oob (MP : MPA ℓ Pt)
         (P := MP.P) (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT)
         qSt nC nP)) (.cons (drv, (ix, sq)) .nil) = 0 := by
   let ρ0 : Env (liftCtx (Pt := Pt) [pSmInT S ℓ]) := .cons (drv, (ix, sq)) .nil
-  let eC := LfE (drvInstCleanDrvStateE (S := S) (ℓ := ℓ)
+  let eC := drvInstCleanDrvStateE (S := S) (ℓ := ℓ)
     (P := MP.P) (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT)
     (Γ := [pSmInT S ℓ]) qSt nC (.fst (.fst (.snd (.snd (.fst .v0)))))
-    (.fst (.snd (.snd (.snd (.fst .v0))))) (.fst (.snd (.snd (.snd (.snd (.fst .v0)))))) (.fst (.snd .v0)))
-  have hClean : eC.eval ρ0 = true ∧ exprWork w eC ρ0 = 0 := by
-    let TArg := Ty.prod (.list (.prod (FinT S.N_id) (FinT S.N_recv)))
-      (.prod (.list (eMInstT S ℓ)) (.prod (.list (eIMetaT S ℓ)) .nat))
-    let eArg : Expr (KO ℓ MP) _ _ := LfE (Expr.pair (.fst (.fst (.snd (.snd (.fst .v0)))))
-      (.pair (.fst (.snd (.snd (.snd (.fst .v0)))))
-        (.pair (.fst (.snd (.snd (.snd (.snd (.fst .v0)))))) (.fst (.snd .v0)))) :
-      Expr (EOps ℓ MP) [pSmInT S ℓ] TArg)
-    let eGet1 := LfE (listGetOptE qSt (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero)))) :
-      Expr (EOps ℓ MP) [TArg, pSmInT S ℓ] _)
-    let ρ_args : Env (liftCtx (Pt := Pt) [TArg, pSmInT S ℓ]) :=
-      .cons (drv.2.2.1.1, (drv.2.2.2.1, (drv.2.2.2.2.1, ix))) ρ0
-    have hg1 := listGetOptE_lift_oob (Pt := Pt) (MP := MP)
-      qSt (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero)))) rfl rfl w ρ_args hOob
-    change (Expr.caseOpt eGet1 (.bool true) _).eval ρ_args = true ∧
-      exprWork w eArg ρ0 + exprWork w (Expr.caseOpt eGet1 (.bool true) _) ρ_args = 0
-    rw [eZ w eArg ρ0 rfl, Nat.zero_add, (cOptEW w eGet1 (.bool true) _ ρ_args).1,
-      (cOptEW w eGet1 (.bool true) _ ρ_args).2, hg1.1, hg1.2]; exact ⟨rfl, rfl⟩
+    (.fst (.snd (.snd (.snd (.fst .v0))))) (.fst (.snd (.snd (.snd (.snd (.fst .v0)))))) (.fst (.snd .v0))
+  have hClean : (LfE eC).eval ρ0 = true ∧ exprWork w (LfE eC) ρ0 = 0 := by
+    dsimp only [eC]; unfold drvInstCleanDrvStateE eLet
+    exact letE_caseOpt_none_oob w _ _ (.bool true) _ ρ0 rfl
+      (listGetOptE_lift_oob (Pt := Pt) (MP := MP) qSt (.fst (.snd .v0)) (.snd (.snd (.snd .v0))) rfl rfl w _ hOob)
+      rfl
   have hgTop := listGetOptE_lift_oob (Pt := Pt) (MP := MP) (Γ := [pSmInT S ℓ])
     qSt (.fst (.snd (.snd (.snd (.fst .v0))))) (.fst (.snd .v0)) rfl rfl w ρ0 hOob
-  let early0 := LfE (.inl (.pair emptySmRespE (.fst .v0)) : Expr (EOps ℓ MP) [pSmInT S ℓ] (prepLocalSmOutTy S ℓ))
-  refine ⟨(LfE (.pair emptySmRespE (.fst .v0) : Expr (EOps ℓ MP) [pSmInT S ℓ] _)).eval ρ0, ?_, ?_⟩
-  · change (if !(eC.eval ρ0) then early0.eval ρ0 else (Expr.caseOpt _ early0 _).eval ρ0) = _
-    rw [hClean.1]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [(cOptEW w _ early0 _ ρ0).1, hgTop.1]; rfl
-  · change exprWork w eC ρ0 + max (exprWork w early0 ρ0) (exprWork w (Expr.caseOpt _ early0 _) ρ0) = 0
-    rw [hClean.2, eZ w early0 ρ0 rfl, (cOptEW w _ early0 _ ρ0).2, hgTop.1, hgTop.2, eZ w early0 ρ0 rfl]; rfl
+  let earlyIn : Expr (EOps ℓ MP) [pSmInT S ℓ] _ := .pair emptySmRespE (.fst .v0)
+  have hEarlyNo : exprNoOps (LfE (.inl earlyIn : Expr (EOps ℓ MP) [pSmInT S ℓ] (prepLocalSmOutTy S ℓ))) = true :=
+    exprNoOps_lfE _ (by dsimp only [earlyIn, emptySmRespE, exprNoOps, OpFreeExpr]; rfl)
+  unfold pSmE2E
+  exact ⟨(LfE earlyIn).eval ρ0, ite_not_caseOpt_oob w eC _ (.inl earlyIn) _ ρ0 hClean hgTop hEarlyNo⟩
 
 private theorem filterLocalSmQueryE_lift_eval_work_eq {Γ : List (Ty (e2eSig ℓ))}
     (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
@@ -1011,6 +1063,37 @@ private theorem drvInstClean_scrub_eq (MP : MPA ℓ Pt) (qSt nC : ℕ)
   intro ρ₁ ρ₂ eC; dsimp only [eC]; unfold drvInstCleanDrvStateE eLet
   exact letE_lift_eval_work_eq w _ _ ρ₁ ρ₂ rfl rfl rfl
 
+private theorem corrTblOfListE_lift_eval_work_eq {Γ : List (Ty (e2eSig ℓ))} (nC : ℕ)
+    (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
+    (cpE : Expr (EOps ℓ MP) Γ (.list (FinT S.N_id)))
+    {ρ₁ ρ₂ : Env (liftCtx (Pt := Pt) Γ)}
+    (hcp : (LfE cpE).eval ρ₁ = (LfE cpE).eval ρ₂)
+    (hwk : exprWork w (LfE cpE) ρ₁ = exprWork w (LfE cpE) ρ₂) :
+    (LfE (corrTblOfListE (S := S) nC cpE)).eval ρ₁ = (LfE (corrTblOfListE (S := S) nC cpE)).eval ρ₂ ∧
+    exprWork w (LfE (corrTblOfListE (S := S) nC cpE)) ρ₁ =
+      exprWork w (LfE (corrTblOfListE (S := S) nC cpE)) ρ₂ := by
+  unfold corrTblOfListE
+  let zE : Expr (EOps ℓ MP) Γ (.tbl .bool) := .tconst (.bool false)
+  let fE : Expr (EOps ℓ MP) (FinT S.N_id :: .tbl .bool :: Γ) (.tbl .bool) :=
+    .tset .v1 (Computational.Proofs.E2E.Dsl.TablesHonest.e2ePureOp (.finVal S.N_id) .v0) (.bool true)
+  have hf : ∀ x acc, (LfE fE).eval (.cons x (.cons acc ρ₁)) = (LfE fE).eval (.cons x (.cons acc ρ₂)) ∧
+      exprWork w (LfE fE) (.cons x (.cons acc ρ₁)) = exprWork w (LfE fE) (.cons x (.cons acc ρ₂)) :=
+    fun x acc => eCongD (k := 2) w (LfE fE) ⟨rfl, rfl, trivial⟩
+      ((exprDepthLt_liftE2EExpr (MP := MP) 2 fE).trans rfl)
+  change (Expr.foldrB nC (LfE cpE) (LfE zE) (LfE fE)).eval ρ₁ =
+      (Expr.foldrB nC (LfE cpE) (LfE zE) (LfE fE)).eval ρ₂ ∧
+    exprWork w (Expr.foldrB nC (LfE cpE) (LfE zE) (LfE fE)) ρ₁ =
+      exprWork w (Expr.foldrB nC (LfE cpE) (LfE zE) (LfE fE)) ρ₂
+  dsimp only [Expr.eval, exprWork]
+  rw [hcp, hwk,
+    show (LfE zE).eval ρ₁ = (LfE zE).eval ρ₂ from rfl,
+    show exprWork w (LfE zE) ρ₁ = exprWork w (LfE zE) ρ₂ from rfl,
+    show (fun x acc => (LfE fE).eval (.cons x (.cons acc ρ₁))) = _ from
+      funext fun x => funext fun acc => (hf x acc).1,
+    show (fun x acc => exprWork w (LfE fE) (.cons x (.cons acc ρ₁))) = _ from
+      funext fun x => funext fun acc => (hf x acc).2]
+  exact ⟨rfl, rfl⟩
+
 private theorem instIkACorr_scrub_eq (MP : MPA ℓ Pt) (nC nP : ℕ)
     (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
     (s : (PfxSigT S ℓ Pt).denote) (ix : ℕ) (sq : (atomicSmQT ℓ Pt).denote)
@@ -1026,18 +1109,37 @@ private theorem instIkACorr_scrub_eq (MP : MPA ℓ Pt) (nC nP : ℕ)
       Expr _ [eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ] .bool)
     eIk.eval τ₁ = eIk.eval τ₂ ∧ exprWork w eIk τ₁ = exprWork w eIk τ₂ := by
   intro τ₁ τ₂ eIk
-  let eCt := LfE (corrTblOfListE (S := S) (ℓ := ℓ) (P := MP.P) (C := MP.sp.C)
-      (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT) nC (.fst (.snd (.fst .v2))) :
-      Expr _ [eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ] (.tbl .bool))
-  have hct : eCt.eval τ₁ = eCt.eval τ₂ ∧ exprWork w eCt τ₁ = exprWork w eCt τ₂ := by
-    dsimp only [eCt]; unfold corrTblOfListE
-    dsimp only [liftE2EExpr, Expr.eval, exprWork, Expr.v2, Env.get, liftVar]; exact ⟨rfl, rfl⟩
+  have hct := corrTblOfListE_lift_eval_work_eq (S := S) (MP := MP) nC w
+    (.fst (.snd (.fst .v2))) (ρ₁ := τ₁) (ρ₂ := τ₂) rfl rfl
   dsimp only [eIk]; unfold instIkACorrListE instIkACorrTblE eLet
-  change (Expr.letE (Expr.pair _ (Expr.pair _ (Expr.pair eCt _))) _).eval τ₁ = _ ∧
-    exprWork w (Expr.letE (Expr.pair _ (Expr.pair _ (Expr.pair eCt _))) _) τ₁ = _
-  dsimp only [Expr.eval, exprWork, Nat.zero_add, Nat.add_zero]
-  rw [hct.1, hct.2]
-  exact And.imp id (congrArg₂ (· + ·) rfl) (eCongD (k := 1) w _ (by exact ⟨rfl, trivial⟩) rfl)
+  refine letE_lift_eval_work_eq' w _ _ τ₁ τ₂ ?_ ?_ rfl
+  · change (_, (_, (_, _))) = (_, (_, (_, _))); rw [hct.1]; rfl
+  · change 0 + (0 + (exprWork w _ τ₁ + 0)) = 0 + (0 + (exprWork w _ τ₂ + 0)); rw [hct.2]
+
+omit S in
+private theorem isBobRecvSmQueryE_lfE_eval_eq {Γ : List (Ty (e2eSig ℓ))}
+    (qE : Expr (EOps ℓ MP) Γ SpecLemmas.Reductions.E2E.CompositionCostedTables.smQT)
+    {ρ₁ ρ₂ : Env (liftCtx (Pt := Pt) Γ)}
+    (hq : (LfE qE).eval ρ₁ = (LfE qE).eval ρ₂) :
+    (LfE (isBobRecvSmQueryE qE)).eval ρ₁ = (LfE (isBobRecvSmQueryE qE)).eval ρ₂ := by
+  unfold isBobRecvSmQueryE Computational.Proofs.E2E.Dsl.PqxdhSimTypes.eCaseSum
+  dsimp only [liftE2EExpr, Expr.eval]
+  rw [hq]
+  rcases (LfE qE).eval ρ₂ with _ | (_ | (_ | (_ | _))) <;> rfl
+
+private theorem exprNoOps_lfE_listGetOptE {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (K : ℕ)
+    (lE : Expr (EOps ℓ MP) Γ (.list t)) (iE : Expr (EOps ℓ MP) Γ .nat)
+    (hl : exprNoOps lE = true) (hi : exprNoOps iE = true) :
+    exprNoOps (LfE (listGetOptE K lE iE)) = true :=
+  exprNoOps_lfE _ (by dsimp only [listGetOptE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, exprNoOps, OpFreeExpr]; simp only [hl, hi, Bool.and_self])
+
+omit S in
+private theorem exprNoOps_lfE_early {Γ : List (Ty (e2eSig ℓ))} {u vTy : Ty (e2eSig ℓ)}
+    (e : Expr (EOps ℓ MP) Γ u) (he : exprNoOps e = true) :
+    exprNoOps (LfE (.inl (.pair emptySmRespE e) :
+      Expr (EOps ℓ MP) Γ (.sum (.prod (SpecLemmas.Reductions.E2E.CompositionCostedTables.smRT
+        SpecLemmas.Reductions.E2E.CompositionCostedTables.GhostStT) u) vTy))) = true :=
+  exprNoOps_lfE _ (by dsimp only [emptySmRespE, exprNoOps, OpFreeExpr]; simp only [he, Bool.and_self])
 
 private theorem prepLocalSm_lift_scrub (MP : MPA ℓ Pt)
     (qSt nC nP : ℕ) (w : (o : (KO ℓ MP).Op) → ((KO ℓ MP).dom o).denote → ℕ)
@@ -1052,15 +1154,18 @@ private theorem prepLocalSm_lift_scrub (MP : MPA ℓ Pt)
   have hZ : ∀ {Δ u} (e : Expr (KO ℓ MP) Δ u) (a b : Env Δ), exprNoOps e = true →
       exprWork w e a = exprWork w e b := fun e a b h => (eZ w e a h).trans (eZ w e b h).symm
   dsimp only [eP]; unfold pSmE2E
-  refine ite_lift_scrub_step w _ _ _ ρ₁ ρ₂ ⟨congrArg Bool.not hClean.1, hClean.2⟩ rfl (Or.inl ⟨_, _, rfl, rfl⟩) ?_
+  refine ite_lift_scrub_step w _ _ _ ρ₁ ρ₂ ⟨congrArg Bool.not hClean.1, hClean.2⟩
+    (exprNoOps_lfE_early (MP := MP) _ rfl) (scrubPost_lfE_inl _ ρ₁ ρ₂) ?_
   refine cOptScrub w _ _ _ ρ₁ ρ₂
-    ⟨listGetOptE_lift_eval_eq (Pt := Pt) (MP := MP) (ρ₁ := ρ₁) (ρ₂ := ρ₂) qSt _ _ rfl rfl, hZ _ _ _ rfl⟩
-    ⟨hZ _ _ _ rfl, Or.inl ⟨_, _, rfl, rfl⟩⟩ fun d => ?_
+    ⟨listGetOptE_lift_eval_eq (Pt := Pt) (MP := MP) (ρ₁ := ρ₁) (ρ₂ := ρ₂) qSt _ _ rfl rfl,
+      hZ _ _ _ (exprNoOps_lfE_listGetOptE (MP := MP) qSt _ _ rfl rfl)⟩
+    ⟨hZ _ _ _ (exprNoOps_lfE_early (MP := MP) _ rfl), scrubPost_lfE_inl _ ρ₁ ρ₂⟩ fun d => ?_
   let δ₁ : Env (liftCtx (Pt := Pt) [eMInstT S ℓ, pSmInT S ℓ]) := .cons d ρ₁
   let δ₂ : Env (liftCtx (Pt := Pt) [eMInstT S ℓ, pSmInT S ℓ]) := .cons d ρ₂
   refine cOptScrub w _ _ _ δ₁ δ₂
-    ⟨listGetOptE_lift_eval_eq (Pt := Pt) (MP := MP) (ρ₁ := δ₁) (ρ₂ := δ₂) qSt _ _ rfl rfl, hZ _ _ _ rfl⟩
-    ⟨hZ _ _ _ rfl, Or.inl ⟨_, _, rfl, rfl⟩⟩ fun im => ?_
+    ⟨listGetOptE_lift_eval_eq (Pt := Pt) (MP := MP) (ρ₁ := δ₁) (ρ₂ := δ₂) qSt _ _ rfl rfl,
+      hZ _ _ _ (exprNoOps_lfE_listGetOptE (MP := MP) qSt _ _ rfl rfl)⟩
+    ⟨hZ _ _ _ (exprNoOps_lfE_early (MP := MP) _ rfl), scrubPost_lfE_inl _ δ₁ δ₂⟩ fun im => ?_
   let τ₁ : Env (liftCtx (Pt := Pt) [eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ]) := .cons im δ₁
   let τ₂ : Env (liftCtx (Pt := Pt) [eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ]) := .cons im δ₂
   refine letE_lift_scrub_step w _ _ τ₁ τ₂ (instIkACorr_scrub_eq MP nC nP w s ix sq d im) fun ikc => ?_
@@ -1069,17 +1174,19 @@ private theorem prepLocalSm_lift_scrub (MP : MPA ℓ Pt)
   have hBob : (LfE (isBobRecvSmQueryE (.snd (.snd .v3)) :
       Expr (EOps ℓ MP) [.bool, eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ] .bool)).eval σ₁ =
       (LfE (isBobRecvSmQueryE (.snd (.snd .v3)) :
-      Expr (EOps ℓ MP) [.bool, eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ] .bool)).eval σ₂ := by
-    rcases sq with _ | (_ | (_ | (_ | _))) <;> rfl
+      Expr (EOps ℓ MP) [.bool, eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ] .bool)).eval σ₂ :=
+    isBobRecvSmQueryE_lfE_eval_eq (MP := MP) (.snd (.snd .v3)) rfl
   refine ite_lift_scrub_step w _ _ _ σ₁ σ₂
-    ⟨congrArg₂ Bool.and rfl (congrArg₂ Bool.and hBob rfl), hZ _ _ _ rfl⟩ rfl (Or.inl ⟨_, _, rfl, rfl⟩) ?_
-  refine cOptScrub w _ _ _ σ₁ σ₂ ⟨rfl, hZ _ _ _ rfl⟩ ⟨hZ _ _ _ rfl, Or.inl ⟨_, _, rfl, rfl⟩⟩ fun gs => ?_
+    ⟨congrArg₂ Bool.and rfl (congrArg₂ Bool.and hBob rfl), hZ _ _ _ (exprNoOps_lfE _ rfl)⟩
+    (exprNoOps_lfE_early (MP := MP) _ rfl) (scrubPost_lfE_inl _ σ₁ σ₂) ?_
+  refine cOptScrub w _ _ _ σ₁ σ₂ ⟨rfl, hZ _ _ _ (exprNoOps_lfE _ rfl)⟩
+    ⟨hZ _ _ _ (exprNoOps_lfE_early (MP := MP) _ rfl), scrubPost_lfE_inl _ σ₁ σ₂⟩ fun gs => ?_
   let γ₁ : Env (liftCtx (Pt := Pt) [e2eGsTy ℓ, .bool, eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ]) := .cons gs σ₁
   let γ₂ : Env (liftCtx (Pt := Pt) [e2eGsTy ℓ, .bool, eIMetaT S ℓ, eMInstT S ℓ, pSmInT S ℓ]) := .cons gs σ₂
   refine cOptScrub w _ _ _ γ₁ γ₂
     (filterLocalSmQueryE_lift_eval_work_eq (S := S) w _ _ _ _ rfl rfl rfl rfl rfl rfl rfl rfl)
-    ⟨hZ _ _ _ rfl, Or.inl ⟨_, _, rfl, rfl⟩⟩ fun q' =>
-      ⟨hZ _ _ _ rfl, Or.inr ⟨(gs, (q', (d, (im, ikc)))), rfl, rfl⟩⟩
+    ⟨hZ _ _ _ (exprNoOps_lfE_early (MP := MP) _ rfl), scrubPost_lfE_inl _ γ₁ γ₂⟩ fun q' =>
+      ⟨hZ _ _ _ (exprNoOps_lfE _ rfl), Or.inr ⟨(gs, (q', (d, (im, ikc)))), rfl, rfl⟩⟩
 
 end ScrubLift
 
@@ -1157,6 +1264,12 @@ private theorem dXBind (A : AnsPred I) (W : SiteD O I) {Γ : List (Ty S₀)} {a 
     dynX A W (.bind c k) ρ =
       dynX A W c ρ + sSup ((fun y => dynX A W k (.cons y ρ)) '' gsupp I A (wireEval c ρ)) := rfl
 
+private theorem dXCaseSum0 (A : AnsPred I) (W : SiteD O I) {Γ : List (Ty S₀)} {a b t : Ty S₀}
+    (l : Comp O I (a :: .sum a b :: Γ) t) (r : Comp O I (b :: .sum a b :: Γ) t) (x : (Ty.sum a b).denote) (ρ : Env Γ) :
+    dynX A W (.caseSum .v0 l r) (.cons x ρ) =
+      0 + Sum.elim (fun va => dynX A W l (.cons va (.cons x ρ)))
+        (fun vb => dynX A W r (.cons vb (.cons x ρ))) x := rfl
+
 end IrredStep
 
 private def armCtxRen (S : Setup) (ℓ : ℕ) (Pt : Type) (Γ' : List (Ty (atomicSig ℓ Pt))) :
@@ -1165,6 +1278,129 @@ private def armCtxRen (S : Setup) (ℓ : ℕ) (Pt : Type) (Γ' : List (Ty (atomi
 
 section
 attribute [local irreducible] wireEval dynX
+
+private theorem qFree_caseOpt_false_mid {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'}
+    (tbl : OpQTbl O T') {Γ : List (Ty S₀)} {a t : Ty S₀}
+    (e : Expr O Γ (.opt a)) (n : Expr O Γ t) (s : Expr O (a :: Γ) t)
+    (hn : qFree tbl n = false) : qFree tbl (.caseOpt e n s) = false := by
+  simp only [qFree, hn, Bool.and_false, Bool.false_and]
+
+private theorem qFree_atomicListGetOptE {Pt : Type} (S : Setup) (ℓ : ℕ) (MP : MPA ℓ Pt)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (nInst : ℕ)
+    (lE : Expr (KO ℓ MP) Γ (.list t)) (iE : Expr (KO ℓ MP) Γ .nat)
+    (hl : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) lE = true)
+    (hi : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) iE = true) :
+    qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) ((stOps ℓ MP).listGetOptE nInst lE iE) = true := by
+  dsimp only [stOps, drStOps, mkDrOps,
+    Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.atomicListGetOptE, qFree, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [hl, hi, Bool.and_self]
+
+private theorem exprNoOps_atomicListGetOptE {Pt : Type} (ℓ : ℕ) (MP : MPA ℓ Pt)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (nInst : ℕ)
+    (lE : Expr (KO ℓ MP) Γ (.list t)) (iE : Expr (KO ℓ MP) Γ .nat)
+    (hl : exprNoOps lE = true) (hi : exprNoOps iE = true) :
+    exprNoOps ((stOps ℓ MP).listGetOptE nInst lE iE) = true := by
+  dsimp only [stOps, drStOps, mkDrOps,
+    Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.atomicListGetOptE, exprNoOps, OpFreeExpr,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [hl, hi, Bool.and_self]
+
+private theorem qFree_initTrackZeroE_false {Pt : Type} (S : Setup) (ℓ : ℕ) (MP : MPA ℓ Pt)
+    {Γ : List (Ty (atomicSig ℓ Pt))} :
+    qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) ((stOps ℓ MP).initTrackZeroE (Γ := Γ)) = false := by
+  dsimp only [stOps, drStOps, mkDrOps,
+    Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl.initKemFailSessionTrackAtomicE]
+  rfl
+
+private theorem liftE_caseOpt_of_qFree_false {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {ι' : Type} {T' : OracleSpec ι'}
+    (I : Iface S₀ T) (E : Computational.Proofs.ReductionDsl.OpQuery.TEmbed T T')
+    (tbl : OpQTbl O T') (stbl : Computational.Proofs.ReductionDsl.OpQuery.SampQTbl I T')
+    {Γ : List (Ty S₀)} {a t : Ty S₀}
+    (e : Expr O Γ (.opt a)) (n : Expr O Γ t) (s : Expr O (a :: Γ) t)
+    (he : qFree tbl e = true) (hn : qFree tbl n = false) :
+    liftE I E tbl stbl (.caseOpt e n s) =
+      .bind (.ret e) (.caseOpt (.var .zero)
+        ((liftE I E tbl stbl n).wk1 (a := .opt a))
+        ((liftE I E tbl stbl s).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+  dsimp only [liftE, guardQ]
+  rw [qFree_caseOpt_false_mid tbl e n s hn]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [lfERet I E tbl stbl e he]
+
+private theorem initTrackZeroE_renameM {Pt : Type} (ℓ : ℕ) (MP : MPA ℓ Pt)
+    {Γ Δ : List (Ty (atomicSig ℓ Pt))} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) :
+    ((stOps ℓ MP).initTrackZeroE (Γ := Γ)).renameM ξ = (stOps ℓ MP).initTrackZeroE (Γ := Δ) := by
+  dsimp only [stOps, drStOps, mkDrOps,
+    Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl.initKemFailSessionTrackAtomicE,
+    Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.initKemFailSessionTrackE,
+    Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.initKemFailTrackE,
+    Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.initV1BraidStE,
+    Expr.renameM]
+  rfl
+
+private theorem atomicListGetOptE_eval_congr {Pt : Type} (ℓ : ℕ) (MP : MPA ℓ Pt)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (nInst : ℕ)
+    (lE : Expr (KO ℓ MP) Γ (.list t)) (iE : Expr (KO ℓ MP) Γ .nat)
+    {ρ₁ ρ₂ : Env Γ} (hl : lE.eval ρ₁ = lE.eval ρ₂) (hi : iE.eval ρ₁ = iE.eval ρ₂) :
+    ((stOps ℓ MP).listGetOptE nInst lE iE).eval ρ₁ = ((stOps ℓ MP).listGetOptE nInst lE iE).eval ρ₂ := by
+  have hLetP : ∀ {a b c : Ty (atomicSig ℓ Pt)} (x : Expr (KO ℓ MP) Γ a) (y : Expr (KO ℓ MP) Γ b)
+      (body : Expr (KO ℓ MP) (.prod a b :: Γ) c) (ρ : Env Γ),
+      (Expr.letE (.pair x y) body).eval ρ = body.eval (.cons (x.eval ρ, y.eval ρ) ρ) := fun _ _ _ _ => rfl
+  dsimp only [stOps, drStOps, mkDrOps,
+    Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.atomicListGetOptE]
+  rw [hLetP, hLetP, hl, hi]
+  refine (eCongD (k := 1) (fun _ _ => 0) _ ?_ rfl).1
+  exact ⟨rfl, trivial⟩
+
+private theorem trk_lift_scrub_core {Pt : Type} [BitCodec Pt] [Inhabited Pt]
+    (S : Setup) (ℓ w : ℕ) (MP : MPA ℓ Pt) (hw0 : 0 < w) (hw4 : 4 ≤ w)
+    {Γ : List (Ty (atomicSig ℓ Pt))} (ρ₁ ρ₂ : Env Γ)
+    (getE : Expr (KO ℓ MP) Γ (.opt (sessHTy ℓ Pt)))
+    (init0 : Expr (KO ℓ MP) [] (sessHTy ℓ Pt))
+    (init1 : Expr (KO ℓ MP) Γ (sessHTy ℓ Pt))
+    (hEvGet : getE.eval ρ₁ = getE.eval ρ₂)
+    (hNoGet : exprNoOps getE = true)
+    (hqfGet : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) getE = true)
+    (hqfInit : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) init1 = false)
+    (ξ0 : ∀ ⦃u⦄, Var ([] : List (Ty (atomicSig ℓ Pt))) u → Var Γ u)
+    (hInitRen : init0.renameM ξ0 = init1) :
+    let AK := AnsPred.inl (kAnsP S ℓ Pt MP w hw0 (2 ^ 17))
+    let WK := kLSite0 S ℓ Pt MP w hw0 hw4
+    wireEval (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt getE init1 .v0))) ρ₁ =
+      wireEval (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt getE init1 .v0))) ρ₂ ∧
+    dynX AK WK (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt getE init1 .v0))) ρ₁ =
+      dynX AK WK (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt getE init1 .v0))) ρ₂ := by
+  intro AK WK
+  dsimp only [lowKOpC, reSampC, liftC]
+  have hCaseEq := liftE_caseOpt_of_qFree_false (e2eKeyIndTargetIfaceR S ℓ Pt w hw0) (modelE ℓ Pt (keyIndSpec S))
+    (modelRawTbl ℓ Pt (keyIndSpec S) MP) (noStbl _) getE init1 .v0 hqfGet hqfInit
+  rw [hCaseEq, wEvBindR, wEvBindR, dXBindR, dXBindR,
+    eWZero WK.f _ ρ₁ hNoGet, eWZero WK.f _ ρ₂ hNoGet, Nat.zero_add, Nat.zero_add, hEvGet]
+  generalize (getE.eval ρ₂ : Option (sessHTy ℓ Pt).denote) = optSh
+  cases optSh with
+  | none =>
+      rw [wEvCaseOpt0None, wEvCaseOpt0None, dXCaseOpt0None, dXCaseOpt0None]
+      let c0 := liftE (e2eKeyIndTargetIfaceR S ℓ Pt w hw0) (modelE ℓ Pt (keyIndSpec S))
+        (modelRawTbl ℓ Pt (keyIndSpec S) MP) (noStbl _) init0
+      have hWk : Comp.wk1 (a := .opt (sessHTy ℓ Pt)) (liftE (e2eKeyIndTargetIfaceR S ℓ Pt w hw0)
+          (modelE ℓ Pt (keyIndSpec S)) (modelRawTbl ℓ Pt (keyIndSpec S) MP) (noStbl _) init1) =
+          c0.renameM (fun ⦃_⦄ (v : Var [] _) => (ξ0 v).succ) := by
+        rw [← hInitRen, Session.SpkSessOKLib.liftE_renameM_eq]; exact renameM_comp c0 ξ0 (fun ⦃_⦄ v => v.succ)
+      rw [hWk]
+      exact ⟨(wireEval_renameM c0 _ .nil _ (fun _ v => nomatch v)).trans
+          (wireEval_renameM c0 _ .nil _ (fun _ v => nomatch v)).symm,
+        congrArg (0 + ·) ((dynX_renameM AK WK c0 _ .nil _ (fun _ v => nomatch v)).trans
+          (dynX_renameM AK WK c0 _ .nil _ (fun _ v => nomatch v)).symm)⟩
+  | some sh =>
+      rw [wEvCaseOpt0Some, wEvCaseOpt0Some, dXCaseOpt0Some, dXCaseOpt0Some,
+        lfERet _ _ _ _ (.v0 : Expr (KO ℓ MP) (sessHTy ℓ Pt :: Γ) _) rfl]
+      change wireEval (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρ₁)) =
+          wireEval (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρ₂)) ∧
+        0 + dynX AK WK (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρ₁)) =
+          0 + dynX AK WK (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρ₂))
+      rw [wEvRet, wEvRet, dXRet, dXRet]
+      exact ⟨rfl, rfl⟩
 
 private theorem trk_lift_scrub_eq {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     (S : Setup) (ℓ w : ℕ) (MP : MPA ℓ Pt) (hw0 : 0 < w) (hw4 : 4 ≤ w)
@@ -1192,79 +1428,14 @@ private theorem trk_lift_scrub_eq {Pt : Type} [BitCodec Pt] [Inhabited Pt]
         ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
         (stOps ℓ MP).initTrackZeroE .v0)))
       ((.cons act (.cons (.inr act) (.cons (scrubDrv S ℓ Pt s, (ix, sq))
-        (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ'))))) : Env (trkCtx S ℓ Pt Γ')) := by
-  let AK := AnsPred.inl (kAnsP S ℓ Pt MP w hw0 (2 ^ 17))
-  let WK := kLSite0 S ℓ Pt MP w hw0 hw4
-  let ρR₁ : Env (trkCtx S ℓ Pt Γ') :=
-    .cons act (.cons (.inr act) (.cons (s, (ix, sq)) (.cons (ix, sq) (.cons s ρ'))))
-  let ρR₂ : Env (trkCtx S ℓ Pt Γ') :=
-    .cons act (.cons (.inr act) (.cons (scrubDrv S ℓ Pt s, (ix, sq))
-      (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ'))))
-  change wireEval (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt
-      ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
-      (stOps ℓ MP).initTrackZeroE .v0))) ρR₁ =
-    wireEval (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt
-      ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
-      (stOps ℓ MP).initTrackZeroE .v0))) ρR₂ ∧
-    dynX AK WK (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt
-      ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
-      (stOps ℓ MP).initTrackZeroE .v0))) ρR₁ =
-    dynX AK WK (lowKOpC S ℓ Pt MP w hw0 (.ret (.caseOpt
-      ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
-      (stOps ℓ MP).initTrackZeroE .v0))) ρR₂
-  dsimp only [lowKOpC, reSampC, liftC]
-  have hEvGet : ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)) :
-      Expr (KO ℓ MP) (trkCtx S ℓ Pt Γ') _).eval ρR₁ =
-      ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)) :
-      Expr (KO ℓ MP) (trkCtx S ℓ Pt Γ') _).eval ρR₂ := by
-    dsimp only [stOps, drStOps, mkDrOps,
-      Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter.atomicListGetOptE, Expr.eval, Expr.v2, Env.get]; rfl
-  let ξ0 : ∀ ⦃u⦄, Var ([] : List (Ty (atomicSig ℓ Pt))) u → Var (trkCtx S ℓ Pt Γ') u := fun _ v => nomatch v
-  have hInitRen : ((stOps ℓ MP).initTrackZeroE (Γ := [])).renameM ξ0 =
-      ((stOps ℓ MP).initTrackZeroE (Γ := trkCtx S ℓ Pt Γ')) := rfl
-  have hCaseEq : liftE (e2eKeyIndTargetIfaceR S ℓ Pt w hw0) (modelE ℓ Pt (keyIndSpec S))
-      (modelRawTbl ℓ Pt (keyIndSpec S) MP) (noStbl _)
-      (.caseOpt ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
-        (stOps ℓ MP).initTrackZeroE .v0 : Expr (KO ℓ MP) (trkCtx S ℓ Pt Γ') _) =
-      .bind (.ret ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2))))
-        (.caseOpt (.var .zero)
-          ((liftE _ _ _ (noStbl _) ((stOps ℓ MP).initTrackZeroE : Expr (KO ℓ MP) (trkCtx S ℓ Pt Γ') _)).wk1
-            (a := .opt (sessHTy ℓ Pt)))
-          ((liftE _ _ _ (noStbl _) (.v0 : Expr (KO ℓ MP) (sessHTy ℓ Pt :: trkCtx S ℓ Pt Γ') _)).renameM
-            (liftRen (fun ⦃_⦄ v => .succ v)))) := by
-    dsimp only [ReductionDsl.OpQuery.liftE, guardQ]
-    rw [show qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP)
-        (.caseOpt ((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)))
-          (stOps ℓ MP).initTrackZeroE .v0 : Expr (KO ℓ MP) (trkCtx S ℓ Pt Γ') _) = false from rfl]
-    simp only [Bool.false_eq_true, ↓reduceIte]; rw [lfERet _ _ _ _ _ rfl]
-  rw [hCaseEq, wEvBindR, wEvBindR, dXBindR, dXBindR,
-    eWZero WK.f _ ρR₁ rfl, eWZero WK.f _ ρR₂ rfl, Nat.zero_add, Nat.zero_add, hEvGet]
-  generalize (((stOps ℓ MP).listGetOptE nInst (.snd (.fst .v2)) (.fst (.snd .v2)) :
-    Expr (KO ℓ MP) (trkCtx S ℓ Pt Γ') (.opt (sessHTy ℓ Pt))).eval ρR₂ : Option (sessHTy ℓ Pt).denote) = optSh
-  cases optSh with
-  | none =>
-      rw [wEvCaseOpt0None, wEvCaseOpt0None, dXCaseOpt0None, dXCaseOpt0None]
-      let c0 := liftE (e2eKeyIndTargetIfaceR S ℓ Pt w hw0) (modelE ℓ Pt (keyIndSpec S))
-        (modelRawTbl ℓ Pt (keyIndSpec S) MP) (noStbl _) ((stOps ℓ MP).initTrackZeroE (Γ := []))
-      have hWk : Comp.wk1 (a := .opt (sessHTy ℓ Pt)) (liftE (e2eKeyIndTargetIfaceR S ℓ Pt w hw0)
-          (modelE ℓ Pt (keyIndSpec S)) (modelRawTbl ℓ Pt (keyIndSpec S) MP) (noStbl _)
-          ((stOps ℓ MP).initTrackZeroE (Γ := trkCtx S ℓ Pt Γ'))) =
-          c0.renameM (fun ⦃_⦄ (v : Var [] _) => (ξ0 v).succ) := by
-        rw [← hInitRen, Session.SpkSessOKLib.liftE_renameM_eq]; exact renameM_comp c0 ξ0 (fun ⦃_⦄ v => v.succ)
-      rw [hWk]
-      exact ⟨(wireEval_renameM c0 _ .nil _ (fun _ v => nomatch v)).trans
-          (wireEval_renameM c0 _ .nil _ (fun _ v => nomatch v)).symm,
-        congrArg (0 + ·) ((dynX_renameM AK WK c0 _ .nil _ (fun _ v => nomatch v)).trans
-          (dynX_renameM AK WK c0 _ .nil _ (fun _ v => nomatch v)).symm)⟩
-  | some sh =>
-      rw [wEvCaseOpt0Some, wEvCaseOpt0Some, dXCaseOpt0Some, dXCaseOpt0Some,
-        lfERet _ _ _ _ (.v0 : Expr (KO ℓ MP) (sessHTy ℓ Pt :: trkCtx S ℓ Pt Γ') _) rfl]
-      change wireEval (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρR₁)) =
-          wireEval (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρR₂)) ∧
-        0 + dynX AK WK (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρR₁)) =
-          0 + dynX AK WK (.ret (.var .zero)) (.cons sh (.cons (t := .opt (sessHTy ℓ Pt)) (some sh) ρR₂))
-      rw [wEvRet, wEvRet, dXRet, dXRet]
-      exact ⟨rfl, rfl⟩
+        (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ'))))) : Env (trkCtx S ℓ Pt Γ')) :=
+  trk_lift_scrub_core S ℓ w MP hw0 hw4 _ _ _ _ _
+    (atomicListGetOptE_eval_congr ℓ MP nInst _ _ rfl rfl)
+    (exprNoOps_atomicListGetOptE ℓ MP nInst _ _ rfl rfl)
+    (qFree_atomicListGetOptE S ℓ MP nInst _ _ rfl rfl)
+    (qFree_initTrackZeroE_false S ℓ MP)
+    (fun _ v => nomatch v)
+    (initTrackZeroE_renameM ℓ MP _)
 
 private theorem dynX_stepLocalSm_scrub_inr {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     (S : Setup) (ℓ w : ℕ) (MP : MPA ℓ Pt) (hw0 : 0 < w) (hw4 : 4 ≤ w)
@@ -1324,8 +1495,6 @@ private theorem dynX_stepLocalSm_scrub_inr {Pt : Type} [BitCodec Pt] [Inhabited 
   exact congrArg₂ (· + ·) hTrkEq.2
     (congrArg sSup (congrArg₂ Set.image (funext hBody) (congrArg (gsupp _ AK) hTrkEq.1)))
 
-end
-
 private theorem dynX_stepLocalSm_scrub_core {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     (S : Setup) (ℓ w : ℕ) (MP : MPA ℓ Pt) (hw0 : 0 < w) (hw4 : 4 ≤ w)
     (nInst u : ℕ) {Γ' : List (Ty (atomicSig ℓ Pt))} (ρ' : Env Γ')
@@ -1374,38 +1543,36 @@ private theorem dynX_stepLocalSm_scrub_core {Pt : Type} [BitCodec Pt] [Inhabited
       lowKOpC S ℓ Pt MP w hw0 (.caseSum e l r) =
         .caseSum e (lowKOpC S ℓ Pt MP w hw0 l) (lowKOpC S ℓ Pt MP w hw0 r) := fun e l r hq => by
     simp only [lowKOpC, reSampC, liftC, hq, ↓reduceIte]
+  have hEvPair1 : (Expr.v1.pair (Expr.v0.fst.pair Expr.v0.snd) :
+      Expr (KO ℓ MP) (stCtx S ℓ Pt Γ') (topT S ℓ Pt)).eval (.cons (ix, sq) (.cons s ρ')) = (s, (ix, sq)) := rfl
+  have hEvPair2 : (Expr.v1.pair (Expr.v0.fst.pair Expr.v0.snd) :
+      Expr (KO ℓ MP) (stCtx S ℓ Pt Γ') (topT S ℓ Pt)).eval (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ')) =
+        (scrubDrv S ℓ Pt s, (ix, sq)) := rfl
+  have hWPair : ∀ ρP, exprWork WK.f (Expr.v1.pair (Expr.v0.fst.pair Expr.v0.snd) :
+      Expr (KO ℓ MP) (stCtx S ℓ Pt Γ') (topT S ℓ Pt)) ρP = 0 := fun ρP => eWZero WK.f _ ρP rfl
   by_cases hIx : u + 1 ≤ ix
   · suffices hZero : dynX AK WK (lowKOpC S ℓ Pt MP w hw0 stepC) (.cons (ix, sq) (.cons s ρ')) = 0 by
       rw [hZero]; exact Nat.zero_le _
     obtain ⟨aInl, hEvInl, hWkInl⟩ := hOob ix (by bound_solve)
-    dsimp only [stepC]; rw [hBind, hBind, hRetQ _ rfl, hRetQ _ hqfPrep, hCsQ _ _ _ rfl, dXBindR]
-    change 0 + dynX AK WK (.bind (.ret prepExpr) _) (.cons (s, (ix, sq)) (.cons (ix, sq) (.cons s ρ'))) = 0
-    rw [Nat.zero_add, dXBindR, hWkInl, Nat.zero_add]
-    change 0 + Sum.elim _ _ (prepExpr.eval _) = 0
-    rw [Nat.zero_add, hEvInl, Sum.elim_inl, hRetQ _ rfl]; exact eWZero WK.f _ _ rfl
+    dsimp only [stepC]; rw [hBind, hBind, hRetQ _ rfl, hRetQ _ hqfPrep, hCsQ _ _ _ rfl, dXBindR,
+      hWPair, Nat.zero_add, hEvPair1, dXBindR, hWkInl, Nat.zero_add,
+      dXCaseSum0, Nat.zero_add, hEvInl, Sum.elim_inl, hRetQ _ rfl, dXRet]
+    exact eWZero WK.f _ _ rfl
   · rw [Nat.min_eq_left (by bound_solve : ix ≤ u + 1)]; apply le_of_eq
     obtain ⟨hWkEq, hSum⟩ := hScrub ix
     dsimp only [stepC]
     rw [hBind, hBind, hRetQ _ rfl, hRetQ _ hqfPrep, hCsQ _ _ _ rfl, dXBindR, dXBindR, dXBindR, dXBindR,
-      eWZero WK.f (Expr.v1.pair _) _ rfl, eWZero WK.f (Expr.v1.pair _) _ rfl, Nat.zero_add, Nat.zero_add]
-    change exprWork WK.f prepExpr (.cons (s, (ix, sq)) (.cons (ix, sq) (.cons s ρ'))) +
-        (0 + Sum.elim _ _ (prepExpr.eval (.cons (s, (ix, sq)) (.cons (ix, sq) (.cons s ρ'))))) =
-      exprWork WK.f prepExpr (.cons (scrubDrv S ℓ Pt s, (ix, sq)) (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ'))) +
-        (0 + Sum.elim _ _ (prepExpr.eval (.cons (scrubDrv S ℓ Pt s, (ix, sq)) (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ')))))
-    rw [hWkEq, Nat.zero_add, Nat.zero_add]
+      hWPair, hWPair, Nat.zero_add, Nat.zero_add,
+      hEvPair1, hEvPair2, hWkEq, dXCaseSum0, dXCaseSum0, Nat.zero_add, Nat.zero_add]
     rcases hSum with ⟨a₁, a₂, h₁, h₂⟩ | ⟨act, h₁, h₂⟩
-    · rw [h₁, h₂, Sum.elim_inl, Sum.elim_inl, hRetQ _ rfl]
-      dsimp only [dynX]; rw [eWZero WK.f (Expr.v0.fst.pair _) _ rfl, eWZero WK.f (Expr.v0.fst.pair _) _ rfl]
+    · rw [h₁, h₂, Sum.elim_inl, Sum.elim_inl, hRetQ _ rfl, dXRet, dXRet,
+        eWZero WK.f (Expr.v0.fst.pair _) _ rfl, eWZero WK.f (Expr.v0.fst.pair _) _ rfl]
     · rw [h₁, h₂, Sum.elim_inr, Sum.elim_inr]
       refine congrArg (exprWork WK.f prepExpr _ + ·) ?_
-      have hEvPair1 : (Expr.v1.pair (Expr.v0.fst.pair Expr.v0.snd) :
-          Expr (KO ℓ MP) (stCtx S ℓ Pt Γ') (topT S ℓ Pt)).eval (.cons (ix, sq) (.cons s ρ')) = (s, (ix, sq)) := rfl
-      have hEvPair2 : (Expr.v1.pair (Expr.v0.fst.pair Expr.v0.snd) :
-          Expr (KO ℓ MP) (stCtx S ℓ Pt Γ') (topT S ℓ Pt)).eval (.cons (ix, sq) (.cons (scrubDrv S ℓ Pt s) ρ')) =
-            (scrubDrv S ℓ Pt s, (ix, sq)) := rfl
-      rw [hEvPair1, hEvPair2, h₁, h₂]
       exact dynX_stepLocalSm_scrub_inr S ℓ w MP hw0 hw4 nInst ρ' s ix sq act kArms0 kArms finExpr
         hqfFin hnoFin hkArms
+
+end
 
 section RenameArms
 variable {ℓ : ℕ} {Pt : Type} {MP : MPA ℓ Pt} {ι : Type} {T : OracleSpec ι}
@@ -1573,6 +1740,13 @@ private theorem sameKeySessNoQ_bind_inv {S : Setup} {ℓ : ℕ} {Pt : Type} {MP 
     (h : SameKeySessNoQ (.bind cK kK) (.bind cP kP)) : SameKeySessNoQ kK kP := by
   cases h with | bind _ hk => exact hk
 
+private theorem stepSmC_ki_eq {Pt : Type} (S : Setup) (ℓ : ℕ) (MP : MPA ℓ Pt)
+    (b_on : QueryBudget) (qStart qInst qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
+    (σHE : Expr (KO ℓ MP) Γ (PfxSigT S ℓ Pt)) (iE : Expr (KO ℓ MP) Γ .nat)
+    (sqE : Expr (KO ℓ MP) Γ (smQT (ℓ := ℓ) (Pt := Pt))) :
+    stepSmC (stOps ℓ MP) (KiIf S ℓ Pt) rfl b_on qStart qInst qep σHE iE sqE =
+      .bind (.ret (.pair σHE (.pair iE sqE))) (stepBodyKLoc S ℓ Pt MP b_on qStart qInst qep Γ) := rfl
+
 private theorem cspec_haltedStepLocalSmGenC_of_kind_dynX {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] [Inhabited Pt] (S : Setup) (ℓ qep w n : ℕ) (MP : MPA ℓ Pt)
     (hWin : RWW w) (hLaw : LawfulBitCodec Pt)
@@ -1631,6 +1805,7 @@ private theorem cspec_haltedStepLocalSmGenC_of_kind_dynX {Pt : Type} [BitCodec P
       ((congrArg₂ Nat.add hWkPair (congrArg (fun v0 => dynX A0 W0 k0L (.cons (t := topT S ℓ Pt) v0 ρ)) hEvPair)).trans
         (Nat.zero_add _)))
   have hSK := sameKeySessNoQ_haltedStepLocalSmGenC (S := S) (MP := MP) b_on qStart qInst qep σHE iE sqE
+  rw [stepSmC_ki_eq S ℓ MP b_on qStart qInst qep σHE iE sqE] at hSK
   unfold stepSmC at hSK ⊢
   have hBody := sameKeySessNoQ_bind_inv hSK
   refine le_of_eq_of_le (hPeel _) ((dynX_sameOpComp_le S ℓ qep w n MP hWin hLaw hPtW hP hSpqr
@@ -1639,8 +1814,6 @@ private theorem cspec_haltedStepLocalSmGenC_of_kind_dynX {Pt : Type} [BitCodec P
   let AK := kAnsP S ℓ Pt MP w (hwPos hWin) (2 ^ 17)
   let WK := rkSiteD S ℓ Pt MP w (hwPos hWin) (qc17 S ℓ Pt MP w (hwPos hWin) (hwFour hWin))
   let v0 : (topT S ℓ Pt).denote := (s, (iE.eval ρ, smQenc sq))
-  change dynX AK WK (lowerKindC S ℓ MP w (hwPos hWin) (stepBodyKLoc S ℓ Pt MP b_on qStart qInst qep Γ))
-      (.cons (t := topT S ℓ Pt) v0 ρ) ≤ B
   have hRen : ∀ {Δ : List (Ty (atomicSig ℓ Pt))} (ρΔ : Env Δ),
       dynX AK WK (lowerKindC S ℓ MP w (hwPos hWin) (stepBodyKLoc S ℓ Pt MP b_on qStart qInst qep Δ))
         (.cons (t := topT S ℓ Pt) v0 ρΔ) =
@@ -1659,8 +1832,7 @@ private theorem cspec_haltedStepLocalSmGenC_of_kind_dynX {Pt : Type} [BitCodec P
     dynX AK WK (lowerKindC S ℓ MP w (hwPos hWin)
       (stepBodyKLoc S ℓ Pt MP b_on qStart qInst qep (stCtx S ℓ Pt [])))
       (.cons (t := topT S ℓ Pt) v0 (.cons (iE.eval ρ, smQenc sq) (.cons s .nil))) := by
-    rw [← dXLowEq, ← dXLowEq]
-    unfold stepSmC
+    rw [stepSmC_ki_eq S ℓ MP b_on qStart qInst qep, ← dXLowEq, ← dXLowEq]
     dsimp only [lowKOpC, reSampC, liftC]
     rw [lfERet _ _ _ _ _ rfl,
       dXBindR, eWZero _ _ _ rfl, Nat.zero_add]; rfl
@@ -1899,7 +2071,10 @@ private theorem bhInner_ge (S : Setup) (M qStart qInst qep ℓ x : ℕ)
       10 * (min M S.N_id + min M S.N_spk_tot + min M S.N_send_tot + min M S.N_recv_tot) +
       maxForwardJumps + ℓ + 1 := by
   have hmfj : maxForwardJumps = 25000 := rfl; rw [hmfj]
-  rcases hx with h | h | h <;> bound_solve
+  generalize min M S.N_opk_tot = a; generalize min qStart (min M S.N_send_tot) = b
+  generalize Nat.log 2 qep = c
+  generalize 10 * (min M S.N_id + min M S.N_spk_tot + min M S.N_send_tot + min M S.N_recv_tot) = d
+  rcases hx with h | h | h <;> omega
 
 private theorem bhE2ECostBudget_lb (S : Setup) (b : QueryBudget) (qStart qDR qInst qep ℓ x : ℕ)
     (hx : x ≤ b.q_total ∨ x ≤ 25001 ∨ x ≤ qInst + ℓ + 1) :

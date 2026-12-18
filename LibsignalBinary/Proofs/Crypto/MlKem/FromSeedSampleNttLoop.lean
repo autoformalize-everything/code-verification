@@ -289,13 +289,90 @@ end KpLoopMeta
 
 /-! ## 2. Vector-Shift Permutation (`step_kp_shift_vecs`, `+0x3068 .. +0x337c`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def loopWinBytes : List (BitVec 8) :=
+  slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x3068 0x0434
+
+private theorem loopWinBytes_eq :
+    loopWinBytes = (generateKeypairAtom.bytes.drop 0x3068).take 0x0434 :=
+  fast_slice_eq rfl rfl
+
+private theorem loopWinBytes_len : loopWinBytes.length = 0x0434 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem loopWin_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x3068 ≤ start := by decide)
+    (hbnd : start - 0x3068 + len ≤ 0x0434 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x3068) loopWinBytes)).isSome = true := by rfl) :
+    sub = (generateKeypairAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := loopWinBytes) (start := start - 0x3068) (len := len) hlen hm
+  rw [loopWinBytes_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x3068 + (start - 0x3068) = start by omega] at hsub
+  exact hsub
+
+private theorem loopWin_call26_word {off : Nat}
+    (hge : 0x3068 ≤ off := by decide)
+    (hbnd : off - 0x3068 + 4 ≤ 0x0434 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x3068) loopWinBytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE generateKeypairAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake := loopWin_slice_eq (sub := (loopWinBytes.drop (off - 0x3068)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, loopWinBytes_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((loopWinBytes.drop (off - 0x3068)).take 4) ((loopWinBytes.drop (off - 0x3068)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      Arm64.word32OfBytesLE xs k = Arm64.word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [Arm64.word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw generateKeypairAtom.bytes off, ← htake, ← hw loopWinBytes (off - 0x3068),
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private def sh0Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x3068 0x100
 private def sh1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x3168 0x0f8
 private def sh2Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x3260 0x11c
+private def br33dcBytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x33dc 0x04
+private def st3438Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x3438 0x04
+private def ldp337cBytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x337c 0x04
+private def b3498Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x3498 0x04
+private def mem33e0Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x33e0 0x20
+private def mem343cBytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x343c 0x24
 
-private theorem cal_sh0 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 384 sh0Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3068#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 384) (start := 0x3068) (len := 0x100) rfl (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
-private theorem cal_sh1 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 385 sh1Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3168#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 385) (start := 0x3168) (len := 0x0f8) rfl (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
-private theorem cal_sh2 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 386 sh2Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3260#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 386) (start := 0x3260) (len := 0x11c) rfl (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_sh0 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 384 sh0Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3068#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 384) (start := 0x3068) (len := 0x100) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_sh1 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 385 sh1Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3168#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 385) (start := 0x3168) (len := 0x0f8) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_sh2 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 386 sh2Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3260#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 386) (start := 0x3260) (len := 0x11c) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_br33dc (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 388 br33dcBytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x33dc#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 388) (start := 0x33dc) (len := 0x04) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_st3438 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 389 st3438Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3438#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 389) (start := 0x3438) (len := 0x04) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_ldp337c (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 390 ldp337cBytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x337c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 390) (start := 0x337c) (len := 0x04) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_b3498 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 391 b3498Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3498#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 391) (start := 0x3498) (len := 0x04) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_mem33e0 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 392 mem33e0Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x33e0#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 392) (start := 0x33e0) (len := 0x20) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_mem343c (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 393 mem343cBytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x343c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 393) (start := 0x343c) (len := 0x24) loopWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+
+local macro "kp_memcpy_win" off:num len:num dst:term:max src:term:max
+    hpl:term:max hven:term:max hsp:term:max hlen:term:max hdst:term:max hsrc:term:max : tactic =>
+  `(tactic| (
+    kp_pull_fast (FromSeedLoadedCtx _ ∗ regsOwn _ ∗ StackBelow _ _ ∗ (ptsToUninit $dst $len ∗ ptsTo $src _ _))
+    rw [AtomSep.sepConj_assoc, AtomSep.sepConj_assoc, AtomSep.sepConj_assoc]
+    refine FromSeedSampleNttRules.step_kp_memcpy $hpl (off := $off) (len := $len) rfl $hven
+      rfl rfl rfl loopWin_call26_word $hsp rfl rfl rfl $hlen $hdst $hsrc AtomSep.Entails.rfl (fun rbPost => ?_)
+    rcases rbPost with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩⟩
+    dsimp only [FromSeedSampleNttRules.csRegs]))
 
 set_option maxHeartbeats 800000 in
 attribute [local irreducible] PolyVec128 bytesToPoly16 in
@@ -450,7 +527,12 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   unfold kpConstLowSlots
   kp_pull_fast (ptsTo (sp + 0x0038#64) .full _ ∗ ptsTo (sp + 0x0040#64) .full _)
   rw [hm38]
-  kp_sub_steps to 0x3380
+  kp_with_sub (cal_ldp337c pl)
+  rw [show pl.atomAddr generateKeypairAtom.id + 0x337c#64 =
+    (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x337c#64)).atomAddr (subAtom 390 ldp337cBytes).id from rfl]
+  sym_step
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+  rw [shift_end pl 390 0x337c 4 0x3380 ldp337cBytes rfl]
   kp_pull_fast (ptsTo (sp + 0x0038#64) .full _)
   rw [← hm38]
   -- Row 0 (`+0x3380 .. +0x33d4`): 3 × `bl memcpy`
@@ -458,7 +540,7 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   simp only [add_eq_hadd, hadd_2730 sp, hadd_2738 sp, hdst0,
     show (0#64 : BitVec 64) + 1#64 = 1#64 from rfl,
     show BitVec.zeroExtend 64 (BitVec.truncate 32 512#64) = 512#64 from rfl]
-  kp_memcpy_match hpl hpl.ven_33a0 hsp16 hlen0 hb_2738 hb_4420
+  kp_memcpy_win 0x33a0 512 (sp + 0x2738#64) (sp + 0x4420#64) hpl hpl.ven_33a0 hsp16 hlen0 hb_2738 hb_4420
   have hm2730_0 : (ptsTo (sp + 0x2730#64) .full h8 ∗ ptsTo (sp + 0x2738#64) .full bs0) =
       ptsTo (sp + 0x2730#64) .full (h8 ++ bs0) := by
     simpa [hh8] using ptsTo_merge_at (base := sp) (off := 0x2730) (dq := .full) (bs1 := h8) (bs2 := bs0) (by omega)
@@ -467,7 +549,7 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   kp_sub_steps to 0x33b8
   simp only [add_eq_hadd, hadd_6cf0 sp, hadd_2730 sp,
     show BitVec.zeroExtend 64 (BitVec.truncate 32 520#64) = 520#64 from rfl]
-  kp_memcpy_match hpl hpl.ven_33b8 hsp16 hlen_h8_0 hb_6cf0 hb_2730
+  kp_memcpy_win 0x33b8 520 (sp + 0x6cf0#64) (sp + 0x2730#64) hpl hpl.ven_33b8 hsp16 hlen_h8_0 hb_6cf0 hb_2730
   have hm6cf0_0 : (ptsTo (sp + 0x6cf0#64) .full h8 ∗ ptsTo (sp + 0x6cf8#64) .full bs0) =
       ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs0) := by
     simpa [hh8] using ptsTo_merge_at (base := sp) (off := 0x6cf0) (dq := .full) (bs1 := h8) (bs2 := bs0) (by omega)
@@ -477,17 +559,27 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   kp_sub_steps to 0x33d0
   simp only [add_eq_hadd, hadd_6cf0 sp, hadd_6cf8 sp,
     show BitVec.zeroExtend 64 (BitVec.truncate 32 512#64) = 512#64 from rfl]
-  kp_memcpy_match hpl hpl.ven_33d0 hsp16 hlen0 hb_dst0 hb_6cf8
+  kp_memcpy_win 0x33d0 512 dst0 (sp + 0x6cf8#64) hpl hpl.ven_33d0 hsp16 hlen0 hb_dst0 hb_6cf8
   kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full h8 ∗ ptsTo (sp + 0x6cf8#64) .full bs0); rw [hm6cf0_0]
   kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs0)); refine reaches_demote_ptsTo hlen_h8_0 ?_
   -- Row 1 (`+0x33d4 .. +0x3434`): 3 × `bl memcpy`
   kp_sub_steps to 0x33dc
+  kp_with_sub (cal_br33dc pl)
+  rw [show pl.atomAddr generateKeypairAtom.id + 0x33dc#64 =
+    (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x33dc#64)).atomAddr (subAtom 388 br33dcBytes).id from rfl]
   sym_branch hbr25
   · exfalso; change (1#64 == 3#64) = true at hbr25; exact absurd hbr25 (by decide)
-  · kp_sub_steps to 0x3400
+  · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [shift_end pl 388 0x33dc 4 0x33e0 br33dcBytes rfl]
+    kp_with_sub (cal_mem33e0 pl)
+    rw [show pl.atomAddr generateKeypairAtom.id + 0x33e0#64 =
+      (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x33e0#64)).atomAddr (subAtom 392 mem33e0Bytes).id from rfl]
+    ntt768_chunk_steps (latch := false) to 0x20
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [shift_end pl 392 0x33e0 0x20 0x3400 mem33e0Bytes rfl]
     simp only [add_eq_hadd, hadd_2730 sp, hadd_2738 sp,
       show BitVec.zeroExtend 64 (BitVec.truncate 32 512#64) = 512#64 from rfl]
-    kp_memcpy_match hpl hpl.ven_3400 hsp16 hlen1 hb_2738 hb_4620
+    kp_memcpy_win 0x3400 512 (sp + 0x2738#64) (sp + 0x4620#64) hpl hpl.ven_3400 hsp16 hlen1 hb_2738 hb_4620
     have hm2730_1 : (ptsTo (sp + 0x2730#64) .full h8 ∗ ptsTo (sp + 0x2738#64) .full bs1) =
         ptsTo (sp + 0x2730#64) .full (h8 ++ bs1) := by
       simpa [hh8] using ptsTo_merge_at (base := sp) (off := 0x2730) (dq := .full) (bs1 := h8) (bs2 := bs1) (by omega)
@@ -496,7 +588,7 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     kp_sub_steps to 0x3418
     simp only [add_eq_hadd, hadd_6cf0 sp, hadd_2730 sp,
       show BitVec.zeroExtend 64 (BitVec.truncate 32 520#64) = 520#64 from rfl]
-    kp_memcpy_match hpl hpl.ven_3418 hsp16 hlen_h8_1 hb_6cf0 hb_2730
+    kp_memcpy_win 0x3418 520 (sp + 0x6cf0#64) (sp + 0x2730#64) hpl hpl.ven_3418 hsp16 hlen_h8_1 hb_6cf0 hb_2730
     have hm6cf0_1 : (ptsTo (sp + 0x6cf0#64) .full h8 ∗ ptsTo (sp + 0x6cf8#64) .full bs1) =
         ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs1) := by
       simpa [hh8] using ptsTo_merge_at (base := sp) (off := 0x6cf0) (dq := .full) (bs1 := h8) (bs2 := bs1) (by omega)
@@ -506,15 +598,27 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     kp_sub_steps to 0x3430
     simp only [add_eq_hadd, hadd_6cf0 sp, hadd_6cf8 sp, hdst1,
       show BitVec.zeroExtend 64 (BitVec.truncate 32 512#64) = 512#64 from rfl]
-    kp_memcpy_match hpl hpl.ven_3430 hsp16 hlen1 hb_dst1 hb_6cf8
+    kp_memcpy_win 0x3430 512 dst1 (sp + 0x6cf8#64) hpl hpl.ven_3430 hsp16 hlen1 hb_dst1 hb_6cf8
     kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full h8 ∗ ptsTo (sp + 0x6cf8#64) .full bs1); rw [hm6cf0_1]
     kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs1)); refine reaches_demote_ptsTo hlen_h8_1 ?_
     kp_pull_fast (ptsTo (sp + 0x4a20#64) .full _); refine reaches_demote_ptsTo (n := 8) rfl ?_
     -- Row 2 (`+0x3434 .. +0x3498 -> +0x02bc`): 3 × `bl memcpy` + unconditional `b +0x02bc`
-    kp_sub_steps to 0x3438; sym_step; kp_sub_steps to 0x3460
+    kp_sub_steps to 0x3438
+    kp_with_sub (cal_st3438 pl)
+    rw [show pl.atomAddr generateKeypairAtom.id + 0x3438#64 =
+      (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3438#64)).atomAddr (subAtom 389 st3438Bytes).id from rfl]
+    sym_step
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [shift_end pl 389 0x3438 4 0x343c st3438Bytes rfl]
+    kp_with_sub (cal_mem343c pl)
+    rw [show pl.atomAddr generateKeypairAtom.id + 0x343c#64 =
+      (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x343c#64)).atomAddr (subAtom 393 mem343cBytes).id from rfl]
+    ntt768_chunk_steps (latch := false) to 0x24
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [shift_end pl 393 0x343c 0x24 0x3460 mem343cBytes rfl]
     simp only [add_eq_hadd, hadd_2730 sp, hadd_2738 sp, hadd_4410 sp, hadd_4820 sp,
       show BitVec.zeroExtend 64 (BitVec.truncate 32 512#64) = 512#64 from rfl]
-    kp_memcpy_match hpl hpl.ven_3460 hsp16 hlen2 hb_2738 hb_4820
+    kp_memcpy_win 0x3460 512 (sp + 0x2738#64) (sp + 0x4820#64) hpl hpl.ven_3460 hsp16 hlen2 hb_2738 hb_4820
     have hm2730_2 : (ptsTo (sp + 0x2730#64) .full h8 ∗ ptsTo (sp + 0x2738#64) .full bs2) =
         ptsTo (sp + 0x2730#64) .full (h8 ++ bs2) := by
       simpa [hh8] using ptsTo_merge_at (base := sp) (off := 0x2730) (dq := .full) (bs1 := h8) (bs2 := bs2) (by omega)
@@ -523,7 +627,7 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     kp_sub_steps to 0x3478
     simp only [add_eq_hadd, hadd_6cf0 sp, hadd_2730 sp,
       show BitVec.zeroExtend 64 (BitVec.truncate 32 520#64) = 520#64 from rfl]
-    kp_memcpy_match hpl hpl.ven_3478 hsp16 hlen_h8_2 hb_6cf0 hb_2730
+    kp_memcpy_win 0x3478 520 (sp + 0x6cf0#64) (sp + 0x2730#64) hpl hpl.ven_3478 hsp16 hlen_h8_2 hb_6cf0 hb_2730
     have hm6cf0_2 : (ptsTo (sp + 0x6cf0#64) .full h8 ∗ ptsTo (sp + 0x6cf8#64) .full bs2) =
         ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs2) := by
       simpa [hh8] using ptsTo_merge_at (base := sp) (off := 0x6cf0) (dq := .full) (bs1 := h8) (bs2 := bs2) (by omega)
@@ -532,11 +636,20 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     kp_sub_steps to 0x3490
     simp only [add_eq_hadd, hadd_6cf0 sp, hadd_6cf8 sp, hdst2,
       show BitVec.zeroExtend 64 (BitVec.truncate 32 512#64) = 512#64 from rfl]
-    kp_memcpy_match hpl hpl.ven_3490 hsp16 hlen2 hb_dst2 hb_6cf8
+    kp_memcpy_win 0x3490 512 dst2 (sp + 0x6cf8#64) hpl hpl.ven_3490 hsp16 hlen2 hb_dst2 hb_6cf8
     kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full h8 ∗ ptsTo (sp + 0x6cf8#64) .full bs2); rw [hm6cf0_2]
     kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs2)); refine reaches_demote_ptsTo hlen_h8_2 ?_
     kp_pull_fast (ptsTo (sp + 0x4a20#64) .full _); refine reaches_demote_ptsTo (n := 8) rfl ?_
-    kp_sub_steps to 0x02bc
+    kp_sub_steps to 0x3498
+    kp_with_sub (cal_b3498 pl)
+    rw [show pl.atomAddr generateKeypairAtom.id + 0x3498#64 =
+      (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3498#64)).atomAddr (subAtom 391 b3498Bytes).id from rfl]
+    sym_step
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [show (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3498#64)).atomAddr (subAtom 391 b3498Bytes).id -
+        0x31dc#64 = pl.atomAddr generateKeypairAtom.id + 0x02bc#64 by
+      change (pl.atomAddr generateKeypairAtom.id + 0x3498#64) - 0x31dc#64 = _
+      rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
     kp_pull_fast (FromSeedLoadedCtx pl ∗ regsOwn _); rw [AtomSep.sepConj_assoc]
     refine bind_regs fun rbB hrbB => ?_
     have hcB := hcont rbB (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB])

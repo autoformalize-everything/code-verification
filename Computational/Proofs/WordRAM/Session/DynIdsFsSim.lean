@@ -569,19 +569,44 @@ private theorem castExpr1_via {S : Sig} {O : Ops S} {a₁ a₂ b₁ b₂ a₀ b�
     castExpr1 ha hb e₁ = e₂ := by
   subst ha₁ ha₂ hb₁ hb₂ h₁ h₂; exact h
 
+private theorem instDynExpr_hybOpMacroExt_aux (idA idB : IdentityKey)
+    (hd : ∀ o : Unit ⊕ OtccaOp,
+      mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) ((hybOpsOf (Pt := Pt) ℓ C encT defaultIdOf).dom o) =
+      mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) ((hybOpsOf (Pt := Pt) ℓ C encT (idsOf idA idB)).dom o))
+    (hc : ∀ o : Unit ⊕ OtccaOp,
+      mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) ((hybOpsOf (Pt := Pt) ℓ C encT defaultIdOf).cod o) =
+      mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) ((hybOpsOf (Pt := Pt) ℓ C encT (idsOf idA idB)).cod o))
+    (o : Unit ⊕ OtccaOp) :
+    castExpr1 (hd o) (hc o) (instDynExpr (LFs) idA idB (hybOpMacroExt ℓ C encT o)) =
+      hybOpMacro (Pt := Pt) C ℓ encT (idsOf idA idB) o := by
+  rcases o with ⟨⟩ | (_ | _ | _ | _ | _ | _ | _)
+  · exact castExpr1_via (a₀ := .prod .nat BV256) (b₀ := .prod BV256 BV256)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod BV256 (.prod slotAdT PlainT)) (b₀ := wireSaltCtT)
+      (instDynExpr_aeadREncExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod BV256 (.prod slotAdT wireSaltCtT)) (b₀ := .opt PlainT)
+      (instDynExpr_aeadRDecExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := slotAdT) (b₀ := .unit)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod fig8PubAdT fig8PubAdT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod PlainT PlainT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod wireSaltCtT wireSaltCtT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod .unit .unit) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+
 private theorem instDynExpr_hybOpMacroExt (idA idB : IdentityKey) :
     (o : (hybOpsOf (Pt := Pt) ℓ C encT defaultIdOf).Op) →
     castExpr1
         (congrArg (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ))) (hybDomEq ℓ C encT (idsOf idA idB) o))
         (congrArg (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ))) (hybCodEq ℓ C encT (idsOf idA idB) o))
         (instDynExpr (LFs) idA idB (hybOpMacroExt ℓ C encT o)) =
-      hybOpMacro (Pt := Pt) C ℓ encT (idsOf idA idB) o := by
-  rintro (⟨⟩ | (_ | _ | _ | _ | _ | _ | _))
-  all_goals first
-    | exact castExpr1_via (instDynExpr_aeadREncExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
-    | exact castExpr1_via (instDynExpr_aeadRDecExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
-    | exact castExpr1_via (instDynExpr_liftStaticE (LFs) idA idB _)
-        rfl rfl rfl rfl rfl rfl
+      hybOpMacro (Pt := Pt) C ℓ encT (idsOf idA idB) o :=
+  instDynExpr_hybOpMacroExt_aux ℓ C encT idA idB
+    (fun o => congrArg (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ))) (hybDomEq ℓ C encT (idsOf idA idB) o))
+    (fun o => congrArg (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ))) (hybCodEq ℓ C encT (idsOf idA idB) o))
 
 @[expose] def prgZeroMacroBundleExt :
     PureMacroBundle (hybOpsOf (Pt := Pt) ℓ C encT defaultIdOf) AOpsExt
@@ -640,21 +665,64 @@ private theorem instDynExpr_hybOpMacroExt (idA idB : IdentityKey) :
   | .inr (.inr .eqHdr) => liftStaticE (eqWireSignalHdrExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))
   | .inr (.inr .fitPlainOp) => liftStaticE (fitPlainExpr ℓ Pt C encT (.var .zero))
 
+private theorem instDynExpr_swOpMacroExt_aux (idA idB : IdentityKey)
+    (hd : ∀ o : SwOpTy,
+      mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ)) ((swOpsOf (Pt := Pt) ℓ C encT defaultIdOf).dom o) =
+      mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ)) ((swOpsOf (Pt := Pt) ℓ C encT (idsOf idA idB)).dom o))
+    (hc : ∀ o : SwOpTy,
+      mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ)) ((swOpsOf (Pt := Pt) ℓ C encT defaultIdOf).cod o) =
+      mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ)) ((swOpsOf (Pt := Pt) ℓ C encT (idsOf idA idB)).cod o))
+    (o : SwOpTy) :
+    castExpr1 (hd o) (hc o) (instDynExpr (LFs) idA idB (swOpMacroExt ℓ C encT o)) =
+      swOpMacro (Pt := Pt) C ℓ encT (idsOf idA idB) o := by
+  rcases o with (_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _))
+  · exact castExpr1_via (a₀ := .prod derivedMsgKeysT (.prod slotAdT PlainT)) (b₀ := wireSaltCtT)
+      (instDynExpr_aeadKEncExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod derivedMsgKeysT (.prod slotAdT wireSaltCtT)) (b₀ := .opt PlainT)
+      (instDynExpr_aeadKDecExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := slotAdT) (b₀ := BV256)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod slotAdT slotAdT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod PlainT PlainT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod wireSaltCtT wireSaltCtT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod BV256 BV256) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod BV256 (.prod slotAdT PlainT)) (b₀ := wireSaltCtT)
+      (instDynExpr_aeadREncExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod BV256 (.prod slotAdT wireSaltCtT)) (b₀ := .opt PlainT)
+      (instDynExpr_aeadRDecExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := slotAdT) (b₀ := BV256)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod slotAdT slotAdT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod PlainT PlainT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod wireSaltCtT wireSaltCtT) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := .prod BV256 BV256) (b₀ := .bool)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := slotAdT) (b₀ := B 66) rfl rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := slotAdT) (b₀ := swBaseTy (Pt := Pt) (ℓ := ℓ) .sigHdr)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via
+      (a₀ := .prod (swBaseTy (Pt := Pt) (ℓ := ℓ) .sigHdr) (swBaseTy (Pt := Pt) (ℓ := ℓ) .sigHdr))
+      (b₀ := .bool) (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+  · exact castExpr1_via (a₀ := B 32) (b₀ := PlainT)
+      (instDynExpr_liftStaticE (LFs) idA idB _) rfl rfl rfl rfl rfl rfl
+
 theorem instDynExpr_swOpMacroExt (idA idB : IdentityKey) :
     ∀ o : (swOpsOf (Pt := Pt) ℓ C encT defaultIdOf).Op,
     castExpr1
         (congrArg (mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ))) (swDomEq ℓ C encT (idsOf idA idB) o))
         (congrArg (mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ))) (swCodEq ℓ C encT (idsOf idA idB) o))
         (instDynExpr (LFs) idA idB (swOpMacroExt ℓ C encT o)) =
-      swOpMacro (Pt := Pt) C ℓ encT (idsOf idA idB) o := by
-  rintro ((_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _)))
-  all_goals first
-    | exact castExpr1_via (instDynExpr_aeadKEncExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
-    | exact castExpr1_via (instDynExpr_aeadKDecExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
-    | exact castExpr1_via (instDynExpr_aeadREncExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
-    | exact castExpr1_via (instDynExpr_aeadRDecExprExt ℓ C encT idA idB) rfl rfl rfl rfl rfl rfl
-    | exact castExpr1_via (instDynExpr_liftStaticE (LFs) idA idB _)
-        rfl rfl rfl rfl rfl rfl
+      swOpMacro (Pt := Pt) C ℓ encT (idsOf idA idB) o :=
+  instDynExpr_swOpMacroExt_aux ℓ C encT idA idB
+    (fun o => congrArg (mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ))) (swDomEq ℓ C encT (idsOf idA idB) o))
+    (fun o => congrArg (mapTy (swBaseTy (Pt := Pt) (ℓ := ℓ))) (swCodEq ℓ C encT (idsOf idA idB) o))
 
 @[expose] def slotSwMacroBundleExt :
     PureMacroBundle (swOpsOf (Pt := Pt) ℓ C encT defaultIdOf) AOpsExt
@@ -880,19 +948,33 @@ section CastSwOpsSimp
 variable (codec : CryptoGames.LibsignalSession.SignalMessageProtoCodec)
   (idOf₁ idOf₂ : Party → IdentityKey)
 
-local notation "cE" => castOpsE (O₁ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₁)
-  (O₂ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) swOpMap
-  (swDomEqGen ℓ C encT codec idOf₁ idOf₂) (swCodEqGen ℓ C encT codec idOf₁ idOf₂)
-local notation "cC" => castOpsC (O₁ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₁)
-  (O₂ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) swOpMap
-  (swDomEqGen ℓ C encT codec idOf₁ idOf₂) (swCodEqGen ℓ C encT codec idOf₁ idOf₂)
+private def swCastE {Γ t} (e : Expr (swOpsGen (Pt := Pt) ℓ C encT codec idOf₁) Γ t) :
+    Expr (swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) Γ t :=
+  castOpsE (O₁ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₁)
+    (O₂ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) swOpMap
+    (swDomEqGen ℓ C encT codec idOf₁ idOf₂) (swCodEqGen ℓ C encT codec idOf₁ idOf₂) e
+
+private def swCastC {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    (c : Comp (swOpsGen (Pt := Pt) ℓ C encT codec idOf₁) I Γ t) :
+    Comp (swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) I Γ t :=
+  castOpsC (O₁ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₁)
+    (O₂ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) swOpMap
+    (swDomEqGen ℓ C encT codec idOf₁ idOf₂) (swCodEqGen ℓ C encT codec idOf₁ idOf₂) c
+
+local notation "cE" => swCastE ℓ C encT codec idOf₁ idOf₂
+local notation "cC" => swCastC ℓ C encT codec idOf₁ idOf₂
 local notation "cR" => castOpsR (O₁ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₁)
   (O₂ := swOpsGen (Pt := Pt) ℓ C encT codec idOf₂) swOpMap
   (swDomEqGen ℓ C encT codec idOf₁ idOf₂) (swCodEqGen ℓ C encT codec idOf₁ idOf₂)
-local notation "SW₁" => CryptoGames.AEAD.Costed.saltWireOps C codec ℓ encT idOf₁ 1
-local notation "SW₂" => CryptoGames.AEAD.Costed.saltWireOps C codec ℓ encT idOf₂ 1
+local notation "SW₁" => swOpsGen (Pt := Pt) ℓ C encT codec idOf₁
+local notation "SW₂" => swOpsGen (Pt := Pt) ℓ C encT codec idOf₂
 local notation "swAd" => CryptoGames.AEAD.Costed.slotAdTy Pt ℓ
 local notation "swCt" => CryptoGames.AEAD.Costed.lctTy Pt ℓ
+
+private theorem swCastC_intro {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T}
+    {Γ t} {c₁ : Comp SW₁ I Γ t} {c₂ : Comp SW₂ I Γ t} (h : cC c₁ = c₂) :
+    castOpsC (O₁ := SW₁) (O₂ := SW₂) swOpMap
+      (swDomEqGen ℓ C encT codec idOf₁ idOf₂) (swCodEqGen ℓ C encT codec idOf₁ idOf₂) c₁ = c₂ := h
 
 private theorem cE_op_sw {Γ : List _} (o : SwOpTy) (a₀ b₀) {e₁ : Expr SW₁ Γ a₀} {e₂ : Expr SW₂ Γ a₀}
     (h : cE e₁ = e₂) (ha₁ : (SW₁).dom o = a₀) (ha₂ : (SW₂).dom (swOpMap o) = a₀)
@@ -907,51 +989,266 @@ private theorem cE_op_sw {Γ : List _} (o : SwOpTy) (a₀ b₀) {e₁ : Expr SW�
 private theorem cE_encKE {Γ} mk a m :
     cE (encKE C codec ℓ encT idOf₁ 1 (Γ := Γ) mk a m) =
       encKE C codec ℓ encT idOf₂ 1 (cE mk) (cE a) (cE m) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .enc) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .enc)
+    (.prod (.base .msgKey) (.prod swAd (.base .plain))) swCt rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_decKE {Γ} mk a e :
     cE (decKE C codec ℓ encT idOf₁ 1 (Γ := Γ) mk a e) =
       decKE C codec ℓ encT idOf₂ 1 (cE mk) (cE a) (cE e) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .dec) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .dec)
+    (.prod (.base .msgKey) (.prod swAd swCt)) (.opt (.base .plain)) rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_encRE {Γ} s a m :
     cE (encRE C codec ℓ encT idOf₁ 1 (Γ := Γ) s a m) =
       encRE C codec ℓ encT idOf₂ 1 (cE s) (cE a) (cE m) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inl .enc)) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inl .enc))
+    (.prod (.base .seed) (.prod swAd (.base .plain))) swCt rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_decRE {Γ} s a e :
     cE (decRE C codec ℓ encT idOf₁ 1 (Γ := Γ) s a e) =
       decRE C codec ℓ encT idOf₂ 1 (cE s) (cE a) (cE e) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inl .dec)) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inl .dec))
+    (.prod (.base .seed) (.prod swAd swCt)) (.opt (.base .plain)) rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_saltOfE {Γ} a :
     cE (saltOfE C codec ℓ encT idOf₁ 1 (Γ := Γ) a) =
       saltOfE C codec ℓ encT idOf₂ 1 (cE a) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .saltOf) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .saltOf)
+    swAd (.base .salt) rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_eqADE {Γ} a₁ a₂ :
     cE (eqADE C codec ℓ encT idOf₁ 1 (Γ := Γ) a₁ a₂) =
       eqADE C codec ℓ encT idOf₂ 1 (cE a₁) (cE a₂) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .eqAD) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .eqAD)
+    (.prod swAd swAd) .bool rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_eqCE {Γ} e₁ e₂ :
     cE (eqCE C codec ℓ encT idOf₁ 1 (Γ := Γ) e₁ e₂) =
       eqCE C codec ℓ encT idOf₂ 1 (cE e₁) (cE e₂) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .eqC) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .eqC)
+    (.prod swCt swCt) .bool rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_eqSaltE {Γ} s₁ s₂ :
     cE (eqSaltE C codec ℓ encT idOf₁ 1 (Γ := Γ) s₁ s₂) =
       eqSaltE C codec ℓ encT idOf₂ 1 (cE s₁) (cE s₂) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .eqSalt) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inl .eqSalt)
+    (.prod (.base .salt) (.base .salt)) .bool rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_idsOfE {Γ} a :
     cE (idsOfE C codec ℓ encT idOf₁ 1 (Γ := Γ) a) =
       idsOfE C codec ℓ encT idOf₂ 1 (cE a) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .idsOf)) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .idsOf))
+    swAd (.base .idKeys) rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_hdrOfE {Γ} a :
     cE (hdrOfE C codec ℓ encT idOf₁ 1 (Γ := Γ) a) =
       hdrOfE C codec ℓ encT idOf₂ 1 (cE a) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .hdrOf)) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .hdrOf))
+    swAd (.base .sigHdr) rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_eqHdrE {Γ} h₁ h₂ :
     cE (eqHdrE C codec ℓ encT idOf₁ 1 (Γ := Γ) h₁ h₂) =
       eqHdrE C codec ℓ encT idOf₂ 1 (cE h₁) (cE h₂) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .eqHdr)) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .eqHdr))
+    (.prod (.base .sigHdr) (.base .sigHdr)) .bool rfl rfl rfl rfl rfl rfl rfl
 private theorem cE_fitPlainE {Γ} m :
     cE (fitPlainE C codec ℓ encT idOf₁ 1 (Γ := Γ) m) =
       fitPlainE C codec ℓ encT idOf₂ 1 (cE m) :=
-  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .fitPlainOp)) _ _ rfl rfl rfl rfl rfl rfl rfl
+  cE_op_sw ℓ C encT codec idOf₁ idOf₂ (.inr (.inr .fitPlainOp))
+    (.base .rawBytes) (.base .plain) rfl rfl rfl rfl rfl rfl rfl
+
+private theorem cE_var {Γ t} (v : Var Γ t) : cE (.var v) = .var v := rfl
+private theorem cE_unit {Γ} : cE (.unit : Expr SW₁ Γ .unit) = .unit := rfl
+private theorem cE_bool {Γ} (b : Bool) : cE (.bool b : Expr SW₁ Γ .bool) = .bool b := rfl
+private theorem cE_nat {Γ} (n : ℕ) : cE (.nat n : Expr SW₁ Γ .nat) = .nat n := rfl
+private theorem cE_add {Γ} (a b : Expr SW₁ Γ .nat) : cE (.add a b) = .add (cE a) (cE b) := rfl
+private theorem cE_sub {Γ} (a b : Expr SW₁ Γ .nat) : cE (.sub a b) = .sub (cE a) (cE b) := rfl
+private theorem cE_lt {Γ} (a b : Expr SW₁ Γ .nat) : cE (.lt a b) = .lt (cE a) (cE b) := rfl
+private theorem cE_eqN {Γ} (a b : Expr SW₁ Γ .nat) : cE (.eqN a b) = .eqN (cE a) (cE b) := rfl
+private theorem cE_not {Γ} (a : Expr SW₁ Γ .bool) : cE (.not a) = .not (cE a) := rfl
+private theorem cE_and {Γ} (a b : Expr SW₁ Γ .bool) : cE (.and a b) = .and (cE a) (cE b) := rfl
+private theorem cE_ite {Γ t} (c : Expr SW₁ Γ .bool) (a b : Expr SW₁ Γ t) :
+    cE (.ite c a b) = .ite (cE c) (cE a) (cE b) := rfl
+private theorem cE_pair {Γ t₁ t₂} (a : Expr SW₁ Γ t₁) (b : Expr SW₁ Γ t₂) :
+    cE (.pair a b) = .pair (cE a) (cE b) := rfl
+private theorem cE_fst {Γ t₁ t₂} (a : Expr SW₁ Γ (.prod t₁ t₂)) : cE (.fst a) = .fst (cE a) := rfl
+private theorem cE_snd {Γ t₁ t₂} (a : Expr SW₁ Γ (.prod t₁ t₂)) : cE (.snd a) = .snd (cE a) := rfl
+private theorem cE_inl {Γ t₁ t₂} (a : Expr SW₁ Γ t₁) :
+    cE (.inl a : Expr SW₁ Γ (.sum t₁ t₂)) = .inl (cE a) := rfl
+private theorem cE_inr {Γ t₁ t₂} (a : Expr SW₁ Γ t₂) :
+    cE (.inr a : Expr SW₁ Γ (.sum t₁ t₂)) = .inr (cE a) := rfl
+private theorem cE_none {Γ t} : cE (.none : Expr SW₁ Γ (.opt t)) = .none := rfl
+private theorem cE_some {Γ t} (a : Expr SW₁ Γ t) : cE (.some a) = .some (cE a) := rfl
+private theorem cE_caseOpt {Γ t u} (e : Expr SW₁ Γ (.opt t)) (n : Expr SW₁ Γ u)
+    (s : Expr SW₁ (t :: Γ) u) : cE (.caseOpt e n s) = .caseOpt (cE e) (cE n) (cE s) := rfl
+private theorem cE_caseSum {Γ t₁ t₂ u} (e : Expr SW₁ Γ (.sum t₁ t₂)) (l : Expr SW₁ (t₁ :: Γ) u)
+    (r : Expr SW₁ (t₂ :: Γ) u) : cE (.caseSum e l r) = .caseSum (cE e) (cE l) (cE r) := rfl
+private theorem cE_letE {Γ t u} (e : Expr SW₁ Γ t) (b : Expr SW₁ (t :: Γ) u) :
+    cE (.letE e b) = .letE (cE e) (cE b) := rfl
+private theorem cE_nil {Γ t} : cE (.nil : Expr SW₁ Γ (.list t)) = .nil := rfl
+private theorem cE_cons {Γ t} (x : Expr SW₁ Γ t) (l : Expr SW₁ Γ (.list t)) :
+    cE (.cons x l) = .cons (cE x) (cE l) := rfl
+private theorem cE_len {Γ t} (l : Expr SW₁ Γ (.list t)) : cE (.len l) = .len (cE l) := rfl
+private theorem cE_findB {Γ t} (K : ℕ) (l : Expr SW₁ Γ (.list t)) (p : Expr SW₁ (t :: Γ) .bool) :
+    cE (.findB K l p) = .findB K (cE l) (cE p) := rfl
+private theorem cE_tconst {Γ t} (a : Expr SW₁ Γ t) : cE (.tconst a) = .tconst (cE a) := rfl
+private theorem cE_tget {Γ t} (m : Expr SW₁ Γ (.tbl t)) (i : Expr SW₁ Γ .nat) :
+    cE (.tget m i) = .tget (cE m) (cE i) := rfl
+private theorem cE_tset {Γ t} (m : Expr SW₁ Γ (.tbl t)) (i : Expr SW₁ Γ .nat) (a : Expr SW₁ Γ t) :
+    cE (.tset m i a) = .tset (cE m) (cE i) (cE a) := rfl
+private theorem cC_ret {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    (e : Expr SW₁ Γ t) : cC (Comp.ret (I := I) e) = .ret (cE e) := rfl
+private theorem cC_bind {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t u}
+    (c : Comp SW₁ I Γ t) (k : Comp SW₁ I (t :: Γ) u) :
+    cC (.bind c k) = .bind (cC c) (cC k) := rfl
+private theorem cC_ite {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    (b : Expr SW₁ Γ .bool) (c d : Comp SW₁ I Γ t) :
+    cC (.ite b c d) = .ite (cE b) (cC c) (cC d) := rfl
+private theorem cC_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t u}
+    (e : Expr SW₁ Γ (.opt t)) (n : Comp SW₁ I Γ u) (s : Comp SW₁ I (t :: Γ) u) :
+    cC (.caseOpt e n s) = .caseOpt (cE e) (cC n) (cC s) := rfl
+private theorem cC_caseSum {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T}
+    {Γ t₁ t₂ u} (e : Expr SW₁ Γ (.sum t₁ t₂)) (l : Comp SW₁ I (t₁ :: Γ) u)
+    (r : Comp SW₁ I (t₂ :: Γ) u) : cC (.caseSum e l r) = .caseSum (cE e) (cC l) (cC r) := rfl
+private theorem cC_sample {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ}
+    (s : I.smp.Samp) (e : Expr SW₁ Γ (I.smp.sDom s)) :
+    cC (Comp.sample (I := I) s e) = .sample s (cE e) := rfl
+private theorem cC_query {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ}
+    (g : I.Tag) (e : Expr SW₁ Γ (I.dom g)) : cC (Comp.query (I := I) g e) = .query g (cE e) := rfl
+private theorem cC_iter {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    (n : ℕ) (e : Expr SW₁ Γ t) (body : Comp SW₁ I (t :: Γ) t) :
+    cC (Comp.iter (I := I) n e body) = .iter n (cE e) (cC body) := rfl
+
+attribute [local irreducible] swCastE swCastC
+
+private theorem ce_add {Γ} {a₁ b₁ : Expr SW₁ Γ .nat} {a₂ b₂ : Expr SW₂ Γ .nat}
+    (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) : cE (.add a₁ b₁) = .add a₂ b₂ := by rw [cE_add, ha, hb]
+private theorem ce_sub {Γ} {a₁ b₁ : Expr SW₁ Γ .nat} {a₂ b₂ : Expr SW₂ Γ .nat}
+    (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) : cE (.sub a₁ b₁) = .sub a₂ b₂ := by rw [cE_sub, ha, hb]
+private theorem ce_lt {Γ} {a₁ b₁ : Expr SW₁ Γ .nat} {a₂ b₂ : Expr SW₂ Γ .nat}
+    (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) : cE (.lt a₁ b₁) = .lt a₂ b₂ := by rw [cE_lt, ha, hb]
+private theorem ce_eqN {Γ} {a₁ b₁ : Expr SW₁ Γ .nat} {a₂ b₂ : Expr SW₂ Γ .nat}
+    (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) : cE (.eqN a₁ b₁) = .eqN a₂ b₂ := by rw [cE_eqN, ha, hb]
+private theorem ce_not {Γ} {a₁ : Expr SW₁ Γ .bool} {a₂ : Expr SW₂ Γ .bool}
+    (ha : cE a₁ = a₂) : cE (.not a₁) = .not a₂ := by rw [cE_not, ha]
+private theorem ce_and {Γ} {a₁ b₁ : Expr SW₁ Γ .bool} {a₂ b₂ : Expr SW₂ Γ .bool}
+    (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) : cE (.and a₁ b₁) = .and a₂ b₂ := by rw [cE_and, ha, hb]
+private theorem ce_ite {Γ t} {c₁ : Expr SW₁ Γ .bool} {a₁ b₁ : Expr SW₁ Γ t}
+    {c₂ : Expr SW₂ Γ .bool} {a₂ b₂ : Expr SW₂ Γ t}
+    (hc : cE c₁ = c₂) (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) :
+    cE (.ite c₁ a₁ b₁) = .ite c₂ a₂ b₂ := by rw [cE_ite, hc, ha, hb]
+private theorem ce_pair {Γ t₁ t₂} {a₁ : Expr SW₁ Γ t₁} {b₁ : Expr SW₁ Γ t₂}
+    {a₂ : Expr SW₂ Γ t₁} {b₂ : Expr SW₂ Γ t₂}
+    (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) : cE (.pair a₁ b₁) = .pair a₂ b₂ := by rw [cE_pair, ha, hb]
+private theorem ce_fst {Γ t₁ t₂} {a₁ : Expr SW₁ Γ (.prod t₁ t₂)} {a₂ : Expr SW₂ Γ (.prod t₁ t₂)}
+    (ha : cE a₁ = a₂) : cE (.fst a₁) = .fst a₂ := by rw [cE_fst, ha]
+private theorem ce_snd {Γ t₁ t₂} {a₁ : Expr SW₁ Γ (.prod t₁ t₂)} {a₂ : Expr SW₂ Γ (.prod t₁ t₂)}
+    (ha : cE a₁ = a₂) : cE (.snd a₁) = .snd a₂ := by rw [cE_snd, ha]
+private theorem ce_inl {Γ t₁ t₂} {a₁ : Expr SW₁ Γ t₁} {a₂ : Expr SW₂ Γ t₁}
+    (ha : cE a₁ = a₂) : cE (.inl a₁ : Expr SW₁ Γ (.sum t₁ t₂)) = .inl a₂ := by rw [cE_inl, ha]
+private theorem ce_inr {Γ t₁ t₂} {a₁ : Expr SW₁ Γ t₂} {a₂ : Expr SW₂ Γ t₂}
+    (ha : cE a₁ = a₂) : cE (.inr a₁ : Expr SW₁ Γ (.sum t₁ t₂)) = .inr a₂ := by rw [cE_inr, ha]
+private theorem ce_some {Γ t} {a₁ : Expr SW₁ Γ t} {a₂ : Expr SW₂ Γ t}
+    (ha : cE a₁ = a₂) : cE (.some a₁) = .some a₂ := by rw [cE_some, ha]
+private theorem ce_caseOpt {Γ t u} {e₁ : Expr SW₁ Γ (.opt t)} {n₁ : Expr SW₁ Γ u} {s₁ : Expr SW₁ (t :: Γ) u}
+    {e₂ : Expr SW₂ Γ (.opt t)} {n₂ : Expr SW₂ Γ u} {s₂ : Expr SW₂ (t :: Γ) u}
+    (he : cE e₁ = e₂) (hn : cE n₁ = n₂) (hs : cE s₁ = s₂) :
+    cE (.caseOpt e₁ n₁ s₁) = .caseOpt e₂ n₂ s₂ := by rw [cE_caseOpt, he, hn, hs]
+private theorem ce_caseSum {Γ t₁ t₂ u} {e₁ : Expr SW₁ Γ (.sum t₁ t₂)} {l₁ : Expr SW₁ (t₁ :: Γ) u}
+    {r₁ : Expr SW₁ (t₂ :: Γ) u} {e₂ : Expr SW₂ Γ (.sum t₁ t₂)} {l₂ : Expr SW₂ (t₁ :: Γ) u}
+    {r₂ : Expr SW₂ (t₂ :: Γ) u} (he : cE e₁ = e₂) (hl : cE l₁ = l₂) (hr : cE r₁ = r₂) :
+    cE (.caseSum e₁ l₁ r₁) = .caseSum e₂ l₂ r₂ := by rw [cE_caseSum, he, hl, hr]
+private theorem ce_letE {Γ t u} {e₁ : Expr SW₁ Γ t} {b₁ : Expr SW₁ (t :: Γ) u}
+    {e₂ : Expr SW₂ Γ t} {b₂ : Expr SW₂ (t :: Γ) u} (he : cE e₁ = e₂) (hb : cE b₁ = b₂) :
+    cE (.letE e₁ b₁) = .letE e₂ b₂ := by rw [cE_letE, he, hb]
+private theorem ce_cons {Γ t} {x₁ : Expr SW₁ Γ t} {l₁ : Expr SW₁ Γ (.list t)}
+    {x₂ : Expr SW₂ Γ t} {l₂ : Expr SW₂ Γ (.list t)} (hx : cE x₁ = x₂) (hl : cE l₁ = l₂) :
+    cE (.cons x₁ l₁) = .cons x₂ l₂ := by rw [cE_cons, hx, hl]
+private theorem ce_len {Γ t} {l₁ : Expr SW₁ Γ (.list t)} {l₂ : Expr SW₂ Γ (.list t)}
+    (hl : cE l₁ = l₂) : cE (.len l₁) = .len l₂ := by rw [cE_len, hl]
+private theorem ce_findB {Γ t} {K : ℕ} {l₁ : Expr SW₁ Γ (.list t)} {p₁ : Expr SW₁ (t :: Γ) .bool}
+    {l₂ : Expr SW₂ Γ (.list t)} {p₂ : Expr SW₂ (t :: Γ) .bool} (hl : cE l₁ = l₂) (hp : cE p₁ = p₂) :
+    cE (.findB K l₁ p₁) = .findB K l₂ p₂ := by rw [cE_findB, hl, hp]
+private theorem ce_tconst {Γ t} {a₁ : Expr SW₁ Γ t} {a₂ : Expr SW₂ Γ t}
+    (ha : cE a₁ = a₂) : cE (.tconst a₁) = .tconst a₂ := by rw [cE_tconst, ha]
+private theorem ce_tget {Γ t} {m₁ : Expr SW₁ Γ (.tbl t)} {i₁ : Expr SW₁ Γ .nat}
+    {m₂ : Expr SW₂ Γ (.tbl t)} {i₂ : Expr SW₂ Γ .nat} (hm : cE m₁ = m₂) (hi : cE i₁ = i₂) :
+    cE (.tget m₁ i₁) = .tget m₂ i₂ := by rw [cE_tget, hm, hi]
+private theorem ce_tset {Γ t} {m₁ : Expr SW₁ Γ (.tbl t)} {i₁ : Expr SW₁ Γ .nat} {a₁ : Expr SW₁ Γ t}
+    {m₂ : Expr SW₂ Γ (.tbl t)} {i₂ : Expr SW₂ Γ .nat} {a₂ : Expr SW₂ Γ t}
+    (hm : cE m₁ = m₂) (hi : cE i₁ = i₂) (ha : cE a₁ = a₂) :
+    cE (.tset m₁ i₁ a₁) = .tset m₂ i₂ a₂ := by rw [cE_tset, hm, hi, ha]
+private theorem ce_ite_prop {Γ t} {p : Prop} [Decidable p] {a₁ b₁ : Expr SW₁ Γ t}
+    {a₂ b₂ : Expr SW₂ Γ t} (ha : cE a₁ = a₂) (hb : cE b₁ = b₂) :
+    cE (if p then a₁ else b₁) = if p then a₂ else b₂ := by split_ifs <;> assumption
+private theorem ce_encKE {Γ} {mk₁ a₁ m₁ mk₂ a₂ m₂}
+    (h1 : cE mk₁ = mk₂) (h2 : cE a₁ = a₂) (h3 : cE m₁ = m₂) :
+    cE (encKE C codec ℓ encT idOf₁ 1 (Γ := Γ) mk₁ a₁ m₁) =
+      encKE C codec ℓ encT idOf₂ 1 mk₂ a₂ m₂ := by rw [cE_encKE, h1, h2, h3]
+private theorem ce_decKE {Γ} {mk₁ a₁ e₁ mk₂ a₂ e₂}
+    (h1 : cE mk₁ = mk₂) (h2 : cE a₁ = a₂) (h3 : cE e₁ = e₂) :
+    cE (decKE C codec ℓ encT idOf₁ 1 (Γ := Γ) mk₁ a₁ e₁) =
+      decKE C codec ℓ encT idOf₂ 1 mk₂ a₂ e₂ := by rw [cE_decKE, h1, h2, h3]
+private theorem ce_encRE {Γ} {s₁ a₁ m₁ s₂ a₂ m₂}
+    (h1 : cE s₁ = s₂) (h2 : cE a₁ = a₂) (h3 : cE m₁ = m₂) :
+    cE (encRE C codec ℓ encT idOf₁ 1 (Γ := Γ) s₁ a₁ m₁) =
+      encRE C codec ℓ encT idOf₂ 1 s₂ a₂ m₂ := by rw [cE_encRE, h1, h2, h3]
+private theorem ce_decRE {Γ} {s₁ a₁ e₁ s₂ a₂ e₂}
+    (h1 : cE s₁ = s₂) (h2 : cE a₁ = a₂) (h3 : cE e₁ = e₂) :
+    cE (decRE C codec ℓ encT idOf₁ 1 (Γ := Γ) s₁ a₁ e₁) =
+      decRE C codec ℓ encT idOf₂ 1 s₂ a₂ e₂ := by rw [cE_decRE, h1, h2, h3]
+private theorem ce_saltOfE {Γ} {a₁ a₂} (h1 : cE a₁ = a₂) :
+    cE (saltOfE C codec ℓ encT idOf₁ 1 (Γ := Γ) a₁) =
+      saltOfE C codec ℓ encT idOf₂ 1 a₂ := by rw [cE_saltOfE, h1]
+private theorem ce_eqADE {Γ} {a₁ b₁ a₂ b₂} (h1 : cE a₁ = a₂) (h2 : cE b₁ = b₂) :
+    cE (eqADE C codec ℓ encT idOf₁ 1 (Γ := Γ) a₁ b₁) =
+      eqADE C codec ℓ encT idOf₂ 1 a₂ b₂ := by rw [cE_eqADE, h1, h2]
+private theorem ce_eqCE {Γ} {e₁ f₁ e₂ f₂} (h1 : cE e₁ = e₂) (h2 : cE f₁ = f₂) :
+    cE (eqCE C codec ℓ encT idOf₁ 1 (Γ := Γ) e₁ f₁) =
+      eqCE C codec ℓ encT idOf₂ 1 e₂ f₂ := by rw [cE_eqCE, h1, h2]
+private theorem ce_eqSaltE {Γ} {s₁ t₁ s₂ t₂} (h1 : cE s₁ = s₂) (h2 : cE t₁ = t₂) :
+    cE (eqSaltE C codec ℓ encT idOf₁ 1 (Γ := Γ) s₁ t₁) =
+      eqSaltE C codec ℓ encT idOf₂ 1 s₂ t₂ := by rw [cE_eqSaltE, h1, h2]
+private theorem ce_idsOfE {Γ} {a₁ a₂} (h1 : cE a₁ = a₂) :
+    cE (idsOfE C codec ℓ encT idOf₁ 1 (Γ := Γ) a₁) =
+      idsOfE C codec ℓ encT idOf₂ 1 a₂ := by rw [cE_idsOfE, h1]
+private theorem ce_hdrOfE {Γ} {a₁ a₂} (h1 : cE a₁ = a₂) :
+    cE (hdrOfE C codec ℓ encT idOf₁ 1 (Γ := Γ) a₁) =
+      hdrOfE C codec ℓ encT idOf₂ 1 a₂ := by rw [cE_hdrOfE, h1]
+private theorem ce_eqHdrE {Γ} {a₁ b₁ a₂ b₂} (h1 : cE a₁ = a₂) (h2 : cE b₁ = b₂) :
+    cE (eqHdrE C codec ℓ encT idOf₁ 1 (Γ := Γ) a₁ b₁) =
+      eqHdrE C codec ℓ encT idOf₂ 1 a₂ b₂ := by rw [cE_eqHdrE, h1, h2]
+private theorem ce_fitPlainE {Γ} {m₁ m₂} (h1 : cE m₁ = m₂) :
+    cE (fitPlainE C codec ℓ encT idOf₁ 1 (Γ := Γ) m₁) =
+      fitPlainE C codec ℓ encT idOf₂ 1 m₂ := by rw [cE_fitPlainE, h1]
+private theorem cc_ret {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    {e₁ : Expr SW₁ Γ t} {e₂ : Expr SW₂ Γ t} (he : cE e₁ = e₂) :
+    cC (Comp.ret (I := I) e₁) = .ret e₂ := by rw [cC_ret, he]
+private theorem cc_bind {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t u}
+    {c₁ : Comp SW₁ I Γ t} {k₁ : Comp SW₁ I (t :: Γ) u}
+    {c₂ : Comp SW₂ I Γ t} {k₂ : Comp SW₂ I (t :: Γ) u}
+    (hc : cC c₁ = c₂) (hk : cC k₁ = k₂) : cC (.bind c₁ k₁) = .bind c₂ k₂ := by rw [cC_bind, hc, hk]
+private theorem cc_ite {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    {b₁ : Expr SW₁ Γ .bool} {c₁ d₁ : Comp SW₁ I Γ t}
+    {b₂ : Expr SW₂ Γ .bool} {c₂ d₂ : Comp SW₂ I Γ t}
+    (hb : cE b₁ = b₂) (hc : cC c₁ = c₂) (hd : cC d₁ = d₂) :
+    cC (.ite b₁ c₁ d₁) = .ite b₂ c₂ d₂ := by rw [cC_ite, hb, hc, hd]
+private theorem cc_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t u}
+    {e₁ : Expr SW₁ Γ (.opt t)} {n₁ : Comp SW₁ I Γ u} {s₁ : Comp SW₁ I (t :: Γ) u}
+    {e₂ : Expr SW₂ Γ (.opt t)} {n₂ : Comp SW₂ I Γ u} {s₂ : Comp SW₂ I (t :: Γ) u}
+    (he : cE e₁ = e₂) (hn : cC n₁ = n₂) (hs : cC s₁ = s₂) :
+    cC (.caseOpt e₁ n₁ s₁) = .caseOpt e₂ n₂ s₂ := by rw [cC_caseOpt, he, hn, hs]
+private theorem cc_caseSum {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T}
+    {Γ t₁ t₂ u} {e₁ : Expr SW₁ Γ (.sum t₁ t₂)} {l₁ : Comp SW₁ I (t₁ :: Γ) u}
+    {r₁ : Comp SW₁ I (t₂ :: Γ) u} {e₂ : Expr SW₂ Γ (.sum t₁ t₂)}
+    {l₂ : Comp SW₂ I (t₁ :: Γ) u} {r₂ : Comp SW₂ I (t₂ :: Γ) u}
+    (he : cE e₁ = e₂) (hl : cC l₁ = l₂) (hr : cC r₁ = r₂) :
+    cC (.caseSum e₁ l₁ r₁) = .caseSum e₂ l₂ r₂ := by rw [cC_caseSum, he, hl, hr]
+private theorem cc_sample {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ}
+    {s : I.smp.Samp} {e₁ : Expr SW₁ Γ (I.smp.sDom s)} {e₂ : Expr SW₂ Γ (I.smp.sDom s)}
+    (he : cE e₁ = e₂) : cC (Comp.sample (I := I) s e₁) = .sample s e₂ := by rw [cC_sample, he]
+private theorem cc_query {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ}
+    {g : I.Tag} {e₁ : Expr SW₁ Γ (I.dom g)} {e₂ : Expr SW₂ Γ (I.dom g)}
+    (he : cE e₁ = e₂) : cC (Comp.query (I := I) g e₁) = .query g e₂ := by rw [cC_query, he]
+private theorem cc_iter {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    {n : ℕ} {e₁ : Expr SW₁ Γ t} {body₁ : Comp SW₁ I (t :: Γ) t}
+    {e₂ : Expr SW₂ Γ t} {body₂ : Comp SW₂ I (t :: Γ) t}
+    (he : cE e₁ = e₂) (hb : cC body₁ = body₂) :
+    cC (Comp.iter (I := I) n e₁ body₁) = .iter n e₂ body₂ := by rw [cC_iter, he, hb]
+private theorem cc_ite_prop {ι : Type} {T : OracleSpec ι} {I : Iface (saltWireSig Pt ℓ) T} {Γ t}
+    {p : Prop} [Decidable p] {a₁ b₁ : Comp SW₁ I Γ t} {a₂ b₂ : Comp SW₂ I Γ t}
+    (ha : cC a₁ = a₂) (hb : cC b₁ = b₂) :
+    cC (if p then a₁ else b₁) = if p then a₂ else b₂ := by split_ifs <;> assumption
 
 local syntax "sw_cast_close" : tactic
 local macro_rules
@@ -992,16 +1289,59 @@ local macro_rules
         sampleSlotMsgKeyC,
         querySlotEncC,
         querySlotDecC,
-        castOpsR, castOpsC, castOpsE]
+        Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
+        castOpsR, Bool.false_eq_true, ↓reduceIte]
       repeat (first
-        | rw [ite_eq_left_of_eq_true (eq_true rfl)]
-        | rw [ite_eq_right_of_eq_false (eq_false Bool.false_ne_true)])
-      repeat (first
-        | rw [cE_encKE] | rw [cE_decKE] | rw [cE_encRE] | rw [cE_decRE]
-        | rw [cE_saltOfE] | rw [cE_eqADE] | rw [cE_eqCE] | rw [cE_eqSaltE]
-        | rw [cE_idsOfE] | rw [cE_hdrOfE] | rw [cE_eqHdrE] | rw [cE_fitPlainE]
-        | dsimp only [castOpsE])
-      try exact Eq.refl _))
+        | apply cE_var
+        | apply cE_unit
+        | apply cE_bool
+        | apply cE_nat
+        | apply cE_none
+        | apply cE_nil
+        | apply cc_ret
+        | apply cc_bind
+        | apply cc_ite
+        | apply cc_caseOpt
+        | apply cc_caseSum
+        | apply cc_sample
+        | apply cc_query
+        | apply cc_iter
+        | apply cc_ite_prop
+        | apply ce_add
+        | apply ce_sub
+        | apply ce_lt
+        | apply ce_eqN
+        | apply ce_not
+        | apply ce_and
+        | apply ce_ite
+        | apply ce_pair
+        | apply ce_fst
+        | apply ce_snd
+        | apply ce_inl
+        | apply ce_inr
+        | apply ce_some
+        | apply ce_caseOpt
+        | apply ce_caseSum
+        | apply ce_letE
+        | apply ce_cons
+        | apply ce_len
+        | apply ce_findB
+        | apply ce_tconst
+        | apply ce_tget
+        | apply ce_tset
+        | apply ce_ite_prop
+        | apply ce_encKE
+        | apply ce_decKE
+        | apply ce_encRE
+        | apply ce_decRE
+        | apply ce_saltOfE
+        | apply ce_eqADE
+        | apply ce_eqCE
+        | apply ce_eqSaltE
+        | apply ce_idsOfE
+        | apply ce_hdrOfE
+        | apply ce_eqHdrE
+        | apply ce_fitPlainE)))
 
 private theorem castOpsC_slotSaltEncC (b : Bool) (qR : ℕ) {Γ} :
     cC (slotSaltEncC (Pt := Pt) C codec ℓ encT idOf₁ 1 1 b qR (Γ := Γ)) =
@@ -1025,47 +1365,68 @@ private theorem castOpsC_slotRedHandleC {slTy srTy} (k : ℕ)
     (hDecR : ∀ {Γ}, cC (decR₁ (Γ := Γ)) = decR₂ (Γ := Γ)) :
     cC (slotRedHandleC C codec ℓ encT idOf₁ 1 1 k encL₁ decL₁ encR₁ decR₁) =
       slotRedHandleC C codec ℓ encT idOf₂ 1 1 k encL₂ decL₂ encR₂ decR₂ := by
-  dsimp only [slotRedHandleC,
-    slotRedEncC,
-    slotRedDecC, castOpsC, castOpsE]
-  rw [hEncR, hEncL, hDecR, hDecL]
-  exact Eq.refl _
+  dsimp only [slotRedHandleC, slotRedEncC, slotRedDecC, querySlotEncC, querySlotDecC, leE,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  repeat (first
+    | apply cE_var
+    | apply cE_nat
+    | apply cc_ret
+    | apply cc_bind
+    | apply cc_ite
+    | apply cc_caseSum
+    | apply cc_query
+    | apply ce_lt
+    | apply ce_eqN
+    | apply ce_not
+    | apply ce_and
+    | apply ce_pair
+    | apply ce_fst
+    | apply ce_snd
+    | apply ce_inl
+    | apply ce_inr
+    | apply ce_tget
+    | apply ce_tset
+    | exact hEncL
+    | exact hDecL
+    | exact hEncR
+    | exact hDecR)
 
 private theorem castOpsR_slotSaltRedProg_gen (N k qR : ℕ) :
     cR (slotSaltRedProg C codec ℓ encT idOf₁ 1 1 N k qR) =
       slotSaltRedProg C codec ℓ encT idOf₂ 1 1 N k qR :=
-  mkCostedReduction_eq (by sw_cast_close)
-    (castOpsC_slotRedHandleC ℓ C encT codec idOf₁ idOf₂ k
+  mkCostedReduction_eq (by apply swCastC_intro; sw_cast_close)
+    (swCastC_intro ℓ C encT codec idOf₁ idOf₂ (castOpsC_slotRedHandleC ℓ C encT codec idOf₁ idOf₂ k
       (fun {_} => by sw_cast_close) (fun {_} => by sw_cast_close)
       (castOpsC_slotSaltEncC ℓ C encT codec idOf₁ idOf₂ false qR)
-      (castOpsC_slotSaltDecC ℓ C encT codec idOf₁ idOf₂ false false qR))
+      (castOpsC_slotSaltDecC ℓ C encT codec idOf₁ idOf₂ false false qR)))
     rfl
 
 private theorem castOpsR_lSaltRedProg_gen :
     cR (lSaltRedProg (Pt := Pt) C codec ℓ encT idOf₁ 1 1) =
       lSaltRedProg (Pt := Pt) C codec ℓ encT idOf₂ 1 1 :=
-  mkCostedReduction_eq (by sw_cast_close)
-    (congrArg₂ (Comp.caseSum (.var (.succ .zero))) (by sw_cast_close) (by sw_cast_close))
-    (by sw_cast_close)
+  mkCostedReduction_eq (by apply swCastC_intro; sw_cast_close)
+    (congrArg₂ (Comp.caseSum (.var (.succ .zero)))
+      (by apply swCastC_intro; sw_cast_close) (by apply swCastC_intro; sw_cast_close))
+    (by apply swCastC_intro; sw_cast_close)
 
 private theorem castOpsR_slotWireRedProg_gen (k qR : ℕ) :
     cR (slotWireRedProg C codec ℓ encT idOf₁ 1 1 k qR) =
       slotWireRedProg C codec ℓ encT idOf₂ 1 1 k qR :=
   mkCostedReduction_eq rfl
-    (castOpsC_slotRedHandleC ℓ C encT codec idOf₁ idOf₂ k
+    (swCastC_intro ℓ C encT codec idOf₁ idOf₂ (castOpsC_slotRedHandleC ℓ C encT codec idOf₁ idOf₂ k
       (castOpsC_slotSaltEncC ℓ C encT codec idOf₁ idOf₂ false qR)
       (castOpsC_slotSaltDecC ℓ C encT codec idOf₁ idOf₂ true false qR)
       (castOpsC_slotSaltEncC ℓ C encT codec idOf₁ idOf₂ true qR)
-      (castOpsC_slotSaltDecC ℓ C encT codec idOf₁ idOf₂ false true qR))
+      (castOpsC_slotSaltDecC ℓ C encT codec idOf₁ idOf₂ false true qR)))
     rfl
 
 private theorem castOpsR_lWireRedProg_gen (qR : ℕ) :
     cR (lWireRedProg (Pt := Pt) C codec ℓ encT idOf₁ 1 0 qR) =
       lWireRedProg (Pt := Pt) C codec ℓ encT idOf₂ 1 0 qR :=
-  mkCostedReduction_eq (by sw_cast_close)
+  mkCostedReduction_eq (by apply swCastC_intro; sw_cast_close)
     (congrArg₂ (Comp.caseSum (.var (.succ .zero)))
-      (by sw_cast_close) (by sw_cast_close))
-    (by sw_cast_close)
+      (by apply swCastC_intro; sw_cast_close) (by apply swCastC_intro; sw_cast_close))
+    (by apply swCastC_intro; sw_cast_close)
 
 end CastSwOpsSimp
 
@@ -2830,19 +3191,26 @@ local notation "SMspec" =>
 local notation "SMspecDF" =>
   CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
 
-private theorem compilePureAuxComp_fsMulti_castCkaC (idOf : Party → IdentityKey) (qep qR B0 : ℕ)
+private theorem compilePureAuxComp_fsMulti_castCkaC_heq (idOf : Party → IdentityKey) (qep qR B0 : ℕ)
     {Γ : List (Ty SigCKA)} {t : Ty SigCKA}
     (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT defaultIdOf lam B0) IfaceMultiCKA Γ t) :
-    compilePureAuxComp
-        (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256)))
-        (castCkaC c) =
+    HEq (compilePureAuxComp
+          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))) c)
+        (compilePureAuxComp
+          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256)))
+          (castCkaC c)) := by
+  have h :
       compilePureAuxComp
-        (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256)))
-        c :=
-  compilePureAuxComp_castCkaC (fSortCKA ℓ Pt)
-    (ckaOpMacro ℓ Pt C Dh encPt encT defaultIdOf lam B0)
-    (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0) (fun o => by cases o <;> rfl)
-    (fsMultiSampMacro ℓ Pt C Dh encPt encT lam qep qR B0 ($ᵗ (BitVec 256))) _ c
+          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256)))
+          (castCkaC c) =
+        compilePureAuxComp
+          (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256)))
+          c :=
+    compilePureAuxComp_castCkaC (fSortCKA ℓ Pt)
+      (ckaOpMacro ℓ Pt C Dh encPt encT defaultIdOf lam B0)
+      (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0) (fun o => by cases o <;> rfl)
+      (fsMultiSampMacro ℓ Pt C Dh encPt encT lam qep qR B0 ($ᵗ (BitVec 256))) _ c
+  exact (heq_of_eq h).symm
 
 @[expose] def fig8SplitInExt : Expr OpsFExt [.unit] (.prod .unit (.prod IdKey IdKey)) :=
   .pair .unit (.pair (dynPartyIdKeyE .A) (dynPartyIdKeyE .B))
@@ -2916,11 +3284,17 @@ private theorem instDynRed_compilePureAuxRedLift {O₁' : Ops SigCKA} {ι κ : T
           adaptAOut := .var .zero, adaptOut := .var .zero } R.σ cInit cHdl cFin) =
       compilePureAuxRed M A R := by
   subst hA hInit hHdl hFin
-  refine mkCostedReduction_eq ?_ ?_ ?_ <;> (
-    simp only [compilePureAuxRedLift, instDynComp,
+  refine mkCostedReduction_eq ?_ ?_ ?_
+  · simp only [compilePureAuxRedLift, instDynComp,
+      instDynExpr, Expr.wkTop1, callAdaptR, Comp.wkTop2, Comp.wkTop3,
+      instDynExpr_renameM, instDynComp_renameM, instDynComp_liftStaticC]
+    rfl
+  · simp only [compilePureAuxRedLift, instDynComp,
       instDynExpr, Expr.wkTop1, callAdaptR, Comp.wkTop2, Comp.wkTop3,
       instDynExpr_renameM, instDynComp_renameM, instDynExpr_liftStaticE, instDynComp_liftStaticC]
-    try rfl)
+  · simp only [compilePureAuxRedLift, instDynComp,
+      instDynExpr, Expr.wkTop1, callAdaptR, Comp.wkTop2, Comp.wkTop3,
+      instDynExpr_renameM, instDynComp_renameM, instDynComp_liftStaticC]
 
 /-- **Dynamic-identity multi-session `SM.spec` FS-AEAD compiler (`compileFsMultiAtomicExt`).** -/
 @[expose] def compileFsMultiAtomicExt (stage la : Bool) (j qep qR B0 : ℕ)
@@ -2958,6 +3332,121 @@ private theorem instDynRed_compilePureAuxRedLift {O₁' : Ops SigCKA} {ι κ : T
     { σ := .unit, init := .ret (.pair .unit .unit), handle := .ret (.pair (.inl .none) .unit)
       finish := .ret (.bool false) }
 
+private theorem fsMultiPureAuxBundle_fSort (idOf : Party → IdentityKey) (qep qR B0 : ℕ) :
+    (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))).fSort =
+      fSortCKA ℓ Pt := rfl
+
+private theorem instDynRed_substQueryRed_compilePureAux {O₁' : Ops SigCKA} {κ : Type}
+    {G : OracleSpec κ} {C₁ : GameCodec SigCKA G} {C₂ : GameCodec SigA G}
+    (idA idB : IdentityKey) (qep qR B0 : ℕ) {τS : Ty SigA}
+    (initE : Expr OpsF [.unit] τS)
+    (qMExt : (g : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).Tag) →
+      Comp OpsFExt (fsaeadHeaderIface ℓ Pt)
+        [(fsaeadMultiAtomicIface ℓ Pt qep qR B0).dom g, τS]
+        (.prod ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).cod g) τS))
+    (qM : (g : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).Tag) →
+      Comp OpsF (fsaeadHeaderIface ℓ Pt)
+        [(fsaeadMultiAtomicIface ℓ Pt qep qR B0).dom g, τS]
+        (.prod ((fsaeadMultiAtomicIface ℓ Pt qep qR B0).cod g) τS))
+    (hqM : ∀ g, instDynComp (LiftF) idA idB (qMExt g) = qM g)
+    (M : PureAuxBundle SigCKA SigA O₁' OpsF IfaceMultiCKA
+      (fsaeadMultiAtomicIface ℓ Pt qep qR B0) (.prod IdKey IdKey))
+    (fSort₀ : CKASort → Ty SigA) (hfSort : M.fSort = fSort₀)
+    (A : PureAuxAdapters M.fSort OpsF C₁ C₂ (.prod IdKey IdKey)
+      .unit .unit .bool .bool .unit .unit .bool .bool)
+    (R : CostedReduction O₁' IfaceMultiCKA G C₁ .unit .unit .bool .bool)
+    (σ₀ : Ty SigCKA) (hσ : R.σ = σ₀)
+    (qAd : Expr OpsF [C₂.Q] (mapTy (S₁ := SigCKA) fSort₀ C₁.Q))
+    (rAd : Expr OpsF [mapTy (S₁ := SigCKA) fSort₀ C₁.R, C₂.Q] C₂.R)
+    (hA : HEq A ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf idA idB) lam, adaptAIn := .unit
+                   adaptQ := qAd, adaptR := rAd, adaptAOut := .var .zero, adaptOut := .var .zero } :
+      PureAuxAdapters (S₁ := SigCKA) fSort₀ OpsF C₁ C₂ (.prod IdKey IdKey)
+        .unit .unit .bool .bool .unit .unit .bool .bool))
+    (cInit : Comp OpsF (fsaeadMultiAtomicIface ℓ Pt qep qR B0)
+      (mapCtx (S₁ := SigCKA) fSort₀ (.prod IdKey IdKey) [.unit]) (mapTy (S₁ := SigCKA) fSort₀ (.prod .unit σ₀)))
+    (cHdl : Comp OpsF (fsaeadMultiAtomicIface ℓ Pt qep qR B0)
+      (mapCtx (S₁ := SigCKA) fSort₀ (.prod IdKey IdKey) [σ₀, C₁.Q]) (mapTy (S₁ := SigCKA) fSort₀ (.prod C₁.R σ₀)))
+    (cFin : Comp OpsF (fsaeadMultiAtomicIface ℓ Pt qep qR B0)
+      (mapCtx (S₁ := SigCKA) fSort₀ (.prod IdKey IdKey) [σ₀, .bool]) (mapTy (S₁ := SigCKA) fSort₀ .bool))
+    (hInit : HEq cInit (compilePureAuxComp M R.init))
+    (hHdl : HEq cHdl (compilePureAuxComp M R.handle))
+    (hFin : HEq cFin (compilePureAuxComp M R.finish)) :
+    instDynRed (LiftF) idA idB
+      (substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+        (liftStaticE initE)
+        (fun s {_} e => Comp.sample (O := OpsFExt) (I := fsaeadHeaderIface ℓ Pt) s e) qMExt
+        (compilePureAuxRedLift ℓ Pt C Dh encPt encT lam fSort₀
+          { splitIn := fig8SplitInExt ℓ Pt C Dh encPt encT lam, adaptAIn := .unit
+            adaptQ := liftStaticE qAd, adaptR := liftStaticE rAd
+            adaptAOut := .var .zero, adaptOut := .var .zero } σ₀ cInit cHdl cFin)) =
+      substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
+        initE
+        (fun s {_} e => Comp.sample (O := OpsF) (I := fsaeadHeaderIface ℓ Pt) s e) qM
+        (compilePureAuxRed M A R) := by
+  subst hfSort hσ
+  exact (instDynRed_substQueryRed (LiftF) (fun _ _ _ => rfl) idA idB _ _
+    (instDynExpr_liftStaticE (LiftF) idA idB initE) _ _ _ _
+    (fun _ {_} _ => rfl) hqM _).trans
+    (congrArg (substQueryRed (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
+        (I₂ := fsaeadHeaderIface ℓ Pt) initE
+        (fun s {_} e => Comp.sample (O := OpsF) (I := fsaeadHeaderIface ℓ Pt) s e) qM)
+      (instDynRed_compilePureAuxRedLift ℓ Pt C Dh encPt encT lam idA idB
+        M A R qAd rAd (eq_of_heq hA) cInit cHdl cFin (eq_of_heq hInit) (eq_of_heq hHdl) (eq_of_heq hFin)))
+
+private theorem castCkaR_sigma_poly
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
+    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
+    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
+    {lam₀ : I} {defaultE : E}
+    {fsIS₁ fsIS₂ : K → SS} {fsIR₁ fsIR₂ : K → RS}
+    {fsS₁ fsS₂ : SS → CryptoGames.SM.Construction.Header T → M → SS × E}
+    {fsR₁ fsR₂ : RS → CryptoGames.SM.Construction.Header T → E → Option (RS × ℕ × M)}
+    {ι κ : Type} {TSpec : OracleSpec ι}
+    {Ifc : Iface (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E) TSpec}
+    {G : OracleSpec κ}
+    {Cd : GameCodec (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E) G}
+    {rIn aIn aOut out : Ty (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E)}
+    (R : CostedReduction (CryptoGames.CKA.ckaOps ckaInitA ckaInitB ckaSend ckaReceive
+      prngInit prngUp fsIS₁ fsIR₁ fsS₁ fsR₁ eqT eqI eqM eqE lam₀ defaultE) Ifc G Cd rIn aIn aOut out) :
+    (castCkaR (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R).σ = R.σ := rfl
+
+private theorem castCkaR_fields_heq_poly
+    {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    {ckaInitA : KC → Γ} {ckaInitB : KC → Γ}
+    {ckaSend : Γ → CCoins → Γ × T × I} {ckaReceive : Γ → T → Γ × I}
+    {prngInit : KR → RSt} {prngUp : RSt → I → RSt × K}
+    {eqT : T → T → Bool} {eqI : I → I → Bool} {eqM : M → M → Bool} {eqE : E → E → Bool}
+    {lam₀ : I} {defaultE : E}
+    {fsIS₁ fsIS₂ : K → SS} {fsIR₁ fsIR₂ : K → RS}
+    {fsS₁ fsS₂ : SS → CryptoGames.SM.Construction.Header T → M → SS × E}
+    {fsR₁ fsR₂ : RS → CryptoGames.SM.Construction.Header T → E → Option (RS × ℕ × M)}
+    {ι κ : Type} {TSpec : OracleSpec ι}
+    {Ifc : Iface (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E) TSpec}
+    {G : OracleSpec κ}
+    {Cd : GameCodec (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E) G}
+    {rIn aIn aOut out : Ty (CryptoGames.CKA.ckaSig KC Γ CCoins T I KR RSt K SS RS M E)}
+    (R : CostedReduction (CryptoGames.CKA.ckaOps ckaInitA ckaInitB ckaSend ckaReceive
+      prngInit prngUp fsIS₁ fsIR₁ fsS₁ fsR₁ eqT eqI eqM eqE lam₀ defaultE) Ifc G Cd rIn aIn aOut out) :
+    HEq (castCkaC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R.init)
+        (castCkaR (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R).init ∧
+    HEq (castCkaC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R.handle)
+        (castCkaR (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R).handle ∧
+    HEq (castCkaC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R.finish)
+        (castCkaR (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂) R).finish :=
+  ⟨HEq.rfl, HEq.rfl, HEq.rfl⟩
+
+omit [SampleableType Pt] in
+private theorem congr_compilePureAuxComp_heq {O₁' : Ops SigCKA} {ι : Type} {T : OracleSpec ι}
+    {I₁ : Iface SigCKA T} {I₂ : Iface SigA T}
+    (M : PureAuxBundle SigCKA SigA O₁' OpsF I₁ I₂ (.prod IdKey IdKey))
+    {Γ₁ Γ₂ : List (Ty SigCKA)} {t₁ t₂ : Ty SigCKA}
+    (hΓ : Γ₁ = Γ₂) (ht : t₁ = t₂)
+    {c₁ : Comp O₁' I₁ Γ₁ t₁} {c₂ : Comp O₁' I₁ Γ₂ t₂} (hc : HEq c₁ c₂) :
+    HEq (compilePureAuxComp M c₁) (compilePureAuxComp M c₂) := by
+  subst hΓ ht; cases eq_of_heq hc; exact HEq.rfl
+
 private theorem instDynRed_compileFsMulti_core {κ : Type} {G : OracleSpec κ}
     {C₁ : GameCodec SigCKA G} {C₂ : GameCodec SigA G} (idA idB : IdentityKey)
     (stage la : Bool) (j qep qR B0 : ℕ)
@@ -2987,16 +3476,28 @@ private theorem instDynRed_compileFsMulti_core {κ : Type} {G : OracleSpec κ}
         (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idsOf idA idB) (lam := lam) stage la j qR)
         (compilePureAuxRed (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam qep qR B0 ($ᵗ (BitVec 256)))
           A (castCkaR R₀)) :=
-  (instDynRed_substQueryRed (LiftF) (fun _ _ _ => rfl) idA idB _ _
-    (instDynExpr_liftStaticE (LiftF) idA idB _) _ _ _ _
-    (fun _ {_} _ => rfl) (instDynComp_routerQueryMacroExt ℓ Pt C Dh encPt encT lam idA idB stage la j qR) _).trans
-    (congrArg (substQueryRed _ _ _)
-      (instDynRed_compilePureAuxRedLift ℓ Pt C Dh encPt encT lam idA idB
-        (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam qep qR B0 ($ᵗ (BitVec 256)))
-        A (castCkaR R₀) qAd rAd hA _ _ _
-        (compilePureAuxComp_fsMulti_castCkaC ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0 R₀.init).symm
-        (compilePureAuxComp_fsMulti_castCkaC ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0 R₀.handle).symm
-        (compilePureAuxComp_fsMulti_castCkaC ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0 R₀.finish).symm))
+  let hSig := castCkaR_sigma_poly R₀
+  let hFlds := castCkaR_fields_heq_poly R₀
+  let M₁ := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT (idsOf idA idB) lam qep qR B0 ($ᵗ (BitVec 256))
+  instDynRed_substQueryRed_compilePureAux ℓ Pt C Dh encPt encT lam idA idB qep qR B0
+    (initRouterStExpr ℓ Pt C Dh encPt encT lam)
+    (routerQueryMacroExt ℓ Pt C Dh encPt encT lam stage la j qR)
+    (routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idsOf idA idB) (lam := lam) stage la j qR)
+    (instDynComp_routerQueryMacroExt ℓ Pt C Dh encPt encT lam idA idB stage la j qR)
+    M₁
+    (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT defaultIdOf lam qep qR B0 ($ᵗ (BitVec 256))).fSort
+    ((fsMultiPureAuxBundle_fSort ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0).trans
+      (fsMultiPureAuxBundle_fSort ℓ Pt C Dh encPt encT lam defaultIdOf qep qR B0).symm)
+    A (castCkaR R₀) R₀.σ hSig qAd rAd (heq_of_eq hA) _ _ _
+    ((compilePureAuxComp_fsMulti_castCkaC_heq ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0 R₀.init).trans
+      (congr_compilePureAuxComp_heq ℓ Pt C Dh encPt encT lam M₁ rfl
+        (congrArg (.prod .unit) hSig.symm) hFlds.1))
+    ((compilePureAuxComp_fsMulti_castCkaC_heq ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0 R₀.handle).trans
+      (congr_compilePureAuxComp_heq ℓ Pt C Dh encPt encT lam M₁
+        (congrArg (fun x => [x, C₁.Q]) hSig.symm) (congrArg (.prod C₁.R) hSig.symm) hFlds.2.1))
+    ((compilePureAuxComp_fsMulti_castCkaC_heq ℓ Pt C Dh encPt encT lam (idsOf idA idB) qep qR B0 R₀.finish).trans
+      (congr_compilePureAuxComp_heq ℓ Pt C Dh encPt encT lam M₁
+        (congrArg (fun x => [x, .bool]) hSig.symm) rfl hFlds.2.2))
 
 private theorem instDynRed_compileFsMultiAtomicExt (idA idB : IdentityKey) (stage la : Bool)
     (j qep qR B0 : ℕ) (R₀ R) (hR : castCkaR R₀ = R) :

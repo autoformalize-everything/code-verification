@@ -639,23 +639,44 @@ theorem finishAuthM5SendNoPE_cost {Γ : List PT}
     asAdvKeys, eLet, eCaseOpt, cost_bytesBeq, v_cost, Expr.cost, authMaxMsgLen_val]
   omega
 
-set_option maxHeartbeats 600000 in
+private theorem cond_ite_none_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {τ : PT} (b : Bool) (c : Expr pqxdhOps Γ .bool)
+    (body : Comp pqxdhOps I Γ (.opt τ)) :
+    ((if b then fun x => Comp.ite c (.ret .none) x else id) body).cost ≤ c.cost + body.cost + 3 := by
+  cases b
+  · simp only [Bool.false_eq_true, ↓reduceIte, id_eq]; omega
+  · simp only [↓reduceIte, Comp.cost, Expr.cost]; omega
+
+private theorem cond_ite_none_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {τ : PT} (b : Bool) (c : Expr pqxdhOps Γ .bool)
+    (body : Comp pqxdhOps I Γ (.opt τ)) :
+    ((if b then fun x => Comp.ite c (.ret .none) x else id) body).size ≤ c.size + body.size + 4 ∧
+    compLitSize ((if b then fun x => Comp.ite c (.ret .none) x else id) body) ≤
+      exprLitSize c + compLitSize body := by
+  cases b
+  · simp only [Bool.false_eq_true, ↓reduceIte, id_eq]; omega
+  · simp only [↓reduceIte, Comp.size, Expr.size, compLitSize, exprLitSize]; omega
+
 theorem prepareAuthM5SendKC_cost_le (checkAuth : Bool) (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (idealFreshAead : Expr pqxdhOps Δ .bool)
     (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ sendQTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (prepareAuthM5SendKC checkAuth S K_on K_ro opk idealFreshAead mst x).cost ≤
       idealFreshAead.cost + 35000 + K_on * 3600 + min K_on S.N_dh * 1900 + K_ro * 550 := by
-  simp only [prepareAuthM5SendKC, bool_ite_eq_cond]
-  cases checkAuth <;> cases opk <;>
-    (dsimp only [cond, id];
-     simp only [m5Base, m5Hyb, ahsBase, findHonestC, resolveSigPkC, checkBundleSpkHonIdealC,
+  simp only [prepareAuthM5SendKC, letV, cost_letC]
+  refine Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left (Nat.add_le_add_right
+    (Nat.add_le_add_left (cond_ite_none_cost_le checkAuth _ _) _) _) _) _) ?_
+  cases opk <;>
+    (simp only [Bool.false_eq_true, ↓reduceIte, m5Base, m5Hyb, ahsBase, findHonestC,
+      resolveSigPkC, checkBundleSpkHonIdealC,
       koskBundleOkC_cost, checkBundleProvenanceExactC_cost, hkdfRoC_cost, rootRoC_cost, buildSecretsE_cost, sidEq_cost,
       asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asUsedSendSessions, asRoCache, asRootRoCache,
       peSecIKA0, peIkAPk, peIkSignPk, peCorrupted, sbSpkPk, pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
       isSomeE, letV, bindV, caseOptV, findMV, anyMV, eAny, eFind, eCaseOpt, natEq,
       cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesLen, cost_bytesBeq,
       cost_boolOr, cost_encEC, cost_encKEM, PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
-      v_cost, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxMsgLen_val, bits_4096]; omega)
+      v_cost, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxMsgLen_val, bits_4096];
+     simp (discharger := clear * -; omega) only [Nat.max_eq_right];
+     omega)
 
 theorem prepareAuthM5SendKC_r64_eq (checkAuth : Bool) (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (idealFreshAead : Expr pqxdhOps Δ .bool)
@@ -770,16 +791,16 @@ theorem finishUnifSendKC_prim_le {Γ₁ Γ₂ Γ₃ Δ : List PT}
 
 /-! ### Section 4: Shared M5 Recv Prepare, Finish, Cache, Schedule, and Finalize Bounds -/
 
-set_option maxRecDepth 4096 in
 theorem prepareAuthM5RecvKC_cost_le (checkAuth : Bool) (S : Setup) (K_on : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ recvQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (prepareAuthM5RecvKC checkAuth S K_on opk mst x (Δ := Δ)).cost ≤
       34000 + K_on * 260 + min K_on S.N_dh * 8100 := by
-  simp only [prepareAuthM5RecvKC, bool_ite_eq_cond]
-  cases checkAuth <;> cases opk <;>
-    (dsimp only [cond, id];
-     simp only [m5Hyb, ahsBase, ahsUpd, ahsMk,
+  simp only [prepareAuthM5RecvKC, letV, cost_letC]
+  refine Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left (Nat.add_le_add_right
+    (Nat.add_le_add_left (cond_ite_none_cost_le checkAuth _ _) _) _) _) _) ?_
+  cases opk <;>
+    (simp only [Bool.false_eq_true, ↓reduceIte, ahsBase, ahsUpd, ahsMk,
       ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
       koskSenderOkC_cost, findHonestC, matchIdealAuthHandshakeC_cost,
       kyberCheckE_cost, buildSecretsE_cost, firstMsgADE_cost,
@@ -793,6 +814,7 @@ theorem prepareAuthM5RecvKC_cost_le (checkAuth : Bool) (S : Setup) (K_on : ℕ) 
       cost_letC, cost_queryPrim, cost_bytesBeq, cost_bytesLen, cost_u32OfNat, cost_u32Beq,
       cost_boolOr, _root_.SignalPqxdh.LegacyCosted.Ty.wd, v_cost, Comp.cost, Expr.cost,
       PNat.val_ofNat, bits_32];
+     simp (discharger := clear * -; omega) only [Nat.max_eq_right];
      omega)
 
 theorem prepareAuthM5RecvKC_r64_eq (checkAuth : Bool) (S : Setup) (K_on : ℕ) (opk : Bool)
@@ -1157,25 +1179,51 @@ theorem prepareAuthM5SendKC_size_le (checkAuth : Bool) (S : Setup) (K_on K_ro : 
       idealFreshAead.size + 1350 + 8 * bits K_on + 12 * bits (min K_on S.N_dh) + 2 * bits K_ro ∧
     compLitSize (prepareAuthM5SendKC checkAuth S K_on K_ro opk idealFreshAead mst x) ≤
       exprLitSize idealFreshAead + 100 := by
-  cases checkAuth <;> cases opk <;>
-    (simp [prepareAuthM5SendKC, m5Base, m5Hyb, ahsBase,
-      findHonestC, koskBundleOkC, isAdvRegC, isGameSpkC, isGameOpkC, resolveSigPkC,
-      checkBundleProvenanceExactC, checkBundleSpkHonIdealC, hkdfRoC, rootRoC,
-      buildSecretsE, sidEq, nat3Eq, nat2Eq, natEq, bytes2Eq, bytesBeq, bytesLen, boolOr,
-      isSomeE, encEC, encKEM, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
-      catB, litB, peIkSignPk,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
-      asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asUsedSendSessions,
-      asRoCache, asRootRoCache, asAdvKeys,
-      peSecIKA0, peIkAPk, peCorrupted, sbSpkPk, sbPqspkPk, oeOpkPk,
-      pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
-      letV, bindV, caseOptV, findMV, anyMV, eAny, eFind, eCaseOpt, eCaseSum, eLet,
-      samplePrim, queryPrim,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
-      v];
-     omega)
+  simp only [prepareAuthM5SendKC, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.size, compLitSize]
+  constructor
+  · refine Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left (Nat.add_le_add_right
+      (Nat.add_le_add_left (cond_ite_none_size_le checkAuth _ _).1 _) _) _) _) ?_
+    cases opk <;>
+      (simp only [Bool.false_eq_true, ↓reduceIte, m5Base, m5Hyb, ahsBase,
+        findHonestC, koskBundleOkC, isAdvRegC, isGameSpkC, isGameOpkC, resolveSigPkC,
+        checkBundleProvenanceExactC, checkBundleSpkHonIdealC, hkdfRoC, rootRoC,
+        buildSecretsE, sidEq, nat3Eq, nat2Eq, natEq, bytes2Eq, bytesBeq, bytesLen, boolOr,
+        isSomeE, encEC, encKEM, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
+        catB, litB, peIkSignPk,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
+        asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asUsedSendSessions,
+        asRoCache, asRootRoCache, asAdvKeys,
+        peSecIKA0, peIkAPk, peCorrupted, sbSpkPk, sbPqspkPk, oeOpkPk,
+        pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
+        letV, bindV, caseOptV, findMV, anyMV, eAny, eFind, eCaseOpt, eCaseSum, eLet,
+        samplePrim, queryPrim,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+        Comp.size, Expr.size, m5_pqxdhOps_opSize_inl, v, Ext.wk];
+       omega)
+  · refine Nat.le_trans (Nat.add_le_add_left (Nat.add_le_add_left
+      (cond_ite_none_size_le checkAuth _ _).2 _) _) ?_
+    cases opk <;>
+      (simp only [Bool.false_eq_true, ↓reduceIte, m5Base, m5Hyb, ahsBase,
+        findHonestC, koskBundleOkC, isAdvRegC, isGameSpkC, isGameOpkC, resolveSigPkC,
+        checkBundleProvenanceExactC, checkBundleSpkHonIdealC, hkdfRoC, rootRoC,
+        buildSecretsE, sidEq, nat3Eq, nat2Eq, natEq, bytes2Eq, bytesBeq, bytesLen, boolOr,
+        isSomeE, encEC, encKEM, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
+        catB, litB, peIkSignPk,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
+        asSecb, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asUsedSendSessions,
+        asRoCache, asRootRoCache, asAdvKeys,
+        peSecIKA0, peIkAPk, peCorrupted, sbSpkPk, sbPqspkPk, oeOpkPk,
+        pkbIkB, pkbSpkB, pkbSpkSig, pkbOpkB?, pkbPqspkB, pkbPqspkSig,
+        letV, bindV, caseOptV, findMV, anyMV, eAny, eFind, eCaseOpt, eCaseSum, eLet,
+        samplePrim, queryPrim,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+        compLitSize, exprLitSize, pqOpLitSize,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.F_X25519_length,
+        Nat.zero_add, Nat.add_zero, v, Ext.wk];
+       omega)
 
 theorem finishNonIdealSendKC_size_le {Γ₁ Γ₂ Δ : List PT}
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
@@ -1242,28 +1290,58 @@ theorem prepareAuthM5RecvKC_size_le (checkAuth : Bool) (S : Setup) (K_on : ℕ) 
     (prepareAuthM5RecvKC checkAuth S K_on opk mst x (Δ := Δ)).size ≤
       1400 + 8 * bits K_on + 4 * bits (min K_on S.N_dh) ∧
     compLitSize (prepareAuthM5RecvKC checkAuth S K_on opk mst x (Δ := Δ)) ≤ 100 := by
-  cases checkAuth <;> cases opk <;>
-    (simp [prepareAuthM5RecvKC, m5Hyb, ahsBase, ahsUpd, ahsMk,
-      ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
-      koskSenderOkC, findHonestC, isAdvRegC, matchIdealAuthHandshakeC,
-      kyberCheckE, kyberEq, buildSecretsE, firstMsgADE, encEC,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesVarint, optU32Eq, catB, litB,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
-      peSecIKA0, peIkAPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
-      oeOpkSk, oeOpkPk, oeConsumed, hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt,
-      pkmHdr, pkmEphAPk, pkmPqRatchetMsg, rkrMk, isSomeE,
-      iasIkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasEkAPk, iasPeerPqspkPk, iasKemCt,
-      iasEphAPk,
-      asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries,
-      asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples, asAdvKeys,
-      letV, bindV, caseOptV, findMV, eAny, eFind, eCaseOpt, eLet,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
-      natEq, nat2Eq, nat3Eq, u32OfNat, u32Beq, bytesBeq, bytesLen, boolOr, queryPrim,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
-      v];
-     omega)
+  simp only [prepareAuthM5RecvKC, letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.size, compLitSize]
+  constructor
+  · refine Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left (Nat.add_le_add_right
+      (Nat.add_le_add_left (cond_ite_none_size_le checkAuth _ _).1 _) _) _) _) ?_
+    cases opk <;>
+      (simp only [Bool.false_eq_true, ↓reduceIte, ahsBase, ahsUpd, ahsMk,
+        ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
+        koskSenderOkC, findHonestC, isAdvRegC, matchIdealAuthHandshakeC,
+        kyberCheckE, kyberEq, buildSecretsE, firstMsgADE, encEC,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesVarint, optU32Eq, catB, litB,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
+        peSecIKA0, peIkAPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
+        oeOpkSk, oeOpkPk, oeConsumed, hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt,
+        pkmHdr, pkmEphAPk, pkmPqRatchetMsg, rkrMk, isSomeE,
+        iasIkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasEkAPk, iasPeerPqspkPk, iasKemCt,
+        iasEphAPk,
+        asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries,
+        asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples, asAdvKeys,
+        letV, bindV, caseOptV, findMV, eAny, eFind, eCaseOpt, eLet,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+        natEq, nat2Eq, nat3Eq, u32OfNat, u32Beq, bytesBeq, bytesLen, boolOr, queryPrim,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+        Comp.size, Expr.size, m5_pqxdhOps_opSize_inl, m5_pqxdhOps_opSize_inr, bits_0, bits_32,
+        v, Ext.wk];
+       omega)
+  · refine Nat.le_trans (Nat.add_le_add_left (Nat.add_le_add_left
+      (cond_ite_none_size_le checkAuth _ _).2 _) _) ?_
+    cases opk <;>
+      (simp only [Bool.false_eq_true, ↓reduceIte, ahsBase, ahsUpd, ahsMk,
+        ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
+        koskSenderOkC, findHonestC, isAdvRegC, matchIdealAuthHandshakeC,
+        kyberCheckE, kyberEq, buildSecretsE, firstMsgADE, encEC,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesCons,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytesVarint, optU32Eq, catB, litB,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
+        peSecIKA0, peIkAPk, peCorrupted, sbSpkSk, sbSpkPk, sbPqspkSk, sbPqspkPk,
+        oeOpkSk, oeOpkPk, oeConsumed, hdrIkAPk, hdrEkAPk, hdrSpkId, hdrOpkId?, hdrPqspkId, hdrKemCt,
+        pkmHdr, pkmEphAPk, pkmPqRatchetMsg, rkrMk, isSomeE,
+        iasIkAPk, iasPeerIkPk, iasPeerSpkPk, iasPeerOpkPk?, iasEkAPk, iasPeerPqspkPk, iasKemCt,
+        iasEphAPk,
+        asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries,
+        asUsedRecvOPK, asUsedRecvNoOPK, asUsedKyberTriples, asAdvKeys,
+        letV, bindV, caseOptV, findMV, eAny, eFind, eCaseOpt, eLet,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+        natEq, nat2Eq, nat3Eq, u32OfNat, u32Beq, bytesBeq, bytesLen, boolOr, queryPrim,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+        compLitSize, exprLitSize, pqOpLitSize, List.length_cons, List.length_nil,
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.F_X25519_length,
+        Nat.zero_add, Nat.add_zero, v, Ext.wk];
+       omega)
 
 theorem finishAuthM5RecvKC_size_le (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     {Γ₁ Δ : List PT} (tag : Var Γ₁ recvFinishTagTy)
@@ -1271,8 +1349,10 @@ theorem finishAuthM5RecvKC_size_le (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     (finishAuthM5RecvKC checkAuth S K_on tag schedRes).size ≤
       schedRes.size + 2300 + 2 * bits K_on + 6 * bits (min K_on S.N_dh) ∧
     compLitSize (finishAuthM5RecvKC checkAuth S K_on tag schedRes) ≤ exprLitSize schedRes + 20 := by
+  simp only [finishAuthM5RecvKC, bool_ite_eq_cond]
   cases checkAuth <;>
-    (simp [finishAuthM5RecvKC, findHonestC, matchSentOPKC, matchSentNoOPKC,
+    (dsimp only [cond, id];
+     simp only [findHonestC, matchSentOPKC, matchSentNoOPKC,
       letV, bindV, caseOptV, caseSumV, findMV, consumeFirstMV, eMap, natEq, nat2Eq, nat3Eq,
       oeMk, oeUpd, roMk, rnoMk, stMk, stUpd, ahsMk, ahsUpd, aNone, aRecvHonest, aRecvUnfresh,
       peIkAPk, peCorrupted, sbSpkPk, sbPqspkPk, oeOpkSk, oeOpkPk, hdrIkAPk, hdrEkAPk, hdrKemCt, pkmHdr,
@@ -1285,7 +1365,9 @@ theorem finishAuthM5RecvKC_size_le (checkAuth : Bool) (S : Setup) (K_on : ℕ)
       asSentOPKEvents, asSentNoOPKEvents, asRecvdOPKEvents, asRecvdNoOPKEvents,
       asAdvKeys, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, ahsIdealSessions,
       bytesBeq, bytesBeqWM, boolOr, queryPrim, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, v]; omega)
+      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
+      m5_pqxdhOps_opSize_inl, v, Ext.wk];
+     omega)
 
 theorem evalIdealRootCacheKC_size_le (K_on : ℕ) {Γ : List PT}
     (irc : Expr pqxdhOps Γ idealRootCacheTy) (sid : Expr pqxdhOps Γ sessionIdTy)
@@ -1338,13 +1420,15 @@ theorem evalRecvScheduleG3_7KC_size_le (K_on K_ro : ℕ) {Γ₁ Γ₂ Δ : List 
     (mst : Var Γ₁ authM5StateTy) (p : Var Γ₂ preparedM5RecvTy) [Ext Γ₁ Δ] [Ext Γ₂ Δ] :
     (evalRecvScheduleG3_7KC K_on K_ro mst p (Δ := Δ)).size ≤ 1200 + bits K_on + 2 * bits K_ro ∧
     compLitSize (evalRecvScheduleG3_7KC K_on K_ro mst p (Δ := Δ)) ≤ 10 := by
-  simp [evalRecvScheduleG3_7KC, finishRecvG3_7TailKC, evalIdealRootCacheKC, hkdfRoC, rootRoC,
+  simp only [evalRecvScheduleG3_7KC, finishRecvG3_7TailKC, evalIdealRootCacheKC, hkdfRoC, rootRoC,
     ahsBase, pmrHstDec, pmrMatched?, pmrSecrets, pmrDhR, pmrAd, pmrMsg, pmrSameEph,
     pkmPqRatchetMsg, pkmAeadCt, iasSid, iasDrKey, iasRk1, iasMkSeed, iasCk1_1,
     asRoCache, asRootRoCache, m5Irc, m5Mkc, letV, bindV, caseOptV, eFind, sidEq, nat3Eq, nat2Eq, natEq,
     eLet2, eLet, eCaseSum, bytes2Eq, bytesBeq, samplePrim, queryPrim,
     _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, v]; omega
+    Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
+    m5_pqxdhOps_opSize_inl, Nat.add_zero, v, Ext.wk]
+  constructor <;> omega
 
 theorem finalizeAuthM5ClosedKC_size_le (checkAuth : Bool) (S : Setup) (K_on : ℕ) :
     (finalizeAuthM5ClosedKC checkAuth S K_on).size ≤ 650 + 8 * bits K_on + 10 * bits (min K_on S.N_dh) ∧
@@ -1353,14 +1437,17 @@ theorem finalizeAuthM5ClosedKC_size_le (checkAuth : Bool) (S : Setup) (K_on : �
     have h1 := _root_.ReductionDsl.bits_mul 4 (min K_on S.N_dh)
     have h4 : bits 4 = 3 := by decide
     omega
+  simp only [finalizeAuthM5ClosedKC, finalizeAuthM5HybKC, finalizeAuthM5BodyKC, bool_ite_eq_cond]
   cases checkAuth <;>
-    (simp [finalizeAuthM5ClosedKC, finalizeAuthM5HybKC, finalizeAuthM5BodyKC,
-      allHonestEcPksAuthDslK, hasDuplicateBytesDsl, hasBadSigAuthDsl,
+    (dsimp only [cond];
+     simp only [hasDuplicateBytesDsl, hasBadSigAuthDsl,
       hasKemPkCollisionAuthDsl, hasBadKemShCrRecordsDsl, notAllChallengedCleanDsl,
-      m5Hyb, ahsBase, ahsInitKemRecs, ahsRecvKemRecs, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
+      ahsBase, ahsInitKemRecs, ahsRecvKemRecs, asHasWonAuth, asPrincipals, asSpkBundles, asOpkEntries, asSessions,
       peIkAPk, sbSpkPk, sbPqspkPk, oeOpkPk, aseEkASk, aseFresh, aseSpkHonest, asePqspkHonest, aseChallenged,
       ikrPqspkPk, ikrKemCt, ikrKemSs, rkrPqspkPk, rkrKemCt, rkrKemSs,
       boolOr, boolBeq, bytesBeq, eLet, eAny, samplePrim, queryPrim,
-      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, v]; omega)
+      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
+      m5_pqxdhOps_opSize_inl, v, Ext.wk];
+     omega)
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseCost

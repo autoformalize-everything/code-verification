@@ -1301,19 +1301,20 @@ private theorem maskRegTreeAux_get {α : Type} (keep : Nat → Bool) :
       have hk0 : k = 0 := by omega
       subst hk0; simp [maskRegTreeAux, RegTree.get]
   | d + 1, base, step, k, .node l r, ⟨hl, hr⟩, hk => by
-      dsimp only [maskRegTreeAux, RegTree.get]
+      dsimp only [maskRegTreeAux]
+      rw [RegTree.get_node, RegTree.get_node]
       have hk2 : k / 2 < 2 ^ d := by rw [Nat.pow_succ] at hk; omega
-      by_cases he : (k % 2 == 0) = true
+      by_cases he : Nat.beq (k % 2) 0 = true
       · simp only [he, ↓reduceIte]
-        have hmod : k % 2 = 0 := beq_iff_eq.mp he
+        have hmod : k % 2 = 0 := Nat.eq_of_beq_eq_true he
         have heq : base + step * 2 * (k / 2) = base + step * k := by
           have : 2 * (k / 2) = k := by omega
           rw [Nat.mul_assoc, this]
         rw [maskRegTreeAux_get keep base (step * 2) (k / 2) hl hk2, heq]
-      · have hf : (k % 2 == 0) = false := Bool.eq_false_iff.mpr he
+      · have hf : Nat.beq (k % 2) 0 = false := Bool.eq_false_iff.mpr he
         simp only [hf, Bool.false_eq_true, ↓reduceIte]
         have hmod : k % 2 = 1 := by
-          have hne : k % 2 ≠ 0 := fun h0 => he (beq_iff_eq.mpr h0)
+          have hne : k % 2 ≠ 0 := fun h0 => he (by rw [h0]; rfl)
           omega
         have heq : base + step + step * 2 * (k / 2) = base + step * k := by
           have hk1 : 2 * (k / 2) + 1 = k := by omega

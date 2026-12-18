@@ -69,6 +69,7 @@ abbrev kyberDecapsAtom :=
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11decapsulateAtom
 abbrev kyberDecapsNeonAtom :=
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom
+#derive_code_word_tree kyberDecapsNeonAtom
 abbrev zetaAtom :=
   lanon_20fd3809e27370e8d94213001821c248_0Atom
 theorem kyberEncapsNeonAtom_bytes_len : kyberEncapsNeonAtom.bytes.length = 44356 := by decide +kernel

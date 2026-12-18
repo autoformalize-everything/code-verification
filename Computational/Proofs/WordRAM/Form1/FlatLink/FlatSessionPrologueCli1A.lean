@@ -495,6 +495,43 @@ theorem flatCliProlCodeAt_progAllowed {r_A : ℕ} {tgtOK : ℕ → Prop}
       forall_eq, InstrAllowed, fcBank1, fcBank2, fcFuel1A, fcFuel1P, fcFuel2P, fcPaused,
       fcR1SavePh, fcR2SavePh, notProt_flatCtrl, hNext, and_self]
   exact hIn _ (by omega) (by omega)
+private theorem flatCli_add_lt_of {a k m cap : ℕ} (h : a + m < cap) (hkm : k ≤ m) : a + k < cap :=
+  Nat.lt_of_le_of_lt (Nat.add_le_add_left hkm a) h
+
+private theorem flatCli_lt_of_add {a m cap : ℕ} (h : a + m < cap) : a < cap :=
+  Nat.lt_of_le_of_lt (Nat.le_add_right a m) h
+
+private theorem flatCli_add_add_lt_of {a k b m cap : ℕ} (h : a + k + b + m < cap) :
+    a + k + b < cap :=
+  Nat.lt_of_le_of_lt (Nat.le_add_right _ m) h
+
+private theorem flatCli_prol_preAbort_lt {base pre l2i l1i lAdv l1h l1f l2c l2h cap : ℕ}
+    (h : base + (pre + l2i + l1i + lAdv + l1h + l1f + l2c + l2h + 479) + 10 < cap) :
+    (base + pre + 8 + 2 + l2i + 2 + (l1i + lAdv + l1h + l1f + 122) + 12 + l2c + 122 + l2h) + 221 < cap := by
+  omega
+
+private theorem flatCli_prol_advRet_eq (u1 l1i lAdv l1h l1f : ℕ) :
+    u1 + l1i + 2 + lAdv + 56 + l1h + 64 + l1f = u1 + (l1i + lAdv + l1h + l1f + 122) := by
+  omega
+
+private theorem flatCli_prol_u1_le (b pre l2i l1i lAdv l1h l1f l2c l2h : ℕ) :
+    b + 20 ≤ (b + pre + 8 + 2 + l2i + 2 + (l1i + lAdv + l1h + l1f + 122) + 12 + l2c + 122 + l2h) := by
+  omega
+
+private theorem list_sum18_le
+    {x1 x2 x3 b x5 a c k6 x7 e x9 x10 x11 x12 x13 d x15 x16 x17 x18 cap : ℕ}
+    (h : x1 + x2 + x3 + x5 + k6 + x7 + x9 + x10 + x11 + x12 + x13 + x15 + x16 + x17 + x18 ≤ cap) :
+    ([x1, x2, x3, b, x5, 512 * a + c + k6, x7, e, x9, x10, x11, x12, x13, d,
+      x15, x16, x17, x18]).sum ≤ 512 * a + c + b + d + e + cap := by
+  simp only [List.sum_cons, List.sum_nil]
+  omega
+
+private theorem flatCli_prol_sum_le (a b c d e : ℕ) :
+    ([500 * 17, 500 * 8, 500 * 2, b, 500 * 2, 512 * a + c + 61456, 500 * 12, e, 500 * 26,
+      500 * 1, 500 * 6, 500 * 2, 500 * 87, d, 500 * 1, 500 * 64, 500 * 59, 500 * 87]).sum ≤
+      512 * a + c + b + d + e + 250000 :=
+  list_sum18_le (by decide)
+
 /-- Tight `< immCapC` description-bit bound for `flatCliProlCodeAt`. -/
 theorem flatCliProlCodeAt_instrBits_le {r_A w slotWords inBitLen qFuelA qFuel₁ qFuel₂ callerBase : ℕ}
     (G_geom : BankGeom w slotWords) (saveTopSlot28 isCoin r1InHi3 : Bool)
@@ -516,48 +553,140 @@ theorem flatCliProlCodeAt_instrBits_le {r_A w slotWords inBitLen qFuelA qFuel₁
   have hB2 : 2 * bankSz w < immCapC := G_geom.bank_lt_immCap (k := 2) (by decide)
   have hR1B : flatCliR1Base w slotWords r1InHi3 < immCapC := flatCliR1Base_lt_immCapC G_geom r1InHi3
   have hCtxEndLt : ctxSlotAddr w slotWords + wordsFor w 768 < immCapC := by
-    have h15 : 15 * bankSz w < immCapC := G_geom.bank_lt_immCap (by decide)
+    have h15 : 15 * bankSz w < immCapC := G_geom.bank_lt_immCap (k := 15) (by decide)
     have hSf := G_geom.hSlot_fit; unfold ctxSlotAddr slotBase; omega
-  unfold flatCliProlLen at hEnd; unfold flatCliProlCodeAt
-  extract_lets r1Base setupPC uR2InitPC loadR1InitPC uR1InitPC loadAdvPC advQBridgePC advQRetPC
-    r1HaltPC extractCtxPC preAbortChkPC
-  have hAdvL : r1HaltPC = advQRetPC + 64 + relocCallUnit2ALen R₁.finishP := by
-    dsimp only [r1HaltPC, advQRetPC, advQBridgePC, loadAdvPC, flatCliR1AdvLen]; omega
+  have hAfter45 : afterDPC + 45 < immCapC := flatCli_add_lt_of hAfter (by decide)
+  unfold flatCliProlLen at hEnd
+  let r1Base := flatCliR1Base w slotWords r1InHi3
+  let setupPC := basePC + if saveTopSlot28 then 17 else 0
+  let uR2InitPC := setupPC + 8 + 2
+  let loadR1InitPC := uR2InitPC + relocCallUnit2ALen R₂.initP
+  let uR1InitPC := loadR1InitPC + 2
+  let loadAdvPC := uR1InitPC + relocCallUnit2ALen R₁.initP
+  let advQBridgePC := loadAdvPC + 2 + advUnitLenF p_A
+  let advQRetPC := advQBridgePC + 56 + relocCallUnit2ALen R₁.handleP
+  let r1HaltPC := uR1InitPC + flatCliR1AdvLen p_A R₁
+  let extractCtxPC := r1HaltPC + 12 + relocCallUnit2ALen R₂.chDoneP
+  let preAbortChkPC := extractCtxPC + 122 + relocCallUnit2ALen R₂.handlePreP
+  have hPreLt : preAbortChkPC + 221 < immCapC := flatCli_prol_preAbort_lt hEnd
+  have hEx122 : extractCtxPC + 122 + relocCallUnit2ALen R₂.handlePreP < immCapC :=
+    flatCli_lt_of_add hPreLt
+  have hExLt : extractCtxPC + 122 < immCapC := flatCli_lt_of_add hEx122
+  have hR1H12 : r1HaltPC + 12 + relocCallUnit2ALen R₂.chDoneP < immCapC := flatCli_lt_of_add hExLt
+  have hR1HLt : r1HaltPC + 12 < immCapC := flatCli_lt_of_add hR1H12
+  have hU1Adv : uR1InitPC + flatCliR1AdvLen p_A R₁ + 10 < immCapC :=
+    flatCli_add_lt_of hR1HLt (by decide)
+  have hAdvRet64 : advQRetPC + 64 + relocCallUnit2ALen R₁.finishP < immCapC := by
+    have hEq : advQRetPC + 64 + relocCallUnit2ALen R₁.finishP = r1HaltPC :=
+      flatCli_prol_advRet_eq uR1InitPC (relocCallUnit2ALen R₁.initP) (advUnitLenF p_A)
+        (relocCallUnit2ALen R₁.handleP) (relocCallUnit2ALen R₁.finishP)
+    rw [hEq]; exact flatCli_lt_of_add hR1HLt
+  have hAdvBr56 : advQBridgePC + 56 + relocCallUnit2ALen R₁.handleP < immCapC :=
+    flatCli_lt_of_add (flatCli_lt_of_add hAdvRet64)
+  have hU1Init : uR1InitPC + relocCallUnit2ALen R₁.initP < immCapC :=
+    flatCli_lt_of_add (flatCli_lt_of_add (flatCli_lt_of_add (flatCli_lt_of_add hAdvBr56)))
+  have hLoadR1Lt : loadR1InitPC < immCapC :=
+    flatCli_lt_of_add (flatCli_lt_of_add hU1Init)
+  have hU2Init : uR2InitPC + relocCallUnit2ALen R₂.initP < immCapC := hLoadR1Lt
+  have hBaseLt : basePC + 20 < immCapC :=
+    Nat.lt_of_le_of_lt (flatCli_prol_u1_le basePC _ _ _ _ _ _ _ _) (flatCli_lt_of_add hPreLt)
+  have hPre126 : preAbortChkPC + 126 < immCapC := flatCli_add_lt_of hPreLt (by decide)
+  have hPre124 : preAbortChkPC + 124 < immCapC := flatCli_add_lt_of hPreLt (by decide)
+  have hPre65 : preAbortChkPC + 65 < immCapC := flatCli_add_lt_of hPreLt (by decide)
+  have hPre1_64 : preAbortChkPC + 1 + 64 < immCapC := by
+    rw [Nat.add_assoc]; exact flatCli_add_lt_of hPreLt (by decide)
+  have hPre65_59 : preAbortChkPC + 65 + 59 < immCapC := by
+    rw [Nat.add_assoc]; exact flatCli_add_lt_of hPreLt (by decide)
+  have hPre124_90 : preAbortChkPC + 124 + 90 < immCapC := by
+    rw [Nat.add_assoc]; exact flatCli_add_lt_of hPreLt (by decide)
+  have hEx35 : extractCtxPC + 35 < immCapC := flatCli_add_lt_of hExLt (by decide)
+  have hEx27 : extractCtxPC + 27 < immCapC := flatCli_add_lt_of hExLt (by decide)
+  have hEx27_7 : extractCtxPC + 27 + 7 < immCapC := by
+    rw [Nat.add_assoc]; exact flatCli_add_lt_of hExLt (by decide)
+  have hEx28 : extractCtxPC + 28 < immCapC := flatCli_add_lt_of hExLt (by decide)
+  have hEx35_87 : extractCtxPC + 35 + 87 < immCapC := by
+    rw [Nat.add_assoc]; exact hExLt
+  have hR1H6 : r1HaltPC + 6 < immCapC := flatCli_add_lt_of hR1HLt (by decide)
   have hDLt : ∀ {r₀} uPC (p₀ : RAMProgram r₀),
       uPC + relocCallUnit2ALen p₀ < immCapC → relocCallDispPC2 uPC p₀ < immCapC :=
     fun uPC p₀ hu => lt_of_le_of_lt (flatCli_dispPC_bounds uPC p₀).2 hu
-  refine le_trans (instrBits_flatten_le (bs := [500 * 17, 500 * 8, 500 * 2,
+  have hD_u1i := hDLt _ _ hU1Init
+  have hD_u1h := hDLt _ _ hAdvBr56
+  have hD_u1f := hDLt _ _ hAdvRet64
+  have hD_u2i := hDLt _ _ hU2Init
+  have hD_u2h := hDLt _ _ hEx122
+  have hD_u2c := hDLt _ _ hR1H12
+  let segs : List (RAMProgram (linkRegs rChain (flatRShift + r_A))) := [
+    flatProlPreCode w slotWords inBitLen basePC saveTopSlot28,
+    [ .const fcBank1 r1Base, .const fcBank2 (2 * bankSz w),
+      .const fcFuel1A qFuelA, .const fcFuel1P qFuel₁, .const fcFuel2P qFuel₂,
+      .const fcPaused 0, .const fcR1SavePh 0, .const fcR2SavePh 0 ],
+    flatLoadEmptyCode (2 * bankSz w),
+    relocCallUnit2A (embFlatR2 hr₂) fcBank2 (2 * bankSz w) (bankSz w)
+      uR2InitPC (preAbortChkPC + 126) loadR1InitPC faultPC R₂.initP,
+    flatLoadEmptyCode r1Base,
+    flatCliR1AdvBlock w slotWords r1InHi3 p_A R₁ hr₁ uR1InitPC (extractCtxPC + 35) faultPC,
+    flatAdvHaltCode (2 * bankSz w) 2 r1HaltPC fcBit2 fcR2SavePh,
+    relocCallUnit2A (embFlatR2 hr₂) fcBank2 (2 * bankSz w) (bankSz w)
+      (r1HaltPC + 12) (preAbortChkPC + 126) extractCtxPC faultPC R₂.chDoneP,
+    flatExtractCtx768Code w slotWords extractCtxPC,
+    [ .jump nextPC ],
+    zeroWordsCode regZero regOne regTmp1 regTmp2 (ctxSlotAddr w slotWords) (wordsFor w 768)
+      (extractCtxPC + 27),
+    [ .const fcPaused 2, .jump nextPC ],
+    flatR1GameQCode w slotWords 1 (extractCtxPC + 35) (preAbortChkPC + 124) (r1HaltPC + 6) fcFuel1P,
+    relocCallUnit2A (embFlatR2 hr₂) fcBank2 (2 * bankSz w) (bankSz w)
+      (extractCtxPC + 122) (preAbortChkPC + 126) preAbortChkPC faultPC R₂.handlePreP,
+    [ .branch (.eq regALen regZero) (extractCtxPC + 27) ],
+    flatPreExitCode w slotWords (preAbortChkPC + 1) extractCtxPC (preAbortChkPC + 65),
+    flatR1GameRetCode w slotWords (preAbortChkPC + 65)
+      (relocCallDispPC2 uR1InitPC R₁.initP)
+      (relocCallDispPC2 (advQBridgePC + 56) R₁.handleP)
+      (relocCallDispPC2 (advQRetPC + 64) R₁.finishP) faultPC,
+    flatCliHybDispatchBlock isCoin w callerBase afterDPC
+      (relocCallDispPC2 uR2InitPC R₂.initP)
+      (relocCallDispPC2 (extractCtxPC + 122) R₂.handlePreP)
+      (relocCallDispPC2 (r1HaltPC + 12) R₂.chDoneP)
+      (relocCallDispPC2 uR1InitPC R₁.initP)
+      (relocCallDispPC2 (advQBridgePC + 56) R₁.handleP)
+      (relocCallDispPC2 (advQRetPC + 64) R₁.finishP)
+      (preAbortChkPC + 124) faultPC ]
+  have hSegs : flatCliProlCodeAt w slotWords inBitLen qFuelA qFuel₁ qFuel₂ callerBase saveTopSlot28 isCoin
+      r1InHi3 p_A R₁ hr₁ R₂ hr₂ basePC nextPC afterDPC faultPC = segs.flatten := rfl
+  rw [hSegs]
+  refine le_trans (instrBits_flatten_le (segs := segs) (bs := [500 * 17, 500 * 8, 500 * 2,
     relocPhaseBitsTight R₂.initP, 500 * 2,
     512 * (p_A.map ramInstrBits).sum + relocTransducer1BitsTight R₁ + 61456,
     500 * 12, relocPhaseBitsTight R₂.chDoneP, 500 * 26, 500 * 1, 500 * 6, 500 * 2, 500 * 87,
     relocPhaseBitsTight R₂.handlePreP, 500 * 1, 500 * 64, 500 * 59, 500 * 87]) ?_)
-    (by clear * -; simp only [List.sum_cons, List.sum_nil]; omega)
+    (flatCli_prol_sum_le _ _ _ _ _)
+  dsimp only [segs]
   simp only [List.forall₂_cons, List.Forall₂.nil, and_true]
-  refine ⟨flatCli_bits_sm (flatProlPreCode_progSmallC G_geom saveTopSlot28 hNwSmall (by omega))
+  refine ⟨flatCli_bits_sm (flatProlPreCode_progSmallC G_geom saveTopSlot28 hNwSmall
+        (flatCli_add_lt_of hBaseLt (by decide)))
       (by rw [flatProlPreCode_length]; cases saveTopSlot28 <;> decide), ?_,
     flatCli_bits_sm (flatLoadEmptyCode_progSmallC hB2) (flatLoadEmptyCode_length _).le,
-    flatCli_bits_r2 hr₂ _ hB2 (by omega) (by omega) (by omega) hFault,
+    flatCli_bits_r2 hr₂ _ hB2 hU2Init hPre126 hLoadR1Lt hFault,
     flatCli_bits_sm (flatLoadEmptyCode_progSmallC hR1B) (flatLoadEmptyCode_length _).le,
-    flatCliR1AdvBlock_instrBits_le G_geom r1InHi3 p_A R₁ hr₁ _ _ _ (by omega) (by omega) hFault,
+    flatCliR1AdvBlock_instrBits_le G_geom r1InHi3 p_A R₁ hr₁ _ _ _ hU1Adv hEx35 hFault,
     flatCli_bits_sm (flatAdvHaltCode_progSmallC fcBit2 fcR2SavePh (regSmall_flatCtrl 3 (by decide))
-      (regSmall_flatCtrl 20 (by decide)) hB2 (lt_immCapC_of_le2 (by decide)) (by omega))
+      (regSmall_flatCtrl 20 (by decide)) hB2 (lt_immCapC_of_le2 (by decide)) hR1HLt)
       (flatAdvHaltCode_length _ _ _ _ _).le,
-    flatCli_bits_r2 hr₂ _ hB2 (by omega) (by omega) (by omega) hFault,
-    flatCli_bits_sm (flatExtractCtx768Code_progSmallC G_geom (by omega))
+    flatCli_bits_r2 hr₂ _ hB2 hR1H12 hPre126 (flatCli_lt_of_add hExLt) hFault,
+    flatCli_bits_sm (flatExtractCtx768Code_progSmallC G_geom hEx28)
       (flatExtractCtx768Code_length _ _ _).le, ?_,
     flatCli_bits_sm (zeroWordsCode_progSmallC _ _ _ _ _ _ _ (regSmall_sys _) (regSmall_sys _)
-      (regSmall_sys _) (regSmall_sys _) hCtxEndLt (by omega)) (zeroWordsCode_length _ _ _ _ _ _ _).le, ?_,
+      (regSmall_sys _) (regSmall_sys _) hCtxEndLt hEx27_7) (zeroWordsCode_length _ _ _ _ _ _ _).le, ?_,
     flatCli_bits_sm (flatR1GameQCode_progSmallC G_geom fcFuel1P (regSmall_flatCtrl 8 (by decide))
-      (lt_immCapC_of_le2 (by decide)) (by omega) (by omega) (by omega))
+      (lt_immCapC_of_le2 (by decide)) hPre124 hR1H6 hEx35_87)
       (flatR1GameQCode_length _ _ _ _ _ _ _).le,
-    flatCli_bits_r2 hr₂ _ hB2 (by omega) (by omega) (by omega) hFault, ?_,
-    flatCli_bits_sm (flatPreExitCode_progSmallC G_geom (by omega) (by omega) (by omega))
+    flatCli_bits_r2 hr₂ _ hB2 hEx122 hPre126 (flatCli_lt_of_add hPreLt) hFault, ?_,
+    flatCli_bits_sm (flatPreExitCode_progSmallC G_geom (flatCli_lt_of_add hExLt) hPre65 hPre1_64)
       (flatPreExitCode_length _ _ _ _ _).le,
-    flatCli_bits_sm (flatR1GameRetCode_progSmallC G_geom (hDLt _ _ (by omega)) (hDLt _ _ (by omega))
-      (hDLt _ _ (by omega)) hFault (by omega)) (flatR1GameRetCode_length _ _ _ _ _ _ _).le,
-    flatCliHybDispatchBlock_instrBits_le G_geom isCoin _ _ _ _ _ _ _ _ hCBSmall (by omega)
-      (by omega) hFault (hDLt _ _ (by omega)) (hDLt _ _ (by omega)) (hDLt _ _ (by omega))
-      (hDLt _ _ (by omega)) (hDLt _ _ (by omega)) (hDLt _ _ (by omega))⟩
+    flatCli_bits_sm (flatR1GameRetCode_progSmallC G_geom hD_u1i hD_u1h hD_u1f hFault hPre65_59)
+      (flatR1GameRetCode_length _ _ _ _ _ _ _).le,
+    flatCliHybDispatchBlock_instrBits_le G_geom isCoin _ _ _ _ _ _ _ _ hCBSmall hAfter45
+      hPre124_90 hFault hD_u2i hD_u2h hD_u2c hD_u1i hD_u1h hD_u1f⟩
   all_goals
     refine flatCli_bits_sm ?_ le_rfl
     simp only [ProgSmallC, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
@@ -565,7 +694,7 @@ theorem flatCliProlCodeAt_instrBits_le {r_A w slotWords inBitLen qFuelA qFuel₁
       regSmall_flatCtrl, regSmall_sys, r1Base, hR1B, hB2, hFASmall, hF1Small, hF2Small,
       lt_immCapC_of_le2 (by decide : 0 ≤ 2), lt_immCapC_of_le2 (by decide : 2 ≤ 2), hNext,
       and_self, true_and]
-  omega
+  exact hEx27
 end CliStage1Code
 /-! ## §2. Stage-1 Abstract Computations (`flatCliStage1R1Run`, `flatCliStage1Raw`, `flatCliStage1Comp`) -/
 section CliStage1Comp

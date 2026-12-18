@@ -962,7 +962,7 @@ private theorem sepList_mid_reindex (m m1 : BitVec 64) (mid : List (BitVec 64)) 
         sepList (freeMetaNodeSep (m1 :: (mid ++ [mLast]))) (sfx.zipIdx (k + 1)) := by
   intro sfx
   induction sfx with
-  | nil => intro k _ _; rfl
+  | nil => intro k _ _; rw [List.zipIdx_nil, List.zipIdx_nil, sepList_nil, sepList_nil]
   | cons x xs ih =>
     intro k hlen hget
     rw [List.zipIdx_cons, List.zipIdx_cons, sepList_cons, sepList_cons]

@@ -69,18 +69,136 @@ open Computational.Proofs.LibsignalCli.ProcessWellBehaved (cliProcessWellBehaved
 
 /-! ## Kernel-checked zero-drift `↔` equivalences (Lemmas 1, 2, 3, and Main Theorems 2a & 2b) -/
 
+private theorem pqxdh_ki_eq (S : Setup) (sc : SignalPqxdh.Security.Abstract.PqxdhScenario S)
+    (b : SignalPqxdh.QueryBudget)
+    (res : MainSecurity.Complexity.AdmissibleBudget
+      (SignalPqxdh.Security.Abstract.pqxdhKeyIndMachineReq S b))
+    (A : SignalPqxdh.BoundedAdv (SignalPqxdh.KeyIndAdversary S) b) :
+    (let ov := SignalPqxdh.Security.Abstract.pqxdhKeyIndOverhead
+      MainSecurity.Complexity.PqxdhAdvice.default.keyInd S b res
+     sc.keyIndRoAdvantage A.1 ≤ sc.keyIndInSecBound b res ov) =
+    (let T_H := SignalPqxdh.Security.Abstract.pqxdhTimeH S b b.q_ro res.steps (res.n + 2 ^ 18)
+     let D_H := 2 ^ 10 * res.advice + 2 ^ 27 + 2 ^ 20
+     SignalPqxdh.KeyInd1KeyRoAdvantage S sc.P A.1 ≤
+       SignalPqxdh.pqxdhKeyIndBoundActive S b.q_on
+         (SignalPqxdh.Security.Abstract.InSecGapSig sc.P res.w T_H D_H
+           (2 * min S.N_spk_tot S.N_recv) (SignalPqxdh.Security.gdhQueryBudget S b)
+           (SignalPqxdh.Security.gdhPrimQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecKemShCr sc.P res.w (2 * T_H) D_H
+           (SignalPqxdh.Security.primQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecGapDh sc.P res.w T_H D_H
+           (SignalPqxdh.Security.gdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv)
+           (SignalPqxdh.Security.gdhPrimQueryBudget S b)) +
+       SignalPqxdh.Security.kemDecapsFailureTermActive S b.q_on sc.δ_kem) := by
+  have hRLF : ramLinkFactor = 2 ^ 10 := rfl
+  have hRCD : MainSecurity.ramComposeD = 2 ^ 20 := rfl
+  have hDefK : MainSecurity.Complexity.PqxdhAdvice.default.keyInd = 2 ^ 27 := rfl
+  have hIO : res.ioBits = res.n + 2 ^ 18 := rfl
+  have hSteps :
+      (SignalPqxdh.Security.Abstract.pqxdhKeyIndOverhead
+        MainSecurity.Complexity.PqxdhAdvice.default.keyInd S b res).primSteps =
+      SignalPqxdh.Security.Abstract.pqxdhTimeH S b b.q_ro res.steps (res.n + 2 ^ 18) := by
+    rw [SignalPqxdh.Security.Abstract.pqxdhKeyIndOverhead, hIO]
+  have hAdv :
+      (SignalPqxdh.Security.Abstract.pqxdhKeyIndOverhead
+        MainSecurity.Complexity.PqxdhAdvice.default.keyInd S b res).primAdvice =
+      2 ^ 10 * res.advice + 2 ^ 27 + 2 ^ 20 := by
+    rw [SignalPqxdh.Security.Abstract.pqxdhKeyIndOverhead,
+      SignalPqxdh.Security.Abstract.pqxdhDescH, hRLF, hDefK, hRCD]
+  dsimp only [SignalPqxdh.Security.Abstract.PqxdhScenario.keyIndRoAdvantage,
+    SignalPqxdh.Security.Abstract.PqxdhScenario.keyIndInSecBound,
+    SignalPqxdh.Security.Abstract.pqxdhKeyIndInSecBoundδ,
+    SignalPqxdh.Security.pqxdhKeyIndAdvantageBoundActiveδ]
+  rw [hSteps, hAdv]
+
+private theorem pqxdh_auth_hRLF : ramLinkFactor = 2 ^ 10 := rfl
+private theorem pqxdh_auth_hRCD : MainSecurity.ramComposeD = 2 ^ 20 := rfl
+private theorem pqxdh_auth_hDefA : MainSecurity.Complexity.PqxdhAdvice.default.auth = 2 ^ 30 := rfl
+private theorem ioBits_eq_ioBound {req : MainSecurity.Complexity.MachineReq}
+    (res : MainSecurity.Complexity.AdmissibleBudget req) :
+    res.ioBits = req.ioBound res.n := rfl
+
+private theorem pqxdhAuthMachineReq_ioBound (S : Setup) (b : SignalPqxdh.QueryBudget) :
+    (SignalPqxdh.Security.Abstract.pqxdhAuthMachineReq S b).ioBound =
+      fun n => max (n + 2 ^ 18) (2 ^ 20) := rfl
+
+private theorem pqxdh_auth_hIO (S : Setup) (b : SignalPqxdh.QueryBudget)
+    (res : MainSecurity.Complexity.AdmissibleBudget
+      (SignalPqxdh.Security.Abstract.pqxdhAuthMachineReq S b)) :
+    res.ioBits = max (res.n + 2 ^ 18) (2 ^ 20) := by
+  rw [ioBits_eq_ioBound, pqxdhAuthMachineReq_ioBound]
+
+private theorem pqxdh_auth_hSteps (S : Setup) (b : SignalPqxdh.QueryBudget)
+    (res : MainSecurity.Complexity.AdmissibleBudget
+      (SignalPqxdh.Security.Abstract.pqxdhAuthMachineReq S b)) :
+    (SignalPqxdh.Security.Abstract.pqxdhAuthOverhead
+      MainSecurity.Complexity.PqxdhAdvice.default.auth S b res).primSteps =
+    SignalPqxdh.Security.Abstract.pqxdhTimeH S b (b.q_ro + b.q_roRoot) res.steps
+      (max (res.n + 2 ^ 18) (2 ^ 20)) := by
+  exact congrArg (SignalPqxdh.Security.Abstract.pqxdhTimeH S b (b.q_ro + b.q_roRoot) res.steps)
+    (pqxdh_auth_hIO S b res)
+
+private theorem pqxdh_auth_hAdv (S : Setup) (b : SignalPqxdh.QueryBudget)
+    (res : MainSecurity.Complexity.AdmissibleBudget
+      (SignalPqxdh.Security.Abstract.pqxdhAuthMachineReq S b)) :
+    (SignalPqxdh.Security.Abstract.pqxdhAuthOverhead
+      MainSecurity.Complexity.PqxdhAdvice.default.auth S b res).primAdvice =
+    2 ^ 10 * res.advice + 2 ^ 30 + 2 ^ 20 := by
+  change ramLinkFactor * res.advice + MainSecurity.Complexity.PqxdhAdvice.default.auth +
+    MainSecurity.ramComposeD = _
+  rw [pqxdh_auth_hRLF, pqxdh_auth_hDefA, pqxdh_auth_hRCD]
+
+private theorem pqxdh_auth_eq (S : Setup) (sc : SignalPqxdh.Security.Abstract.PqxdhScenario S)
+    (b : SignalPqxdh.QueryBudget)
+    (res : MainSecurity.Complexity.AdmissibleBudget
+      (SignalPqxdh.Security.Abstract.pqxdhAuthMachineReq S b))
+    (A : SignalPqxdh.BoundedAdv (SignalPqxdh.AuthAdversary S) b) :
+    (let ov := SignalPqxdh.Security.Abstract.pqxdhAuthOverhead
+      MainSecurity.Complexity.PqxdhAdvice.default.auth S b res
+     sc.auth1KeyAdvantage A.1 ≤ sc.auth1KeyInSecBound b res ov) =
+    (let T_H := SignalPqxdh.Security.Abstract.pqxdhTimeH S b (b.q_ro + b.q_roRoot) res.steps
+      (max (res.n + 2 ^ 18) (2 ^ 20))
+     let D_H := 2 ^ 10 * res.advice + 2 ^ 30 + 2 ^ 20
+     SignalPqxdh.Auth1KeyAdvantage S sc.P A.1 ≤
+       SignalPqxdh.pqxdhAuthBound S b.q_roRoot
+         (SignalPqxdh.Security.Abstract.InSecGapSig sc.P res.w T_H D_H
+           (2 * min S.N_spk_tot S.N_recv) (SignalPqxdh.Security.authGdhQueryBudget S b)
+           (SignalPqxdh.Security.gdhPrimQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecKemShCr sc.P res.w (2 * T_H) D_H
+           (SignalPqxdh.Security.primQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecGapDh sc.P res.w T_H D_H
+           (SignalPqxdh.Security.authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv)
+           (SignalPqxdh.Security.gdhPrimQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecPrfCk sc.P res.w T_H D_H
+           (SignalPqxdh.Security.primQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecPrfMsgKeys sc.P res.w T_H D_H
+           (S.N_recv_tot + 1) (SignalPqxdh.Security.primQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecAeadCpa sc.P res.w res.n (2 * T_H) D_H
+           (SignalPqxdh.Security.primQueryBudget S b))
+         (SignalPqxdh.Security.Abstract.InSecPrfHmac sc.P res.w T_H D_H
+           (S.N_recv_tot + 1) (SignalPqxdh.Security.primQueryBudget S b)) +
+       SignalPqxdh.Security.kemDecapsFailureTerm S sc.δ_kem) := by
+  change (sc.auth1KeyAdvantage A.1 ≤ sc.auth1KeyInSecBound b res
+      (SignalPqxdh.Security.Abstract.pqxdhAuthOverhead
+        MainSecurity.Complexity.PqxdhAdvice.default.auth S b res)) = _
+  rw [SignalPqxdh.Security.Abstract.PqxdhScenario.auth1KeyAdvantage,
+    SignalPqxdh.Security.Abstract.PqxdhScenario.auth1KeyInSecBound,
+    SignalPqxdh.Security.pqxdhAuthAdvantageBoundδ,
+    pqxdh_auth_hSteps S b res, pqxdh_auth_hAdv S b res]
+
 /-- **Lemma 1 exact equivalence:** `(1c ∧ 1a ∧ 1b) ↔ PqxdhCorrectAndSecure`. -/
 theorem pqxdh_readable_iff_clean :
     (PqxdhCorrectReadable ∧ PqxdhKeyIndReadable ∧ PqxdhAuthReadable) ↔
       PqxdhCorrectAndSecure := by
   constructor
   · rintro ⟨hCorr, hKi, hAuth⟩
-    exact ⟨hCorr, fun S => ⟨fun sc b res hWire A hReal => hKi S sc b res hWire A hReal,
-                            fun sc b res hWire A hReal => hAuth S sc b res hWire A hReal⟩⟩
+    exact ⟨hCorr, fun S =>
+      ⟨fun sc b res hWire A hReal => (pqxdh_ki_eq S sc b res A).mpr (hKi S sc b res hWire A hReal),
+       fun sc b res hWire A hReal => (pqxdh_auth_eq S sc b res A).mpr (hAuth S sc b res hWire A hReal)⟩⟩
   · rintro ⟨hCorr, hSec⟩
     exact ⟨hCorr,
-      fun S sc b res hWire A hReal => (hSec S).1 sc b res hWire A hReal,
-      fun S sc b res hWire A hReal => (hSec S).2 sc b res hWire A hReal⟩
+      fun S sc b res hWire A hReal => (pqxdh_ki_eq S sc b res A).mp ((hSec S).1 sc b res hWire A hReal),
+      fun S sc b res hWire A hReal => (pqxdh_auth_eq S sc b res A).mp ((hSec S).2 sc b res hWire A hReal)⟩
 
 /-- **Lemma 2 exact equivalence:** `SessionSecureReadable ℓ ↔ SessionSecure ℓ`. -/
 theorem session_readable_iff_clean {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]

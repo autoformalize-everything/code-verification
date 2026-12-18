@@ -309,7 +309,6 @@ theorem lPubOf_pub_len_le {wsc : LibsignalCiphertextWithSalt32} {pub : Libsignal
       intro p
       cases h1 : p.pqRatchet <;> cases h2 : p.addresses <;> simp [protoPubSum, h1, h2]
     split_ifs at htf
-    all_goals try cases htf
     rcases hdec : protoSignalCodec.decode buf with _ | p
     · simp [hdec] at htf
     · simp only [hdec] at htf
@@ -1252,14 +1251,12 @@ private theorem localFsHooksOk_hooksPRNGBucketHybrid (Δbucket qepE : ℕ)
     rcases hc : h0.cache t0 with _ | ⟨tCached, σc, kVal⟩ <;> simp only [hc] at hmem <;> split_ifs at hmem
     all_goals
       first
-      | (supp_norm [HM]; all_goals first | simp at hEq | exact ⟨_, rfl⟩)
       | (simp only [StateT.run_bind, mem_support_bind_iff] at hmem
          rcases hmem with ⟨⟨rOut, _⟩, _, hmem⟩
-         try rcases rOut with _ | ⟨_, kOut⟩
-         all_goals (supp_norm [HM]; all_goals first | simp at hEq | exact ⟨_, rfl⟩))
+         rcases rOut with _ | ⟨_, kOut⟩ <;> supp_norm [HM, exists_apply_eq_apply'])
       | (rcases hrc : resolveCorrRoot h0 (t0 - 1) σv0 with _ | _ <;>
-          (simp only [hrc] at hmem; supp_norm [HM]
-           all_goals first | simp at hEq | exact ⟨_, rfl⟩))
+          (simp only [hrc] at hmem; supp_norm [HM, exists_apply_eq_apply']))
+      | supp_norm [HM, exists_apply_eq_apply']
   fsSend_eq _ _ _ _ _ _ _ := rfl
   fsRecv_eq _ _ _ _ _ _ _ := rfl
   commit_pres _ _ _ _ _ _ hmem _ hEq := by supp_solve [hooksPRNGBucketHybridGen, HM]
@@ -1487,6 +1484,28 @@ private theorem hooksCKABucketParPaperC_agrees_local (Δcka : ℕ) (tL : Option 
     ckaRevealC_eval (dhSchemeFb Dh) (rootPRNG C.F encPt) (fsAtomicB C ℓ encT idOf (B0f q))
       Δcka ⟨true, tL, 0⟩ hE ctxE pE vpE ρ h ctx P vp hh hp hvp
 
+private theorem comp_eval_bind_ret_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t u : Ty S}
+    (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) (ρ : Env Γ) :
+    (Comp.bind (Comp.ret e) k).eval ρ = k.eval (.cons (e.eval ρ) ρ) := by
+  dsimp only [Comp.eval]; exact pure_bind _ _
+
+private theorem comp_eval_caseSum_inl_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
+    {e : Expr O Γ (.sum t₁ t₂)} {l₁ l₂ : Comp O I (t₁ :: Γ) u} {r₁ r₂ : Comp O I (t₂ :: Γ) u}
+    {ρ : Env Γ} {v : t₁.denote} (he : e.eval ρ = .inl v)
+    (h : l₁.eval (.cons v ρ) = l₂.eval (.cons v ρ)) :
+    (Comp.caseSum e l₁ r₁).eval ρ = (Comp.caseSum e l₂ r₂).eval ρ := by
+  dsimp only [Comp.eval]; rw [he]; exact h
+
+private theorem comp_eval_caseSum_inr_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
+    {e : Expr O Γ (.sum t₁ t₂)} {l₁ l₂ : Comp O I (t₁ :: Γ) u} {r₁ r₂ : Comp O I (t₂ :: Γ) u}
+    {ρ : Env Γ} {v : t₂.denote} (he : e.eval ρ = .inr v)
+    (h : r₁.eval (.cons v ρ) = r₂.eval (.cons v ρ)) :
+    (Comp.caseSum e l₁ r₁).eval ρ = (Comp.caseSum e l₂ r₂).eval ρ := by
+  dsimp only [Comp.eval]; rw [he]; exact h
+
 private theorem splitHandle_eq_bucketHandle_nonIjDf (qepE t0 : ℕ) (tL : Option ℕ)
     (par gMain : Bool)
     (s0 : (@prngBucketEsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
@@ -1504,14 +1523,21 @@ private theorem splitHandle_eq_bucketHandle_nonIjDf (qepE t0 : ℕ) (tL : Option
         (.cons s0 (.cons ((ckaCd ℓ Pt).qenc t) .nil)) =
       (bucketHandleDFPaperC hkC (q + 1) (2 + 1) qepE maxForwardJumps cfgC .v0 .v1).eval
         (.cons s0 (.cons ((ckaCd ℓ Pt).qenc t) .nil)) := by
+  intro OOev hkC cfgC
+  dsimp only [hkC, cfgC, redPRNGAuthDFPaperBucketSplitProgGen, bucketHandleDFPaperC,
+    bucketHandleDFByCorrC]
+  rw [comp_eval_bind_ret_local, comp_eval_bind_ret_local]
   rcases t with ((((⟨P, msg, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  on_goal 4 => exact ht.elim
-  on_goal 5 => exact ht.elim
-  all_goals
-    dsimp only [redPRNGAuthDFPaperBucketSplitProgGen, bucketHandleDFPaperC, bucketHandleDFByCorrC,
-      Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-      ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
-    rw [pure_bind, pure_bind]; try (dsimp only; rfl)
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl rfl))
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl rfl))
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl rfl))
+  · exact ht.elim
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inr_eq rfl rfl)
+  · exact ht.elim
 
 private theorem rdecDF_splitHandle_fst_eval_local (qepE t0 m : ℕ) (tL : Option ℕ) (par gMain : Bool)
     (hHk : HooksCAgrees prngBucketHsEnc (prngBucketHBoundedStep (q + 1) (m + 1))

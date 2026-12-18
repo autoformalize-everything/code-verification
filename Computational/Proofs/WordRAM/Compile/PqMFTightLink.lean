@@ -337,51 +337,81 @@ private theorem link1_layout_and_desc {ιG : Type} {G : OracleSpec ιG}
   intro P_lk; obtain ⟨hw64, hw192⟩ := hw
   let bankSz := min T_unif T_split + nIO + 2
   let stageB := 2 ^ (w - 4) + bankSz; let dfltB := stageB + max 1 (wordsFor w n)
-  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
   have hPowW192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hw192
   have hPowSplit : 16 * 2 ^ (w - 4) = 2 ^ w := by
-    have hEq : w = (w - 4) + 4 := by omega
+    have hEq : w = (w - 4) + 4 := by clear * - hw64; omega
     conv_rhs => rw [hEq, Nat.pow_add]
     ring
-  have hPow60 : 2 ^ 60 ≤ 2 ^ (w - 4) := Nat.pow_le_pow_right (by decide) (by omega)
+  have h21LeP4 : 2 ^ 21 ≤ 2 ^ (w - 4) := Nat.pow_le_pow_right (by decide) (by clear * - hw64; omega)
   have hAddrLtBank : pqxdhAddrBudget S b T_A nIO < 2 ^ (w - 4) := by
-    have := ramWidthOK_16_lt hOK; omega
-  have hnMinVal : ramWireMin = 2 ^ 16 := rfl; have hnMaxVal : ramWireMax = 2 ^ 20 := rfl
+    have h16 := ramWidthOK_16_lt hOK
+    generalize 2 ^ (w - 4) = p4 at hPowSplit ⊢
+    clear * - h16 hPowSplit; omega
   have hBankLt : bankSz < 2 ^ (w - 4) := lt_of_le_of_lt (by
     have hRamMin := pqxdhRAMTimeMin_le_addrBudget S b hqOff T_A nIO
     unfold pqxdhRAMTimeMin at hRamMin
     have hIO : 1024 * (nIO + 1) ≤ pqxdhAddrBudget S b T_A nIO := by
       unfold pqxdhAddrBudget pqxdhTimeH linkOverhead; dsimp only
-      have : nIO + 1 ≤ (b.q_total + 1) * (nIO + 1) := Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
-      omega
-    dsimp only [bankSz]; omega) hAddrLtBank
+      have hMul : nIO + 1 ≤ (b.q_total + 1) * (nIO + 1) := Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
+      clear * - hMul; omega
+    dsimp only [bankSz]
+    clear * - hMinT hRamMin hIO; omega) hAddrLtBank
   have hWF_nin := wordsFor_le_self w n_in; have hWF_n := wordsFor_le_self w n
+  have hP4LtPow : 2 ^ (w - 4) < 2 ^ w := by
+    generalize 2 ^ (w - 4) = p4 at h21LeP4 hPowSplit ⊢
+    clear * - h21LeP4 hPowSplit; omega
+  have hNinLeP4 : n_in + 1 ≤ 2 ^ (w - 4) := by
+    have h1 : n_in ≤ 2 ^ 16 := hnIn
+    have h2 : 2 ^ 16 + 1 ≤ 2 ^ 21 := by decide
+    exact le_trans (Nat.add_le_add_right h1 1) (le_trans h2 h21LeP4)
+  have hNLeP4 : n + 3 ≤ 2 ^ (w - 4) := by
+    have h1 : n ≤ 2 ^ 20 := hnMax
+    have h2 : 2 ^ 20 + 3 ≤ 2 ^ 21 := by decide
+    exact le_trans (Nat.add_le_add_right h1 3) (le_trans h2 h21LeP4)
+  have hNinLtW : n_in < 2 ^ w := lt_of_le_of_lt (Nat.le_trans (Nat.le_succ n_in) hNinLeP4) hP4LtPow
+  have hNLtW : n < 2 ^ w := lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right n 3) hNLeP4) hP4LtPow
+  have h2NLtW : n + n < 2 ^ w := by
+    generalize 2 ^ (w - 4) = p4 at hNLeP4 hPowSplit; clear * - hNLeP4 hPowSplit; omega
   have hLay : P_lk.LayoutOK dOut :=
     { w_ge := Nat.le_trans (by decide) hw64
-      n_in_fit := by dsimp [P_lk, mkLink1Params]; omega
-      n_fit := by dsimp [P_lk, mkLink1Params]; omega
-      nAns_fit := by dsimp [P_lk, mkLink1Params]; omega
+      n_in_fit := hNinLtW
+      n_fit := hNLtW
+      nAns_fit := h2NLtW
       n_q_fit := Nat.sub_lt (Nat.two_pow_pos w) Nat.one_pos
       p_A_fit := p_length_lt_pow_of_bits p_A hDA hBitsA
       bank_ge_two := Nat.le_add_left 2 _
-      initWords_le_addr := by dsimp [P_lk, mkLink1Params, Link1Params.initWords]; omega
-      initWords_le_bank := by dsimp [P_lk, mkLink1Params, Link1Params.initWords, bankSz]; omega
-      qWords_le_bank := by dsimp [P_lk, mkLink1Params, bankSz]; omega
+      initWords_le_addr := by
+        dsimp only [P_lk, mkLink1Params, Link1Params.initWords]
+        exact le_trans (by clear * - hWF_nin; omega) hNinLeP4
+      initWords_le_bank := by
+        dsimp only [P_lk, mkLink1Params, Link1Params.initWords, bankSz]
+        clear * - hWF_nin hnIn hnMin hnIO_lo; omega
+      qWords_le_bank := by
+        dsimp only [P_lk, mkLink1Params, bankSz]
+        clear * - hWF_n hnIO_lo; omega
       addr_le_bank := le_rfl, bank_le_stage := le_rfl, stage_le_dflt := le_rfl, dflt_le_abort := le_rfl
       total_lt_pow := by
-        dsimp [P_lk, mkLink1Params, Link1Params.totalAddrBound]
-        have hMx : max 1 (wordsFor w n) ≤ n + 1 := Nat.max_le.2 ⟨by omega, by omega⟩
-        have hn20 : n ≤ 2 ^ 20 := hnMax; dsimp [bankSz] at hBankLt; omega
-      dOut_len_le_w := by dsimp [P_lk, mkLink1Params]; omega
+        dsimp only [P_lk, mkLink1Params, Link1Params.totalAddrBound]
+        have hMx : max 1 (wordsFor w n) ≤ n + 1 := Nat.max_le.2 ⟨by omega, by clear * - hWF_n; omega⟩
+        dsimp only [bankSz] at hBankLt
+        generalize 2 ^ (w - 4) = p4 at hBankLt hNLeP4 hPowSplit ⊢
+        clear * - hBankLt hMx hNLeP4 hPowSplit; omega
+      dOut_len_le_w := by dsimp only [P_lk, mkLink1Params]; clear * - hdOutLen hw64; omega
       abortOutLen_eq := rfl, abortWordVal_eq := rfl }
   have hFbSpec := constWordFallback_spec (r_R := R.r) (r_A := r_A) G w n stageB dfltB dAnsBits
-    (by omega) (by omega) (by omega) hDefaultG
+    (by clear * - hw64; omega) (by clear * - hdAnsLen hw64; omega)
+    (by clear * - hdAnsLen hnMin; unfold ramWireMin at hnMin; omega) hDefaultG
   have hTot192 : P_lk.totalAddrBound < 2 ^ 192 := lt_of_lt_of_le hLay.total_lt_pow hPowW192
   have hAbWordLt : P_lk.abortWordVal < 2 ^ 192 := by
-    dsimp [P_lk, mkLink1Params]; rcases hpk : packBits w (BitCodec.encode dOut) with _ | ⟨v, tl⟩
+    dsimp only [P_lk, mkLink1Params]; rcases hpk : packBits w (BitCodec.encode dOut) with _ | ⟨v, tl⟩
     · simp
     · exact lt_of_lt_of_le (packBits_mem_lt (BitCodec.encode dOut) (by rw [hpk]; simp)) hPowW192
   have hS3 : stageB ≤ dfltB + 2 := (Nat.le_add_right stageB _).trans (Nat.le_add_right dfltB 2)
+  have hOutLen192 : P_lk.abortOutLen < 2 ^ 192 :=
+    lt_of_le_of_lt (le_trans hdOutLen (by clear * - hw64; omega : 8 ≤ w))
+      (lt_of_lt_of_le (Nat.lt_two_pow_self) hPowW192)
+  have hInitW192 : P_lk.initWords < 2 ^ 192 :=
+    lt_of_le_of_lt hLay.initWords_le_addr (lt_of_lt_of_le hP4LtPow hPowW192)
   refine ⟨hLay, hFbSpec, link1_desc_le_tight_R R P_lk dOut rfl rfl rfl hCert (G := G) hFbSpec
     hw192 rfl hDA hBitsA hdOutLen
     ⟨lt_of_le_of_lt ((Nat.le_add_right _ _).trans hS3) hTot192,
@@ -389,10 +419,9 @@ private theorem link1_layout_and_desc {ιG : Type} {G : OracleSpec ιG}
      lt_of_le_of_lt hS3 hTot192,
      lt_of_le_of_lt (Nat.le_add_right dfltB 2) hTot192,
      lt_of_le_of_lt (Nat.le_succ _) hTot192,
-     by dsimp [P_lk, mkLink1Params]; omega, hAbWordLt,
-     by dsimp [P_lk, mkLink1Params, Link1Params.initWords]; omega⟩,
+     hOutLen192, hAbWordLt, hInitW192⟩,
     le_of_lt (lt_of_le_of_lt (pqxdhTimeH_le_addrBudget S b hqOff T_A nIO)
-      (lt_of_lt_of_le hAddrLtBank (by omega)))⟩
+      (lt_trans hAddrLtBank hP4LtPow))⟩
 
 private theorem link1_stepFuel_le {ιG : Type} {G : OracleSpec ιG} [BitCodec G.Domain]
     {S : Setup} {b : QueryBudget} {w n q_off : ℕ} (R : OracleRAMTransducer)
@@ -535,7 +564,9 @@ private theorem pqxdhLink1_core_tight {ιW ιT : Type} {W : OracleSpec ιW} {T :
     (T_unif := T_unif) (T_split := T_split) (mode := mode) (linkCaps := linkCaps)
     R p_A dOut dAnsBits hdAnsLen (fun gq => ⟨ans₀ gq, by rw [ctx.hSigG, hAns₀]⟩)
     ctx.hw ctx.hnMin ctx.hnMax hnIn ctx.hnIO_lo ctx.hqOff ctx.hOK ctx.hDA
-    (le_trans (Nat.le_add_right _ _) hBitsA) hdOutLen hCert (by omega)
+    (le_trans (Nat.le_add_right _ _) hBitsA) hdOutLen hCert
+    (by clear * - hTu hTs; have := Nat.min_le_left T_unif T_split; have := Nat.min_le_right T_unif T_split
+        exact le_min (by omega) (by omega))
   let kindOf : G.Domain → Fin 2 := fun gq => ⟨ws.game.kind gq, hGameKindLt gq⟩
   let stepMax : Fin 2 → ℕ :=
     if stepCostBudgetRAM S b ≤ stepCostBudgetSplitRAM S b q_off then fun _ => R.tStep
@@ -565,9 +596,9 @@ private theorem pqxdhLink1_core_tight {ιW ιT : Type} {W : OracleSpec ιW} {T :
       split_ifs with hC
       · rw [Nat.min_eq_left hC]; exact Nat.le_add_right _ _
       · rw [Nat.min_eq_right (Nat.le_of_not_le hC)]; exact Nat.le_add_right _ _
-    have := wordsFor_le_self w n_in
+    have hWfIn := wordsFor_le_self w n_in
     dsimp only [P_lk, mkLink1Params, Link1Params.perQueryLinkSteps, Link1Params.initWords, bankSz]; rw [hStepEq]
-    exact le_trans (pqxdhLink1_time_le_local ctx.hw.2 (by have := ctx.hnMin; omega) ctx.hnIO_lo
+    exact le_trans (pqxdhLink1_time_le_local ctx.hw.2 (le_trans hWfIn (le_trans hnIn ctx.hnMin)) ctx.hnIO_lo
       ctx.hCountsLe.1 ctx.hCountsLe.2 (by clear * -; unfold pqxdhRAMTime ramTime ramTime0; omega)
       (by clear * -; unfold pqxdhRAMTimeSplit ramTime ramTime0; omega) hTu hTs hTimeUnif hKindSum
       (stepCostBudgetRAM S b ≤ stepCostBudgetSplitRAM S b q_off)) hTH_ge
@@ -575,8 +606,8 @@ private theorem pqxdhLink1_core_tight {ιW ιT : Type} {W : OracleSpec ιW} {T :
   let Inv_honest := RAMHandleLoopHonestResp ws R w RAMMacros.none 2 n honestW
   have hInLeIO : ∀ x : In, (BitCodec.encode x).length ≤ P_lk.n_in → (ws.cIn.encode x).length ≤ nIO :=
     fun x hx => by
-      rw [hWireIn]; dsimp [P_lk, mkLink1Params] at hx
-      have h1 := ctx.hnMin; have h2 := ctx.hnIO_lo; omega
+      rw [hWireIn]; dsimp only [P_lk, mkLink1Params] at hx
+      have h1 := ctx.hnMin; have h2 := ctx.hnIO_lo; clear * - hx hnIn h1 h2; omega
   have hInitH := fun x hx o ho =>
     let ⟨out, c, hEq, ht, hq, _, hTouch, _, hLoop⟩ := hChainH x (hInLeIO x hx) o ho
     Exists.intro out (Exists.intro c (And.intro hEq (And.intro ht (And.intro hq (And.intro hTouch hLoop)))))
@@ -592,7 +623,7 @@ private theorem pqxdhLink1_core_tight {ιW ιT : Type} {W : OracleSpec ιW} {T :
           (∀ a ∈ c.touched, a < bankSz) ∧ ∃ (y : Out) (tail : List Bool), BitCodec.decode out = some (y, tail) := by
     intro qRem rem snap bOut hInv o ho
     have hbLen : (ws.cAOut.encode bOut).length ≤ n := by
-      rw [hWireAOut, encode_bool_len]; have h1 := ctx.hnMin; unfold ramWireMin at h1; omega
+      rw [hWireAOut, encode_bool_len]; have h1 := ctx.hnMin; clear * - h1; unfold ramWireMin at h1; omega
     have hFinPhase := match qRem, hInv with | 0, h => h bOut hbLen | _ + 1, h => h.1 bOut hbLen
     rw [hWireAOut] at hFinPhase
     obtain ⟨out, c, rfl, ht, hq, _, hTouch, y, tail, hDec⟩ := hFinPhase o ho
@@ -612,7 +643,8 @@ private theorem pqxdhLink1_core_tight {ιW ιT : Type} {W : OracleSpec ιW} {T :
     Link1Params.prog_obs_honest R P_lk ws oa T_A b.q_total Sp_A TH kindOf counts stepMax
       qInit qKind qFin Inv_loop Inv_honest ⟨rfl, rfl, rfl⟩ hLay ctx.hLawG hNE_W hMode hTH_fit
       hFbSpec hWireIn hWireAOut hWireOut hGameEnc
-      (fun _ _ _ len _ _ _ hFits _ _ _ => by have h1 := hFits.1 len; dsimp [P_lk, mkLink1Params] at h1 ⊢; omega)
+      (fun _ _ _ len _ _ _ hFits _ _ _ =>
+        le_min (Nat.le_sub_one_of_lt (hFits.1 len)) (Nat.le_sub_one_of_lt (hFits.1 len)))
       hRunA_H hRunA_C hRunA_Eq hFitA hKindBnd hStepFuel x hx (hInitH x hx) hStepH hFinH
       (fun p₀ hp₀ => hRed.res.honestResp x hHx p₀ (hUnbSup _ ▸ hp₀)) hStepHonest (fun j hj => by
         obtain ⟨i, hPredEq, hCapEq⟩ := hCapMap j hj; dsimp only [P_lk, mkLink1Params]; rw [hCapEq]

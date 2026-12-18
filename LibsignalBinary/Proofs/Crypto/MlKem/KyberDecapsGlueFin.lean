@@ -90,9 +90,22 @@ private theorem word32_of_slice {block slice : List (BitVec 8)} {off len sub off
       getD_take_lt _ len sub 0#8 (by omega)]
   simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_assoc]
 
+private theorem fast_slice_eq_symm {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    (xs.drop start).take len = sub := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private def decFinCallSlice : List (BitVec 8) := kyber_slice_bytes% kyberDecapsNeonAtom 0xe55c 340
 private theorem decFinCallSlice_eq :
-    (kyberDecapsNeonAtom.bytes.drop 0xe55c).take 340 = decFinCallSlice := by decide +kernel
+    (kyberDecapsNeonAtom.bytes.drop 0xe55c).take 340 = decFinCallSlice :=
+  fast_slice_eq_symm rfl rfl
 
 private theorem dec_rel_e55c :
     relocSiteAt kyberDecapsNeonAtom.relocs 0xe55c =

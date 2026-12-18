@@ -12,11 +12,14 @@ module
 public import ProofLib
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps2a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncapsa
+import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge
 
@@ -82,22 +85,81 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncapsa (
   PolyBounded16 3328 (bytesToPoly16 pBs) ∧
   PolyRepresents (bytesToPoly16 pBs) matPoly
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def decWinBytes : List (BitVec 8) :=
+  kyber_slice_bytes% kyberDecapsNeonAtom 0x70f0 0x0598
+
+set_option maxRecDepth 4000 in
+private theorem decWinBytes_eq :
+    decWinBytes = (kyberDecapsNeonAtom.bytes.drop 0x70f0).take 0x0598 :=
+  fast_slice_eq rfl rfl
+
+set_option maxRecDepth 4000 in
+private theorem decWinBytes_len : decWinBytes.length = 0x0598 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem decWin_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x70f0 ≤ start := by decide)
+    (hbnd : start - 0x70f0 + len ≤ 0x0598 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x70f0) decWinBytes)).isSome = true := by rfl) :
+    sub = (kyberDecapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := decWinBytes) (start := start - 0x70f0) (len := len) hlen hm
+  rw [decWinBytes_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x70f0 + (start - 0x70f0) = start by omega] at hsub
+  exact hsub
+
+private theorem decWin_call26_word {off : Nat}
+    (hge : 0x70f0 ≤ off := by decide)
+    (hbnd : off - 0x70f0 + 4 ≤ 0x0598 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x70f0) decWinBytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake := decWin_slice_eq (sub := (decWinBytes.drop (off - 0x70f0)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, decWinBytes_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((decWinBytes.drop (off - 0x70f0)).take 4) ((decWinBytes.drop (off - 0x70f0)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      Arm64.word32OfBytesLE xs k = Arm64.word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [Arm64.word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw kyberDecapsNeonAtom.bytes off, ← htake, ← hw decWinBytes (off - 0x70f0),
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 local macro "def_dec_sub" nm:ident id:num off:num len:num : command => do
   let lenNm := Lean.mkIdent (nm.getId.appendAfter "_len")
   let nrNm := Lean.mkIdent (nm.getId.appendAfter "_norel")
   let alNm := Lean.mkIdent (nm.getId.appendAfter "_align")
   let subNm := Lean.mkIdent (nm.getId.appendAfter "_sub")
   `(@[expose] def $nm : CodeAtom := subAtom $id (kyber_slice_bytes% kyberDecapsNeonAtom $off $len)
-    theorem $lenNm : ($nm).bytes.length = $len := by decide +kernel
+    set_option maxRecDepth 4000 in
+    theorem $lenNm : ($nm).bytes.length = $len := by
+      rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
     theorem $nrNm : ($nm).relocs = [] := rfl
     theorem $alNm : Nat.max ($nm).align 4 % 4 = 0 := rfl
-    set_option maxRecDepth 2000 in
+    set_option maxRecDepth 4000 in
     theorem $subNm (pl : LinkPlacement) :
         CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
           CodeAtomLoaded $nm (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + BitVec.ofNat 64 $off)) := by
       rw [show $nm = subAtom $id ($nm).bytes from rfl]
       exact codeAtomLoaded_subslice_noRelocs (start := $off) (len := $len)
-        kyberDecapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel)
+        kyberDecapsNeonAtom_bytes_len decWin_slice_eq (by decide) (by decide)
         rfl (by decide +kernel) rfl)
 
 def_dec_sub decShift1Atom 1240 0x70f0 0x1ec
@@ -120,6 +182,24 @@ def_dec_sub decCol3JmpAtom 1254 0x7680 0x08
 private theorem kyberDecapsNeonAtom_align : Nat.max kyberDecapsNeonAtom.align 4 % 4 = 0 := rfl
 
 /-! ## 2. NEON Slot-Shift Phase (`+0x70f0 -> +0x750c`) -/
+
+private def decRowConstsTail (sp : BitVec 64) (dq108 : Dfrac) (rho : List (BitVec 8)) : SepProp :=
+  ptsTo (sp + 0x0c0#64) .full (Arm64.leBytes128 0x000000000000000000000000001f0300#128) ∗
+  ptsTo (sp + 0x0d0#64) .full (Arm64.leBytes128 0x000000000000000000000000001f0200#128) ∗
+  ptsTo (sp + 0x0e0#64) .full (Arm64.leBytes128 0x000000000000000000000000001f0100#128) ∗
+  ptsTo (sp + 0x0f8#64) .full (Arm64.leBytes64 ((sp + 0x6f50#64) + 11#64)) ∗
+  ptsTo (sp + 0x100#64) .full (Arm64.leBytes64 ((sp + 0x7770#64) + 11#64)) ∗
+  ptsTo (sp + 0x108#64) dq108 (Arm64.leBytes64 (sp + 0x7878#64)) ∗
+  ptsTo (sp + 0x130#64) .full (Arm64.leBytes128 0xffffffffffffffffffffffffff0000ff#128) ∗
+  ptsTo (sp + 0x140#64) .full (Arm64.leBytes128 (Ntt1024Base.dup2x64 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 (Arm64.word128OfBytesLE rho 16) ⟨1, by decide⟩))) ∗
+  ptsTo (sp + 0x150#64) .full (Arm64.leBytes128 (Ntt1024Base.dup2x64 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 (Arm64.word128OfBytesLE rho 16) ⟨0, by decide⟩))) ∗
+  ptsTo (sp + 0x160#64) .full (Arm64.leBytes128 (Ntt1024Base.dup2x64 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 (Arm64.word128OfBytesLE rho 0) ⟨1, by decide⟩))) ∗
+  ptsTo (sp + 0x170#64) .full (Arm64.leBytes128 (Ntt1024Base.dup2x64 (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 (Arm64.word128OfBytesLE rho 0) ⟨0, by decide⟩)))
+
+private theorem decRowConsts_eq_head_tail (sp : BitVec 64) (dq108 : Dfrac) (rho : List (BitVec 8)) :
+    decRowConsts sp dq108 rho =
+      (ptsTo (sp + 0x0b0#64) .full (Arm64.leBytes128 0x00000000000000040000000000000000#128) ∗
+       decRowConstsTail sp dq108 rho) := rfl
 
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 4000 in
@@ -155,17 +235,20 @@ theorem dec_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [slots4_10c0_eq sp h0 h1 h2 h3,
       unfold_slot544_to_words34 (sp := sp) (startOff := 0x10c0) hb0,
       unfold_slot544_to_words34 (sp := sp) (startOff := 0x12e0) hb1,
-      unfold_slot544_to_words34 (sp := sp) (startOff := 0x1500) hb2,
+      decRowConsts_eq_head_tail]
+  dsimp only [slot34WordsAt, slotWordsFrom, Nat.reduceAdd]
+  flat_sp
+  refine enter_seg_block 0x70f0 hctx.code (decShift1Atom_sub pl) ?_
+  ntt768_chunk_steps (latch := false) to 0x1ec
+  refine bind_regs_code fun rbS1 hrbS1 => ?_
+  exit_seg 0x70f0 0x1ec; flat_sp; pull_sp sp [0x10c0]; rw [split_hdr128_0_4_at sp 0x10c0 0x10c8]
+  rw [unfold_slot544_to_words34 (sp := sp) (startOff := 0x1500) hb2,
       unfold_slot544_to_words34 (sp := sp) (startOff := 0x1720) hb3]
   dsimp only [slot34WordsAt, slotWordsFrom, Nat.reduceAdd]
-  unfold decRowConsts; flat_sp
-  refine enter_seg_block 0x70f0 hctx.code (decShift1Atom_sub pl) ?_
-  sym_sample_seg decShift1Atom decShift1Atom_len decShift1Atom_norel decShift1Atom_align hsp16 to 0x1ec
-  refine bind_regs_code fun rbS1 hrbS1 => ?_
-  exit_seg 0x70f0 0x1ec; flat_sp; pull_sp sp [0x10c0]; rw [split_hdr128_0_4_at sp 0x10c0 0x10c8]; flat_sp
+  flat_sp
   rw [hrbS1]
   refine enter_seg_block 0x72dc hctx.code (decShift2Atom_sub pl) ?_
-  sym_sample_seg decShift2Atom decShift2Atom_len decShift2Atom_norel decShift2Atom_align hsp16 to 0x228
+  ntt768_chunk_steps (latch := false) to 0x228
   refine bind_regs_code fun rbS2 hrbS2 => ?_
   exit_seg 0x72dc 0x228; flat_sp; prep_sp16 sp [] [0x18d0]
   rw [uninit_split2 sp 0x18d0 0x18d8 8 8 16]; flat_sp; rw [hrbS2]
@@ -191,13 +274,12 @@ theorem dec_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   prep_sp16_flat sp [] [0x18e0, 0x18f0, 0x1900, 0x1910, 0x1920, 0x1930]
   pull_sp_group sp [0x18d8, 0x18e0, 0x18f0, 0x1900, 0x1910, 0x1920, 0x1930]
   rw [uninit_merge_104 sp 0x18d8 0x18e0 0x18f0 0x1900 0x1910 0x1920 0x1930]
-  pull_sp_group sp [0x0b0, 0x0c0, 0x0d0, 0x0e0, 0x0f8, 0x100, 0x108, 0x130, 0x140, 0x150, 0x160, 0x170]
-  change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (decRowConsts sp dq108 rho ∗ _))) post
-  refine AtomSep.Reaches.mono_pre ?_
-    (hcont rb' (by rw [hrb']) (by rw [hrb']; exact hx1) (by rw [hrb']; exact hx19)
-      (by rw [hrb']; exact hx20) (by rw [hrb']; exact hx21) (by rw [hrb']; exact hx22)
-      (by rw [hrb']; exact hx24) (by rw [hrb']) (by rw [hrb'])
-      (by rw [hrb']; exact hx27) (by rw [hrb']; exact hx29))
+  have hCont' := hcont rb' (by rw [hrb']) (by rw [hrb']; exact hx1) (by rw [hrb']; exact hx19)
+    (by rw [hrb']; exact hx20) (by rw [hrb']; exact hx21) (by rw [hrb']; exact hx22)
+    (by rw [hrb']; exact hx24) (by rw [hrb']) (by rw [hrb'])
+    (by rw [hrb']; exact hx27) (by rw [hrb']; exact hx29)
+  rw [decRowConsts_eq_head_tail] at hCont'
+  refine AtomSep.Reaches.mono_pre ?_ hCont'
   sep_perm
 
 /-! ## 3. Decaps `4 × 3` `memcpy` Column Dispatch (`+0x750c -> +0x412c`) -/
@@ -251,8 +333,8 @@ local macro "step_dec_bounce" hpl:ident hctx:ident hsp16:ident hspBnd:ident hrow
   `(step_col_bounce_gen $hsp16 $hspBnd $hrowBnd ($hctx).code ($hctx).memcpy ($hpl).sym_memcpy
       kyberDecapsNeonAtom_align 0x7770 0x7778 0x6f50 0x6f58 rfl rfl (by decide) (by decide)
       (fun _ h => h.1) (fun _ _ => colKeep_of_cs) $hhdr $hp $o1 $o2 $o3 $srcOff $dstOff
-      (by decide) (by decide) $v1 (by decide +kernel) (by decide +kernel)
-      $v2 (by decide +kernel) (by decide +kernel) $v3 (by decide +kernel) (by decide +kernel)
+      (by decide) (by decide) $v1 (by decide +kernel) decWin_call26_word
+      $v2 (by decide +kernel) decWin_call26_word $v3 (by decide +kernel) decWin_call26_word
       (prove_mid5 $mOff $mAtom $mLen $mNr $mAl $mSub $pl $hctx $hsp16)
       (prove_fin5 $fOff $fAtom $fLen $fNr $fAl $fSub $pl $hctx $hsp16)
       $hk0 (by rw [$hrb0:term]) (by rw [$hrb0:term]) (by rw [$hrb0:term]; rfl) $hcont)

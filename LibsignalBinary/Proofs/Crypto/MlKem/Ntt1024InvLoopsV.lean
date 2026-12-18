@@ -65,6 +65,18 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (
 
 /-! ## 0. `.rodata` Extractions, Arithmetic Helpers, `subAtom` CPS Lifting & Generic Loop Driver -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private theorem zetaAtom_slice64_eq {off : Nat}
     (heq : ((zetaAtom.bytes.drop off).take 8) = leBytes64 (word64OfBytesLE zetaAtom.bytes off))
     (hbnd : off + 8 ≤ zetaAtom.size) (pl : LinkPlacement) :
@@ -78,12 +90,10 @@ private theorem zetaAtom_slice64_eq {off : Nat}
 theorem zetaAtom_ptsToU64 (pl : LinkPlacement) {iter : Nat} (hiter : iter < 16) :
     RODataAtomLoaded zetaAtom pl ⊢
       ptsToU64 (pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (248 - 8 * iter)) .discarded
-        (word64OfBytesLE zetaAtom.bytes (248 - 8 * iter)) := by
-  rcases (show iter = 0 ∨ iter = 1 ∨ iter = 2 ∨ iter = 3 ∨ iter = 4 ∨ iter = 5 ∨ iter = 6 ∨
-      iter = 7 ∨ iter = 8 ∨ iter = 9 ∨ iter = 10 ∨ iter = 11 ∨ iter = 12 ∨ iter = 13 ∨
-      iter = 14 ∨ iter = 15 by omega) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    exact zetaAtom_slice64_eq (by decide +kernel) (by decide +kernel) pl
+        (word64OfBytesLE zetaAtom.bytes (248 - 8 * iter)) :=
+  zetaAtom_slice64_eq
+    (AtomSep.Pure.leBytes64_word64OfBytesLE (by rw [zetaAtom_bytes_len]; omega)).symm
+    (by change 248 - 8 * iter + 8 ≤ 256; omega) pl
 
 private theorem zetaAtom_slice32_eq {off : Nat}
     (heq : ((zetaAtom.bytes.drop off).take 4) = leBytes32 (word32OfBytesLE zetaAtom.bytes off))
@@ -98,12 +108,10 @@ private theorem zetaAtom_slice32_eq {off : Nat}
 theorem zetaAtom_ptsToU32 (pl : LinkPlacement) {iter : Nat} (hiter : iter < 16) :
     RODataAtomLoaded zetaAtom pl ⊢
       ptsToU32 (pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (124 - 4 * iter)) .discarded
-        (word32OfBytesLE zetaAtom.bytes (124 - 4 * iter)) := by
-  rcases (show iter = 0 ∨ iter = 1 ∨ iter = 2 ∨ iter = 3 ∨ iter = 4 ∨ iter = 5 ∨ iter = 6 ∨
-      iter = 7 ∨ iter = 8 ∨ iter = 9 ∨ iter = 10 ∨ iter = 11 ∨ iter = 12 ∨ iter = 13 ∨
-      iter = 14 ∨ iter = 15 by omega) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    exact zetaAtom_slice32_eq (by decide +kernel) (by decide +kernel) pl
+        (word32OfBytesLE zetaAtom.bytes (124 - 4 * iter)) :=
+  zetaAtom_slice32_eq
+    (AtomSep.Pure.leBytes32_word32OfBytesLE (by rw [zetaAtom_bytes_len]; omega)).symm
+    (by change 124 - 4 * iter + 4 ≤ 256; omega) pl
 
 theorem inv_addr16 (base : BitVec 64) (iter : Nat) :
     base + BitVec.ofNat 64 (32 * iter + 16) = (base + BitVec.ofNat 64 (32 * iter)) + 16#64 := by
@@ -453,6 +461,7 @@ theorem encVL2_spec
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots vBase .full dot ∗ R) post := by
   refine lift_invLoop_subslice kyberEncapsNeonAtom_bytes_len (bs := invVL2Atom.bytes)
+    (hbs := fast_slice_eq rfl rfl)
     (idx := 4000) (start := 0x9028) (len := 0x70) (endOff := 0x9098) (hrun := fun plCode hback => ?_)
   exact invVL2Atom_spec onExit plCode pl vBase dot hdot rb _ post hx8 hx9 hx10 hw11 hw12 hw13
     hv0 hv1 hv16 (fun rb' hp hx8' hx9' hx14' => hback _ _ _ (hnext rb' hp hx8' hx9' hx14'))
@@ -474,6 +483,7 @@ theorem decVL2_spec
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots vBase .full dot ∗ R) post := by
   refine lift_invLoop_subslice kyberDecapsNeonAtom_bytes_len (bs := invVL2Atom.bytes)
+    (hbs := fast_slice_eq rfl rfl)
     (idx := 4000) (start := 0xc984) (len := 0x70) (endOff := 0xc9f4) (hrun := fun plCode hback => ?_)
   exact invVL2Atom_spec onExit plCode pl vBase dot hdot rb _ post hx8 hx9 hx10 hw11 hw12 hw13
     hv0 hv1 hv16 (fun rb' hp hx8' hx9' hx14' => hback _ _ _ (hnext rb' hp hx8' hx9' hx14'))
@@ -495,6 +505,7 @@ theorem dec1VL2_spec
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots vBase .full dot ∗ R) post := by
   refine lift_invLoop_subslice kyberDecapsNeonAtom_bytes_len (bs := invVL2Atom.bytes)
+    (hbs := fast_slice_eq rfl rfl)
     (idx := 4000) (start := 0x1e9c) (len := 0x70) (endOff := 0x1f0c) (hrun := fun plCode hback => ?_)
   exact invVL2Atom_spec onExit plCode pl vBase dot hdot rb _ post hx8 hx9 hx10 hw11 hw12 hw13
     hv0 hv1 hv16 (fun rb' hp hx8' hx9' hx14' => hback _ _ _ (hnext rb' hp hx8' hx9' hx14'))
@@ -585,6 +596,7 @@ theorem encVL4_spec
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots vBase .full p1 ∗ R) post := by
   refine lift_invLoop_subslice kyberEncapsNeonAtom_bytes_len (bs := invVL4Atom.bytes)
+    (hbs := fast_slice_eq rfl rfl)
     (idx := 4001) (start := 0x90c0) (len := 0x58) (endOff := 0x9118) (hrun := fun plCode hback => ?_)
   exact invVL4Atom_spec onExit plCode pl vBase p1 hp1 rb _ post hx8 hx9 hx10 hv0 hv1 hv7
     (fun rb' hp hx8' hx9' hx11' => hback _ _ _ (hnext rb' hp hx8' hx9' hx11'))
@@ -604,6 +616,7 @@ theorem decVL4_spec
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots vBase .full p1 ∗ R) post := by
   refine lift_invLoop_subslice kyberDecapsNeonAtom_bytes_len (bs := invVL4Atom.bytes)
+    (hbs := fast_slice_eq rfl rfl)
     (idx := 4001) (start := 0xca1c) (len := 0x58) (endOff := 0xca74) (hrun := fun plCode hback => ?_)
   exact invVL4Atom_spec onExit plCode pl vBase p1 hp1 rb _ post hx8 hx9 hx10 hv0 hv1 hv7
     (fun rb' hp hx8' hx9' hx11' => hback _ _ _ (hnext rb' hp hx8' hx9' hx11'))
@@ -623,6 +636,7 @@ theorem dec1VL4_spec
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots vBase .full p1 ∗ R) post := by
   refine lift_invLoop_subslice kyberDecapsNeonAtom_bytes_len (bs := invVL4Atom.bytes)
+    (hbs := fast_slice_eq rfl rfl)
     (idx := 4001) (start := 0x1f40) (len := 0x58) (endOff := 0x1f98) (hrun := fun plCode hback => ?_)
   exact invVL4Atom_spec onExit plCode pl vBase p1 hp1 rb _ post hx8 hx9 hx10 hv0 hv1 hv7
     (fun rb' hp hx8' hx9' hx11' => hback _ _ _ (hnext rb' hp hx8' hx9' hx11'))

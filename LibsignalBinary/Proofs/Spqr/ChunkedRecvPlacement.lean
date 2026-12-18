@@ -165,6 +165,7 @@ abbrev sendCt2EncoderAtom :=
   rNvNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ct16send_ct2_encoderAtom
 abbrev noHdrRecvHdrChunkAtom :=
   rNvMs_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB4_16NoHeaderReceived14recv_hdr_chunkAtom
+#derive_code_word_tree noHdrRecvHdrChunkAtom
 abbrev ct1AckRecvEkChunkAtom :=
   rNvMs2_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_15Ct1Acknowledged13recv_ek_chunkAtom
 abbrev keysSampledRecvCt1ChunkAtom :=
@@ -175,6 +176,7 @@ abbrev ct1RecvRecvCt2ChunkAtom :=
   rNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_11Ct1Received14recv_ct2_chunkAtom
 abbrev ekSentCt1RecvRecvCt2ChunkAtom :=
   rNvMs2_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_17EkSentCt1Received14recv_ct2_chunkAtom
+#derive_code_word_tree ekSentCt1RecvRecvCt2ChunkAtom
 
 abbrev statesRecvJtAtom :=
   spqr_rNvMNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6statesNtB2_6States4recvAtom

@@ -102,6 +102,7 @@ private theorem barrett_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeo
   codeAtomLoaded_subslice_noRelocs (len := 0x029c) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
 private def rhatLoopBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x746c 0x15c4
 private def rhatLoopSubAtom : CodeAtom := subAtom 338 rhatLoopBytes
+#derive_code_word_tree rhatLoopSubAtom
 private theorem rhatLoop_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded rhatLoopSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x746c#64)) :=
   codeAtomLoaded_subslice_noRelocs (len := 0x15c4) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
 

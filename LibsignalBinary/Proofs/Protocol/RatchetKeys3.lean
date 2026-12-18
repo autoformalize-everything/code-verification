@@ -221,7 +221,7 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
     refine abiCallOk_conseq_ctx (spec := spec0) hstack
       (fun rb => Entails.trans (AtomSep.sepConj_mono_left _ (intro_ro_whisperMessageKeys hmkg))
         (by dsimp only [spec0, roMem, baseSpec]; sep_cancel))
-      (fun _ _ => Entails.rfl) ?_
+      (fun _ _ => by dsimp only [spec0, baseSpec, mkgGenCoreSpec]; exact Entails.rfl) ?_
     have hcode : ctx ⊢ CodeAtomLoaded mkgGenerateKeysAtom pl := Entails.trans hmkg (by unfold ProtocolMkgGenCtx; sep_cancel)
     have hmemcpy := fun dq srcBs => memcpy_in_rt (onExit := onExit) dq srcBs hpl hrt
     let callees := calleeEnvOfList pl protoMsgKeyGenMachCFG.symSigs [
@@ -266,7 +266,12 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
           (tailPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 a1, .i64 a2] 0) := by
       intro sret a1 a2
       rw [show protoMsgKeyGenIR.allocas = [400] from rfl]
-      dsimp only [spec0, roMem, baseSpec, mkgGenCoreSpec, VDec.IR.allocasUninit, MessageKeyGeneratorOwn, RustVecU8Own]
+      let tPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 a1, .i64 a2] 0
+      let post := fun rv => tPost rv ∗ (ptsToUninit (ab 0) 400 ∗ emp)
+      change IRReaches protoMsgKeyGenIR callees ab post 0 [.i64 sret, .i64 a1, .i64 a2]
+        (spec0.pre { x8 := sret, x0 := a1, x1 := a2 } ∗ (ptsToUninit (ab 0) 400 ∗ emp))
+        (tailPost := tPost)
+      dsimp only [spec0, roMem, baseSpec, mkgGenCoreSpec, MessageKeyGeneratorOwn, RustVecU8Own]
       have ⟨_, hab0_bnd⟩ := hab.1 0 400 rfl
       have hab0_m16 : (ab 0).toNat % 16 = 0 := by have := hab.2 0 0 (by decide); omega
       have hUSER : USER_VA_LIMIT = 2 ^ 48 := rfl
@@ -288,7 +293,6 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
         rw [ptsToUninit_add (addr := ab 0) (m := 80) (n := 320) (by omega), ptsToUninit_add (addr := ab 0 + 80#64) (m := 144) (n := 176) (by bv_omega)]
         simp only [BitVec.add_assoc, BitVec.reduceAdd]
       ir_sep_apply (Entails.of_eq hsp400)
-      let post := fun rv => VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 a1, .i64 a2] 0 rv ∗ (ptsToUninit (ab 0) 400 ∗ emp)
       have hrun : ∀ (optW0 optW1 optW2 saltPtr : BitVec 64) (saltDropRest : SepProp),
           (if (optW0 + 1#64 == 0#64) = true then 0#64 else optW1) = saltPtr →
           HkdfSaltRegs saltPtr optW2 saltPtr saltOpt →
@@ -308,7 +312,7 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
              ptsToU64 a2 .full optW0 ∗ ptsToU64 (a2 + 8#64) .full optW1 ∗ ptsToU64 (a2 + 16#64) .full optW2 ∗
              HkdfSaltMem saltPtr .full saltOpt ∗ saltDropRest ∗ m.Heap physAvail slotsAvail ∗
              ptsTo roAddr .discarded whisperMessageKeys ∗ ptsToUninit (ab 0) 80 ∗ ptsToUninit (ab 0 + 80#64) 144 ∗ ptsToUninit (ab 0 + 224#64) 176)
-            (tailPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 a1, .i64 a2] 0) := by
+            (tailPost := tPost) := by
         intro optW0 optW1 optW2 saltPtr saltDropRest harg0 hsaltRegs hprkEq hsaltDrop
         ir_enter; ir_steps
         ir_branch htag; · exfalso; revert htag; decide
@@ -496,16 +500,16 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
               MessageKeysAt sret .full (mkg.generateKeys F saltOut) ∗ ptsToUninit a1 0x58 ∗ ptsToUninit a2 24 ∗
               ptsToUninit (ab 0) 400 ∗ ptsTo roAddr .discarded whisperMessageKeys
             have hblk6 : IRReaches protoMsgKeyGenIR callees ab post 6 [] (DoneMem ∗ m.Heap physAvail slotsAvail)
-                (tailPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 a1, .i64 a2] 0) := by
+                (tailPost := tPost) := by
               refine IRReaches.bupd_post ?_; ir_enter
-              simp only [post, VDec.Lift.abiCallPostSret, spec0, baseSpec, mkgGenCoreSpec, DoneMem]
+              simp only [post, tPost, VDec.Lift.abiCallPostSret, spec0, baseSpec, mkgGenCoreSpec, DoneMem]
               refine Entails.trans ?_ (AtomSep.bupd_intro _)
               refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (sepExists_intro _ physAvail))
               refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (sepExists_intro _ slotsAvail))
               rw [pure_eq_emp ⟨Nat.le_refl _, Nat.le_refl _⟩]; sep_cancel
             have hblk3 : IRReaches protoMsgKeyGenIR callees ab post 3 [.i64 optW0, .i64 optW1]
                 (DoneMem ∗ HkdfSaltMem saltPtr .full saltOpt ∗ saltDropRest ∗ m.Heap physAvail slotsAvail)
-                (tailPost := VDec.Lift.abiCallPostSret spec0 [.i64 sret, .i64 a1, .i64 a2] 0) := by
+                (tailPost := tPost) := by
               rcases hsaltDrop with ⟨_, hw0, hsd⟩ | ⟨saltBs, saltCap, _, hsc1, hscLen, hsc63, hw1Ne, hw0, hsd⟩
               · ir_sep_apply (Entails.of_eq hsd)
                 rcases hw0 with rfl | rfl <;>
@@ -566,7 +570,8 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
           rw [hsplit16, ptsTo_append (by simp), AtomSep.Pure.leBytes64_length, show (a2 + 8#64) + 8#64 = a2 + 16#64 by bv_omega]
         exact IRReaches.conseq (by dsimp only [HkdfSaltMem, ptsToU64]; simp only [BitVec.add_assoc]; sep_perm)
           (hrun vecNoneNicheWord (word64OfBytesLE optTail16 0) (word64OfBytesLE optTail16 8) 0#64 emp
-            (by rw [show (vecNoneNicheWord + 1#64 == 0#64) = true by decide]; rfl) rfl rfl
+            (by rw [show (vecNoneNicheWord + 1#64 == 0#64) = true by decide]; rfl) rfl
+            (by rw [Option.map_none])
             (Or.inl ⟨rfl, Or.inl rfl, by simp [HkdfSaltMem]⟩))
       · dsimp only [OptVecU8Own, RustVecU8Own]; ir_exists saltCap; ir_exists saltPtr
         ir_pure_left ⟨_, hsaltLe, hsalt63, hsaltNe, hsaltBnd⟩
@@ -576,12 +581,14 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
         by_cases hsc0 : saltCap = 0
         · subst hsc0; simp only [↓reduceIte]
           exact IRReaches.conseq (by dsimp only [HkdfSaltMem]; rw [AtomSep.ptsTo_nil]; simp only [BitVec.add_assoc]; sep_perm)
-            (hrun 0#64 saltPtr 0#64 saltPtr emp harg0 hregs (hkdfExtractRawBytes_some_nil_eq_none F mkg.seed)
+            (hrun 0#64 saltPtr 0#64 saltPtr emp harg0 hregs
+              (by rw [Option.map_none]; exact hkdfExtractRawBytes_some_nil_eq_none F mkg.seed)
               (Or.inl ⟨rfl, Or.inr rfl, by simp [HkdfSaltMem, AtomSep.ptsTo_nil]⟩))
         · simp only [hsc0, ↓reduceIte]
           exact IRReaches.conseq (by dsimp only [HkdfSaltMem]; rw [AtomSep.ptsTo_nil]; simp only [BitVec.add_assoc]; sep_perm)
             (hrun (BitVec.ofNat 64 saltCap) saltPtr 0#64 saltPtr (ptsToUninit saltPtr saltCap ∗ m.Block saltPtr saltCap)
-              harg0 hregs (hkdfExtractRawBytes_some_nil_eq_none F mkg.seed)
+              harg0 hregs
+              (by rw [Option.map_none]; exact hkdfExtractRawBytes_some_nil_eq_none F mkg.seed)
               (Or.inr ⟨[], saltCap, Or.inl ⟨rfl, rfl⟩, by omega, Nat.zero_le _, hsalt63, hsaltNe, rfl, by simp [HkdfSaltMem, AtomSep.ptsTo_nil]⟩))
       · dsimp only [OptVecU8Own, RustVecU8Own]; have hs32_len : s32.toList.length = 32 := s32.2
         ir_exists saltCap; ir_exists saltPtr; ir_pure_left ⟨_, hsalt32, hsalt63, hsaltNe, hsaltBnd⟩
@@ -591,7 +598,8 @@ private theorem mkg_generate_keys_core {onExit : ProcessOutcome → Prop} {pl : 
           ⟨rfl, hsaltNe, by simp [hs32_len], by rw [hs32_len]; omega, by rw [hs32_len]; decide⟩
         exact IRReaches.conseq (by simp only [hne0, ↓reduceIte, HkdfSaltMem, BitVec.add_assoc]; sep_perm)
           (hrun (BitVec.ofNat 64 saltCap) saltPtr 32#64 saltPtr (ptsToUninit (saltPtr + 32#64) (saltCap - 32) ∗ m.Block saltPtr saltCap)
-            harg0 hregs rfl (Or.inr ⟨s32.toList, saltCap, Or.inr ⟨s32, rfl, rfl⟩, by omega, by rw [hs32_len]; exact hsalt32,
+            harg0 hregs (by rw [Option.map_some])
+            (Or.inr ⟨s32.toList, saltCap, Or.inr ⟨s32, rfl, rfl⟩, by omega, by rw [hs32_len]; exact hsalt32,
               hsalt63, hsaltNe, rfl, by dsimp only [HkdfSaltMem]; rw [hs32_len]⟩))
     cases hpack : VDec.Lift.packArgsSret 2 args with
     | none =>

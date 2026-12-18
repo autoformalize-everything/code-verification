@@ -3136,6 +3136,11 @@ private theorem avlInsertAtPathC_eval_congr {ι : Type} {T : OracleSpec ι} {I :
   rw [h1]
   ceAuto
 
+attribute [local irreducible]
+  _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlSearchB192C
+  _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlSearchPair32C
+  _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlInsertAtPathC
+
 private theorem roRootBoth32E_eval {Δ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Δ (.prod (PB 32) (PB 32))) (ρ' : Env Δ) :
     (roRootBoth32E e).eval ρ' =
@@ -3570,7 +3575,107 @@ private theorem fgCoreArm_roRootQueryH_scrub_and_pres {P : Primitives}
 
 /-! ### Remaining core arms (`roQuery`, `revealDh`, `initPrin`, `corrupt`, `genOPK`, `registerKey`, `genSPK`, `send`, `recv`) -/
 
+private theorem aDrKeyAtomicE_congr {Γ : List (Ty pqAtomicSig)}
+    (dkE : Expr pqAtomicOps Γ (embedTy drKeyTy)) (ρ₁ ρ₂ : Env Γ) (h : dkE.eval ρ₁ = dkE.eval ρ₂) :
+    (AuthCoreK.aDrKeyAtomicE dkE).eval ρ₁ = (AuthCoreK.aDrKeyAtomicE dkE).eval ρ₂ := by
+  dsimp only [AuthCoreK.aDrKeyAtomicE]
+  rw [liftExpr1_eval, liftExpr1_eval, h]
+
+private theorem simPrependLogE_scrub {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (secE : Expr pqAtomicOps Γ (PB 192)) (ρ₁ ρ₂ : Env Γ)
+    (hSim : simE.eval ρ₁ = scrubSimAtom (simE.eval ρ₂)) (hSec : secE.eval ρ₁ = secE.eval ρ₂) :
+    (simPrependLogE simE secE).eval ρ₁ = scrubSimAtom ((simPrependLogE simE secE).eval ρ₂) := by
+  unfold simPrependLogE
+  rw [liftExpr2_eval, liftExpr2_eval, hSim, hSec, scrubSimAtom_embedVal]
+  dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+
+private theorem simPrependRawAndLogE_scrub {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (secDkE : Expr pqAtomicOps Γ (.prod (PB 192) (embedTy drKeyTy))) (ρ₁ ρ₂ : Env Γ)
+    (hSim : simE.eval ρ₁ = scrubSimAtom (simE.eval ρ₂)) (hSecDk : secDkE.eval ρ₁ = secDkE.eval ρ₂) :
+    (simPrependRawAndLogE simE secDkE).eval ρ₁ =
+      scrubSimAtom ((simPrependRawAndLogE simE secDkE).eval ρ₂) := by
+  unfold simPrependRawAndLogE
+  rw [liftExpr2_eval, liftExpr2_eval, hSim, hSecDk, scrubSimAtom_embedVal]
+  dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+
+private theorem simPrependFgAndLogE_scrub {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (pkSecDkE : Expr pqAtomicOps Γ
+      (.prod (embedTy patchKeyTy) (.prod (PB 192) (embedTy drKeyTy)))) (ρ₁ ρ₂ : Env Γ)
+    (hSim : simE.eval ρ₁ = scrubSimAtom (simE.eval ρ₂)) (hP : pkSecDkE.eval ρ₁ = pkSecDkE.eval ρ₂) :
+    (simPrependFgAndLogE simE pkSecDkE).eval ρ₁ =
+      scrubSimAtom ((simPrependFgAndLogE simE pkSecDkE).eval ρ₂) := by
+  unfold simPrependFgAndLogE
+  rw [liftExpr2_eval, liftExpr2_eval, hSim, hP, scrubSimAtom_embedVal]
+  dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+
+private theorem simPrependLogE_fgL {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (secE : Expr pqAtomicOps Γ (PB 192)) (ρ : Env Γ) :
+    (projVal fgSimTy ((simPrependLogE simE secE).eval ρ)).2.1 = (projVal fgSimTy (simE.eval ρ)).2.1 := by
+  unfold simPrependLogE
+  rw [liftExpr2_eval, projVal_embedVal]
+  dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_zero]
+
+private theorem simPrependLogE_rootL {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (secE : Expr pqAtomicOps Γ (PB 192)) (ρ : Env Γ) :
+    (projVal fgSimTy ((simPrependLogE simE secE).eval ρ)).2.2.1 = (projVal fgSimTy (simE.eval ρ)).2.2.1 := by
+  unfold simPrependLogE
+  rw [liftExpr2_eval, projVal_embedVal]
+  dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_zero]
+
+private theorem simPrependRawAndLogE_fgL {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (secDkE : Expr pqAtomicOps Γ (.prod (PB 192) (embedTy drKeyTy))) (ρ : Env Γ) :
+    (projVal fgSimTy ((simPrependRawAndLogE simE secDkE).eval ρ)).2.1 = (projVal fgSimTy (simE.eval ρ)).2.1 := by
+  unfold simPrependRawAndLogE
+  rw [liftExpr2_eval, projVal_embedVal]
+  dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_zero]
+
+private theorem simPrependRawAndLogE_rootL {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (secDkE : Expr pqAtomicOps Γ (.prod (PB 192) (embedTy drKeyTy))) (ρ : Env Γ) :
+    (projVal fgSimTy ((simPrependRawAndLogE simE secDkE).eval ρ)).2.2.1 =
+      (projVal fgSimTy (simE.eval ρ)).2.2.1 := by
+  unfold simPrependRawAndLogE
+  rw [liftExpr2_eval, projVal_embedVal]
+  dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_zero]
+
+private theorem simPrependFgAndLogE_fgL {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (pkSecDkE : Expr pqAtomicOps Γ
+      (.prod (embedTy patchKeyTy) (.prod (PB 192) (embedTy drKeyTy)))) (ρ : Env Γ)
+    (hdkLen : (projVal drKeyTy (pkSecDkE.eval ρ).2.2).1.length = 32)
+    (hFg : ∀ e ∈ (projVal fgSimTy (simE.eval ρ)).2.1, e.2.2.2.2.2.1.length = 32) :
+    ∀ e ∈ (projVal fgSimTy ((simPrependFgAndLogE simE pkSecDkE).eval ρ)).2.1, e.2.2.2.2.2.1.length = 32 := by
+  unfold simPrependFgAndLogE
+  rw [liftExpr2_eval, projVal_embedVal]
+  intro e he
+  dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval] at he
+  simp only [ckx_get_succ, ckx_get_zero] at he
+  exact (List.mem_cons.mp he).elim (fun h => h ▸ hdkLen) (hFg e)
+
+private theorem simPrependFgAndLogE_rootL {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (pkSecDkE : Expr pqAtomicOps Γ
+      (.prod (embedTy patchKeyTy) (.prod (PB 192) (embedTy drKeyTy)))) (ρ : Env Γ) :
+    (projVal fgSimTy ((simPrependFgAndLogE simE pkSecDkE).eval ρ)).2.2.1 =
+      (projVal fgSimTy (simE.eval ρ)).2.2.1 := by
+  unfold simPrependFgAndLogE
+  rw [liftExpr2_eval, projVal_embedVal]
+  dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval]
+  simp only [ckx_get_zero]
+
 set_option linter.constructorNameAsVariable false in
+attribute [local irreducible] AuthGapDhK.simPrependLogE AuthGapDhK.simPrependRawAndLogE
+  AuthGapDhK.simPrependFgAndLogE in
 private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
@@ -3641,19 +3746,28 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
               (by dsimp only [Expr.eval, Expr.v1]; simp only [ckx_get_succ, ckx_get_zero])
               (by dsimp only [Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
               (by dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero])) fun newAvl => ?_
-          rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependRawAndLogE
-          dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v1, Expr.v4, auxFgSessE, auxFgCtrE,
-            auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, scrubCoreOut, tup₁, tup₂]
-          rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+          rw [comp_ret_eval, comp_ret_eval, map_pure]
+          dsimp only [Expr.eval, scrubCoreOut]
+          refine congrArg pure (Prod.ext ?_ (Prod.ext (Prod.ext ?_ ?_) ?_))
+          · exact aDrKeyAtomicE_congr _ _ _ (by dsimp only [Expr.eval, Expr.v1]; simp only [ckx_get_succ, ckx_get_zero])
+          · exact simPrependRawAndLogE_scrub _ _ _ _
+              (by dsimp only [Expr.eval, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+              (by dsimp only [Expr.eval, Expr.v1, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+          · dsimp only [Expr.eval, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+          · dsimp only [Expr.eval, Expr.v0, Expr.v4, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
+              auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, tup₁, tup₂]
+            simp only [ckx_get_succ, ckx_get_zero]
         · rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
           dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]; dsimp only []
-          rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependLogE
-          dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v3, scrubCoreOut, tup₁, tup₂]
-          rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+          rw [comp_ret_eval, comp_ret_eval, map_pure]
+          dsimp only [Expr.eval, scrubCoreOut]
+          refine congrArg pure (Prod.ext ?_ (Prod.ext (Prod.ext ?_ ?_) ?_))
+          · exact aDrKeyAtomicE_congr _ _ _ (by dsimp only [Expr.eval, Expr.v0]; simp only [ckx_get_zero])
+          · exact simPrependLogE_scrub _ _ _ _
+              (by dsimp only [Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+              (by dsimp only [Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+          · dsimp only [Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+          · dsimp only [Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
       | some pkA =>
         dsimp only []
         rw [comp_bind_eval, comp_bind_eval]
@@ -3673,11 +3787,15 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
         cases scanOpt with
         | some seA =>
           dsimp only []
-          rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependLogE
-          dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v5, scrubCoreOut, tup₁, tup₂]
-          rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+          rw [comp_ret_eval, comp_ret_eval, map_pure]
+          dsimp only [Expr.eval, scrubCoreOut]
+          refine congrArg pure (Prod.ext ?_ (Prod.ext (Prod.ext ?_ ?_) ?_))
+          · exact aDrKeyAtomicE_congr _ _ _ (by dsimp only [Expr.eval, Expr.v0]; simp only [ckx_get_zero])
+          · exact simPrependLogE_scrub _ _ _ _
+              (by dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+              (by dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+          · dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+          · dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
         | none =>
           dsimp only []
           rcases sr with ⟨_ | v0, srPath⟩
@@ -3692,19 +3810,28 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
                 (by dsimp only [Expr.eval, Expr.v2]; simp only [ckx_get_succ, ckx_get_zero])
                 (by dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
                 (by dsimp only [auxFgCtrE, Expr.eval, Expr.v0, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])) fun newAvl => ?_
-            rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependFgAndLogE
-            dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v1, Expr.v4, auxFgSessE, auxFgCtrE,
-              auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, scrubCoreOut, tup₁, tup₂]
-            rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-            dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+            rw [comp_ret_eval, comp_ret_eval, map_pure]
+            dsimp only [Expr.eval, scrubCoreOut]
+            refine congrArg pure (Prod.ext ?_ (Prod.ext (Prod.ext ?_ ?_) ?_))
+            · exact aDrKeyAtomicE_congr _ _ _ (by dsimp only [Expr.eval, Expr.v1]; simp only [ckx_get_succ, ckx_get_zero])
+            · exact simPrependFgAndLogE_scrub _ _ _ _
+                (by dsimp only [Expr.eval, Expr.v6, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+                (by dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v6, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+            · dsimp only [Expr.eval, Expr.v6, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+            · dsimp only [Expr.eval, Expr.v0, Expr.v6, auxFgSessE, auxFgCtrE, auxFgRootSessE,
+                auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, tup₁, tup₂]
+              simp only [ckx_get_succ, ckx_get_zero]
           · rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
             dsimp only [Expr.eval, Expr.v1]; rw [ckx_get_succ, ckx_get_zero, ckx_get_succ, ckx_get_zero]; dsimp only []
-            rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependLogE
-            dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v5, scrubCoreOut, tup₁, tup₂]
-            rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-            dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
+            rw [comp_ret_eval, comp_ret_eval, map_pure]
+            dsimp only [Expr.eval, scrubCoreOut]
+            refine congrArg pure (Prod.ext ?_ (Prod.ext (Prod.ext ?_ ?_) ?_))
+            · exact aDrKeyAtomicE_congr _ _ _ (by dsimp only [Expr.eval, Expr.v0]; simp only [ckx_get_zero])
+            · exact simPrependLogE_scrub _ _ _ _
+                (by dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+                (by dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
+            · dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+            · dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
     rw [hRawEq]
     exact simulateQ_map (primElimL AuthSpecC P) _ scrubCoreOut
   · generalize hoa : (fgCoreArm_roQuery F simE sigBE auxE secE).eval ρ₂ = oa
@@ -3731,21 +3858,18 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
         rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨dk, _, hr⟩ := hr
         rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨newAvl, _, hr⟩ := hr
         rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
-        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
-          dsimp only [Expr.eval, simPrependRawAndLogE, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
-            auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, Expr.v0, Expr.v1, Expr.v4, tup₂]
-          try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
-              Expr.v0, Expr.v1, Expr.v4, tup₂])
-          simp only [ckx_get_succ, ckx_get_zero]
-          first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
+        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
+        · dsimp only [Expr.eval]; rw [simPrependRawAndLogE_fgL]; dsimp only [Expr.eval, Expr.v4, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
+        · dsimp only [Expr.eval]; rw [simPrependRawAndLogE_rootL]; dsimp only [Expr.eval, Expr.v4, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
+        · dsimp only [Expr.eval, Expr.v0, Expr.v4, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE,
+            auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, tup₂]
+          simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
       | some v0 =>
         simp only [hsr] at hr; rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
-        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
-          dsimp only [Expr.eval, simPrependLogE, Expr.v0, Expr.v3, tup₂]
-          try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
-              Expr.v0, Expr.v3, tup₂])
-          simp only [ckx_get_succ, ckx_get_zero]
-          first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
+        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
+        · dsimp only [Expr.eval]; rw [simPrependLogE_fgL]; dsimp only [Expr.eval, Expr.v3, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
+        · dsimp only [Expr.eval]; rw [simPrependLogE_rootL]; dsimp only [Expr.eval, Expr.v3, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
+        · dsimp only [Expr.eval, Expr.v3, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
     | some pkA =>
       dsimp only [] at hr
       rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨sr, _, hr⟩ := hr
@@ -3754,12 +3878,10 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
       cases scanOpt with
       | some seA =>
         dsimp only [] at hr; rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
-        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
-          dsimp only [Expr.eval, simPrependLogE, Expr.v0, Expr.v4, Expr.v5, tup₂]
-          try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
-              Expr.v0, Expr.v4, Expr.v5, tup₂])
-          simp only [ckx_get_succ, ckx_get_zero]
-          first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
+        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
+        · dsimp only [Expr.eval]; rw [simPrependLogE_fgL]; dsimp only [Expr.eval, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
+        · dsimp only [Expr.eval]; rw [simPrependLogE_rootL]; dsimp only [Expr.eval, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
+        · dsimp only [Expr.eval, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
       | none =>
         dsimp only [] at hr
         rw [comp_caseOpt_eval] at hr
@@ -3768,12 +3890,10 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
         cases hsr : sr.1 with
         | some v0 =>
           simp only [hsr] at hr; rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
-          refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
-            dsimp only [Expr.eval, simPrependLogE, Expr.v0, Expr.v5, tup₂]
-            try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
-                Expr.v0, Expr.v5, tup₂])
-            simp only [ckx_get_succ, ckx_get_zero]
-            first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
+          refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
+          · dsimp only [Expr.eval]; rw [simPrependLogE_fgL]; dsimp only [Expr.eval, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
+          · dsimp only [Expr.eval]; rw [simPrependLogE_rootL]; dsimp only [Expr.eval, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
+          · dsimp only [Expr.eval, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
         | none =>
           simp only [hsr] at hr
           rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨dk, hdk, hr⟩ := hr
@@ -3781,14 +3901,12 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
           rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨newAvl, _, hr⟩ := hr
           rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
           refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
-          · dsimp only [Expr.eval, simPrependFgAndLogE]; rw [liftExpr2_eval, projVal_embedVal]; intro e he
-            dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6, tup₂] at he
-            simp only [ckx_get_succ, ckx_get_zero] at he
-            exact (List.mem_cons.mp he).elim (fun h => h ▸ hdkLen) (hSimInv.2.1 e)
-          · dsimp only [Expr.eval, simPrependFgAndLogE]; rw [liftExpr2_eval, projVal_embedVal]
-            dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
-          · dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6, auxFgSessE, auxFgCtrE,
+          · dsimp only [Expr.eval]
+            refine simPrependFgAndLogE_fgL _ _ _ ?_ ?_
+            · dsimp only [Expr.eval, Expr.v1]; simp only [ckx_get_succ, ckx_get_zero]; exact hdkLen
+            · dsimp only [Expr.eval, Expr.v6, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
+          · dsimp only [Expr.eval]; rw [simPrependFgAndLogE_rootL]; dsimp only [Expr.eval, Expr.v6, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
+          · dsimp only [Expr.eval, Expr.v0, Expr.v6, auxFgSessE, auxFgCtrE,
               auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, tup₂]
             simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
 
@@ -5856,7 +5974,25 @@ private theorem a1sCaseAPa2AtomicE_scrub_eq {Γ : List (Ty pqAtomicSig)}
       (sLegE.eval ρ₂).1.2), (sLegE.eval ρ₂).2)) :
     (a1sCaseAPa2AtomicE sLegE).eval ρ₁ = (a1sCaseAPa2AtomicE sLegE).eval ρ₂ := by
   rw [a1sCaseAPa2AtomicE, liftExpr1_eval, liftExpr1_eval, h]
-  rfl
+  let s2 := sLegE.eval ρ₂
+  change embedVal _ ((a1sCaseAPa2 (a1sTpk (.var .vz)) (a1sTp (.var .vz))).eval
+      (.cons (projVal a1sStTy ((((s2.1.1.1, scrubSimAtom s2.1.1.2), s2.1.2), s2.2))) .nil)) =
+    embedVal _ ((a1sCaseAPa2 (a1sTpk (.var .vz)) (a1sTp (.var .vz))).eval
+      (.cons (projVal a1sStTy s2) .nil))
+  have hTpk : (a1sTpk (.var .vz)).eval
+      (.cons (projVal a1sStTy ((((s2.1.1.1, scrubSimAtom s2.1.1.2), s2.1.2), s2.2))) .nil) =
+    (a1sTpk (.var .vz)).eval (.cons (projVal a1sStTy s2) .nil) := rfl
+  have hTp : (a1sTp (.var .vz)).eval
+      (.cons (projVal a1sStTy ((((s2.1.1.1, scrubSimAtom s2.1.1.2), s2.1.2), s2.2))) .nil) =
+    (a1sTp (.var .vz)).eval (.cons (projVal a1sStTy s2) .nil) := rfl
+  exact congrArg (embedVal _) (by
+    have hEq : ∀ {Γ' : List (Ty pqSig)} (e1 e2 : Expr pqxdhOps Γ' (B 32))
+        (e3 e4 : Expr pqxdhOps Γ' .nat) (ρa ρb : Env Γ'),
+        e1.eval ρa = e2.eval ρb → e3.eval ρa = e4.eval ρb →
+        (a1sCaseAPa2 e1 e3).eval ρa = (a1sCaseAPa2 e2 e4).eval ρb := by
+      intro Γ' e1 e2 e3 e4 ρa ρb h1 h2
+      dsimp only [a1sCaseAPa2, Expr.eval]; rw [h1, h2]
+    exact hEq _ _ _ _ _ _ hTpk hTp)
 
 private theorem a1sIsFrozenE_scrub_eq {Γ : List (Ty pqAtomicSig)}
     (sLegE : Expr pqAtomicOps Γ (embedTy a1sStTy)) (ρ₁ ρ₂ : Env Γ)
@@ -6828,6 +6964,8 @@ private theorem a1s2KindFinish_scrub_eq
       AuthGapDhK.a1s2KindFinish.eval (.cons s (.cons bOut .nil)) := by
   unfold AuthGapDhK.a1s2KindFinish
   rw [comp_ret_eval, comp_ret_eval, liftExpr1_eval, liftExpr1_eval]
+  refine congrArg (fun x => pure (embedVal (.prod (B 1569) (B 64)) x)) ?_
+  simp only [eCaseOpt, Expr.eval, v, ckx_refl_wk, ckx_get_zero, Expr.v0, scrubA1sSt]
   rfl
 
 private theorem handlerImpl_run_inl {Sg : Sig} {O : Ops Sg} {ι κ : Type}

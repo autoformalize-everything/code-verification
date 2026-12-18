@@ -238,13 +238,39 @@ theorem PreservesAt.recordKeyIndResp_pure {S : Setup} {B R : Type}
   simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
   split at hy <;> (supp_norm; exact h_proj _)
 
+private theorem PreservesAt.pure_bind {St B R1 R2 : Type} (proj : St → B) (st : St)
+    (a : R1) {f : R1 → StateT St ProbComp R2} (hf : PreservesAt proj st (f a)) :
+    PreservesAt proj st (Pure.pure a >>= f) :=
+  fun x hx => hf x (by simpa [StateT.run_bind, StateT.run_pure] using hx)
+
+private theorem PreservesAt.ite {St B R : Type} (proj : St → B) (st : St)
+    (p : Prop) [Decidable p] {t e : StateT St ProbComp R}
+    (ht : PreservesAt proj st t) (he : PreservesAt proj st e) :
+    PreservesAt proj st (if p then t else e) := by
+  by_cases h : p <;> simp [h, ht, he]
+
+private theorem PreservesAt.option_casesOn {St B R α : Type} (proj : St → B) (st : St)
+    (o : Option α) {n : StateT St ProbComp R} {s : α → StateT St ProbComp R}
+    (hn : PreservesAt proj st n) (hs : ∀ a, PreservesAt proj st (s a)) :
+    PreservesAt proj st (match o with | none => n | some a => s a) := by
+  cases o with | none => exact hn | some a => exact hs a
+
+private theorem PreservesAt.prod_casesOn {St B R α β : Type} (proj : St → B) (st : St)
+    (p : α × β) {f : α → β → StateT St ProbComp R}
+    (hf : ∀ a b, PreservesAt proj st (f a b)) :
+    PreservesAt proj st (match p with | (a, b) => f a b) := by
+  rcases p with ⟨a, b⟩; exact hf a b
+
 local macro "preserves_step_b" : tactic =>
   `(tactic| repeat (first
     | with_reducible apply PreservesAt.pure
     | with_reducible apply PreservesAt.get_bind
+    | with_reducible apply PreservesAt.pure_bind
     | (with_reducible apply PreservesAt.liftM_bind; intro _)
     | (with_reducible apply PreservesAt.set_bind; rfl)
-    | (split; try simp only [pure_bind]; try dsimp only)))
+    | with_reducible apply PreservesAt.ite
+    | (with_reducible apply PreservesAt.option_casesOn; swap; intro _)
+    | (with_reducible apply PreservesAt.prod_casesOn; intro _ _)))
 
 theorem PreservesAt.runKeyIndInitiate {S : Setup} {B : Type}
     (proj : KeyIndState S → B) (st : KeyIndState S)
@@ -255,9 +281,10 @@ theorem PreservesAt.runKeyIndInitiate {S : Setup} {B : Type}
   repeat (first
     | with_reducible apply PreservesAt.pure
     | with_reducible apply PreservesAt.get_bind
+    | with_reducible apply PreservesAt.pure_bind
     | (with_reducible apply PreservesAt.liftM_bind; intro _)
     | (with_reducible apply PreservesAt.set_bind; exact h_proj _ _)
-    | (split; try simp only [pure_bind]; try dsimp only))
+    | split)
 
 /-! ## Flat slot arithmetic and KEM collision supermartingale -/
 
@@ -395,7 +422,7 @@ theorem evalDist_hasKemBundlePairCollAt_le_potential (S : Setup)
   unfold hasKemBundlePairCollAt kemPairPotential
   by_cases hlt : b2 < b1
   · simp only [hlt, decide_true, Bool.true_and, ↓reduceIte]
-    cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) <;> try simp
+    cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b1) <;> simp
     cases spkBundles.find? (fun e => spkSlotFlatIdx S e.1 == b2) <;> simp
   · simp [hlt]
 
@@ -566,14 +593,92 @@ theorem pqxdhAuthImpl_valid_and_potential_le (useRo checkAuth : Bool) (S : Setup
               (fun _ _ => rfl) b1 b2
       · simp [StateT.run_pure, probExpect_pure, hV]
   have hSend : ∀ sid u bundle m0 m1,
-      PreservesAt AuthState.spkBundles st (runAuthSend useRo S P sid u bundle m0 m1) := fun _ _ _ _ _ => by
+      PreservesAt AuthState.spkBundles st (runAuthSend useRo S P sid u bundle m0 m1) := fun sid u bundle m0 m1 => by
     unfold runAuthSend; dsimp only; preserves_step_b
+    cases st.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => exact PreservesAt.pure _ _ _
+    | some p =>
+      rcases p with ⟨_, uEntry⟩; dsimp only; preserves_step_b
+      cases P.kemEncaps bundle.pqspkB _ with
+      | none => exact PreservesAt.pure _ _ _
+      | some kp =>
+        rcases kp with ⟨ss, kemCt⟩; dsimp only; preserves_step_b
+        cases P.spqrInitSend _ _ with
+        | none => exact PreservesAt.pure _ _ _
+        | some sp =>
+          rcases sp with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only; preserves_step_b
   cases q with
   | genSPK u j => exact Or.inr ⟨u, j, rfl⟩
+  | initPrin u => left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+  | corruptIK u =>
+    left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+    cases st.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => exact PreservesAt.pure _ _ _
+    | some p => rcases p with ⟨_, entry⟩; dsimp only; preserves_step_b
+  | genOPK u j o => left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
   | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
-    left; unfold pqxdhAuthImpl; dsimp only; split
-    · exact PreservesAt.pure _ _ _
-    · exact hSend _ _ _ _ _
-  | _ => left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+    left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+    exact hSend _ _ _ _ _
+  | recvOPK k j o msg =>
+    left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+    cases st.principals.find? (fun (idx, _) => idx == k.val) with
+    | none => exact PreservesAt.pure _ _ _
+    | some kp =>
+      rcases kp with ⟨_, kEntry⟩; dsimp only
+      cases st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+      | none => exact PreservesAt.pure _ _ _
+      | some bp =>
+        rcases bp with ⟨_, bEntry⟩; dsimp only
+        cases st.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+        | none => exact PreservesAt.pure _ _ _
+        | some op =>
+          rcases op with ⟨_, oEntry⟩; dsimp only; preserves_step_b
+          cases P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
+          | none => exact PreservesAt.pure _ _ _
+          | some ss =>
+            dsimp only; preserves_step_b
+            cases P.spqrInitRecv _ msg.pqRatchetMsg with
+            | none => exact PreservesAt.pure _ _ _
+            | some sp =>
+              rcases sp with ⟨_, spqrSalt?⟩; dsimp only
+              cases P.aeadDec _ _ msg.aeadCt with
+              | none => exact PreservesAt.pure _ _ _
+              | some pt =>
+                dsimp only
+                cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
+                | none => dsimp only; preserves_step_b
+                | some sp2 => rcases sp2 with ⟨_, senderEntry⟩; dsimp only; preserves_step_b
+  | recvNoOPK k j l msg =>
+    left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+    cases st.principals.find? (fun (idx, _) => idx == k.val) with
+    | none => exact PreservesAt.pure _ _ _
+    | some kp =>
+      rcases kp with ⟨_, kEntry⟩; dsimp only
+      cases st.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+      | none => exact PreservesAt.pure _ _ _
+      | some bp =>
+        rcases bp with ⟨_, bEntry⟩; dsimp only; preserves_step_b
+        cases P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
+        | none => exact PreservesAt.pure _ _ _
+        | some ss =>
+          dsimp only; preserves_step_b
+          cases P.spqrInitRecv _ msg.pqRatchetMsg with
+          | none => exact PreservesAt.pure _ _ _
+          | some sp =>
+            rcases sp with ⟨_, spqrSalt?⟩; dsimp only
+            cases P.aeadDec _ _ msg.aeadCt with
+            | none => exact PreservesAt.pure _ _ _
+            | some pt =>
+              dsimp only
+              cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
+              | none => dsimp only; preserves_step_b
+              | some sp2 => rcases sp2 with ⟨_, senderEntry⟩; dsimp only; preserves_step_b
+  | registerKey sk =>
+    left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
+    cases registerAdvKey P st.advKeys sk with
+    | none => exact PreservesAt.pure _ _ _
+    | some p => rcases p with ⟨pk, advKeys'⟩; dsimp only; preserves_step_b
+  | roQuery secrets | roRootQuery _ _ | revealDhSecrets =>
+    left; unfold pqxdhAuthImpl; dsimp only; preserves_step_b
 
 end SignalPqxdh.Security

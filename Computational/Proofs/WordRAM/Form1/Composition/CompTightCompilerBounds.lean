@@ -1066,20 +1066,72 @@ private theorem compInitPC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB 
   have hwFB := wideBits_const_25_le_390 regFp hFB; have hwHB := wideBits_const_25_le_390 regHp hHB
   have huLen : (unitSerA (ℓ := ℓ) (Pt := Pt) w []).len = 0 := rfl
   have hsz := natInitPC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
-    (by omega) (by bound_solve) (by bound_solve) FB HB r x lB tD tS
+    (by omega) (by decide) (hw192.trans (by decide)) FB HB r x lB tD tS
     (unitLayA (ℓ := ℓ) (Pt := Pt)) trivial unitLayA_noList (by rw [unitLayA_layMaxK]; exact Nat.zero_le _)
-    (unitSerA (ℓ := ℓ) (Pt := Pt) w []) (by bound_solve) (fun o _ => sp_unitSerA [] o)
+    (unitSerA (ℓ := ℓ) (Pt := Pt) w []) (dst := 3) (by decide) (fun o _ => sp_unitSerA [] o)
     (by rw [unitLayA_phaseDesLen, huLen]; omega)
-  rw [unitLayA_phaseDesLen, huLen] at hsz; exact wrap25_of_nat hsz (by omega) (by omega) (by bound_solve) rfl
+  rw [unitLayA_phaseDesLen, huLen] at hsz; exact wrap25_of_nat hsz (by decide) (by omega) (by decide) rfl
 
 private theorem compHandlePC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB ≤ 2 ^ 193)
     (h8ℓ : 8 * ℓ ≤ 2 ^ 193) (hl : lB ≤ 30000000) :
     Wrap25 (compHandlePC S ℓ w Pt hw4 FB r x lB tD tS) 3 := by
   have hwFB := wideBits_const_25_le_390 regFp hFB; have hw8ℓ := wideBits_const_25_le_390 Compile.MacroWord.Nav.rN h8ℓ
   have hsL := bhRespPairSer_len_le S ℓ w Pt (π := []) (by simp); have hbhLen : bhQueryDesLen = 9034 := rfl
-  have hsz := compHandlePC_size_wide S ℓ w (2 ^ 25) Pt hw4 (by bound_solve) (by bound_solve)
-    FB r x lB tD tS (by bound_solve) (by rw [hbhLen]; omega)
-  exact ⟨hsz.1, hsz.2.1.le.trans (by omega), fun k hk => by have := hsz.2.2.1 k hk; bound_solve, rfl⟩
+  have hsz := compHandlePC_size_wide S ℓ w (2 ^ 25) Pt hw4 (by decide) (hw192.trans (by decide))
+    FB r x lB tD tS (dst := 3) (by decide) (by rw [hbhLen]; omega)
+  exact ⟨hsz.1, hsz.2.1.le.trans (by omega), fun k hk => (hsz.2.2.1 k hk).trans (by decide), rfl⟩
+
+private theorem compPreSaveQPC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB ≤ 2 ^ 193)
+    (h8ℓ : 8 * ℓ ≤ 2 ^ 193) (hl : lB ≤ 30000000) :
+    Wrap25 (CompGameDesSer.compPreSaveQPC S ℓ w Pt hw4 FB r x lB tD tS) 3 := by
+  have hwFB := wideBits_const_25_le_390 regFp hFB; have hw8ℓ := wideBits_const_25_le_390 Compile.MacroWord.Nav.rN h8ℓ
+  have hsL := compPreSumSer_len_le S ℓ w Pt; have hbhLen : bhQueryDesLen = 9034 := rfl
+  have hsz := compPreSaveQPC_size_wide S ℓ w (2 ^ 25) Pt hw4 (by decide) (hw192.trans (by decide))
+    FB r x lB tD tS (dst := 3) (by decide) (by rw [hbhLen]; omega)
+  exact ⟨hsz.1, hsz.2.1.le.trans (by omega), fun k hk => (hsz.2.2.1 k hk).trans (by decide), rfl⟩
+
+private theorem compCdPC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB ≤ 2 ^ 193)
+    (hl : lB ≤ 30000000) :
+    Wrap25 (CompGameDesSer.compCdPC ℓ w Pt (by omega) FB r x lB tD tS) 3 := by
+  have hwFB := wideBits_const_25_le_390 regFp hFB
+  have hsL := prefixCtxSerA_len_le (ℓ := ℓ) (w := w) (Pt := Pt) (π := []) (by simp)
+  have hsz := natCdPC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
+    (by omega) (by decide) (hw192.trans (by decide)) FB r x lB tD tS
+    (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial boolLayA_noList (by rw [boolLayA_layMaxK]; decide)
+    (prefixCtxSerA (ℓ := ℓ) (Pt := Pt) w []) (dst := 3) (by decide) (fun o ho => sp_prefixCtxSerA [] o ho)
+    (by rw [boolLayA_phaseDesLen]; omega)
+  rw [boolLayA_phaseDesLen] at hsz; exact wrap25_of_nat hsz (by omega) (by omega) (by decide) rfl
+
+private theorem compResPairPC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB ≤ 2 ^ 193)
+    (hl : lB ≤ 30000000) :
+    Wrap25 (CompGameDesSer.compResPairPC S ℓ w Pt (by omega) FB r x lB tD tS) 4 := by
+  have hwFB := wideBits_const_25_le_390 regFp hFB
+  have hsL := bhRespPairSer_len_le S ℓ w Pt (π := []) (by simp)
+  have hsz := compResPairPC_size_wide S ℓ w (2 ^ 25) Pt (by omega) (by decide) (hw192.trans (by decide))
+    FB r x lB tD tS (dst := 4) (by decide) (by omega)
+  exact ⟨hsz.1.trans (by decide), hsz.2.1.le.trans (by omega), fun k hk => (hsz.2.2.1 k hk).trans (by decide), rfl⟩
+
+private theorem compFinBoolPC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB ≤ 2 ^ 193)
+    (hl : lB ≤ 30000000) :
+    Wrap25 (CompGameDesSer.compFinishPC ℓ w Pt (by omega) FB r x lB tD tS) 3 := by
+  have hwFB := wideBits_const_25_le_390 regFp hFB; have hbLen : (boolSerA (ℓ := ℓ) (Pt := Pt) w []).len = 13 := rfl
+  have hsz := natFinishPC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
+    (by omega) (by decide) (hw192.trans (by decide)) FB r x lB tD tS
+    (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial boolLayA_noList (by rw [boolLayA_layMaxK]; decide)
+    (boolSerA (ℓ := ℓ) (Pt := Pt) w []) (dst := 3) (by decide) (fun o ho => sp_boolSerA [] o ho)
+    (by rw [boolLayA_phaseDesLen, hbLen]; omega)
+  rw [boolLayA_phaseDesLen, hbLen] at hsz; exact wrap25_of_nat hsz (by decide) (by omega) (by decide) rfl
+
+private theorem compFinBoolPairPC_wrap25 (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (hFB : FB ≤ 2 ^ 193)
+    (hl : lB ≤ 30000000) :
+    Wrap25 (CompGameDesSer.compFin2PC ℓ w Pt (by omega) FB r x lB tD tS) 3 := by
+  have hwFB := wideBits_const_25_le_390 regFp hFB; have hbLen : (boolSerA (ℓ := ℓ) (Pt := Pt) w []).len = 13 := rfl
+  have hsz := natFin2PC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
+    (by omega) (by decide) (hw192.trans (by decide)) FB r x lB tD tS
+    (boolPairLayA (ℓ := ℓ) (Pt := Pt)) ⟨trivial, trivial⟩ boolPairLayA_noList (by rw [boolPairLayA_layMaxK]; decide)
+    (boolSerA (ℓ := ℓ) (Pt := Pt) w []) (dst := 3) (by decide) (fun o ho => sp_boolSerA [] o ho)
+    (by rw [boolPairLayA_phaseDesLen, hbLen]; omega)
+  rw [boolPairLayA_phaseDesLen, hbLen] at hsz; exact wrap25_of_nat hsz (by decide) (by omega) (by decide) rfl
 
 private theorem compNatRC_wrappers_25 {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
     {I : Iface (atomicSig ℓ Pt) T} (hw4 : 4 ≤ w) (hw192 : w ≤ 192) (E : ExtCode O) (EC : ExtCodeC O I)
@@ -1088,15 +1140,10 @@ private theorem compNatRC_wrappers_25 {O : Ops (atomicSig ℓ Pt)} {ι : Type} {
     (hlI : compLen E EC R.init ≤ 30000000) (hlS : compLen E EC R.handle ≤ 30000000)
     (hlF : compLen E EC R.finish ≤ 30000000) (xI xS xF tDI tSI tDS tSS tDF tSF : ℕ) :
     let rc := compNatRC hw4 E EC R FB HB xI xS xF tDI tSI tDS tSS tDF tSF
-    Wrap25 rc.init 3 ∧ Wrap25 rc.step 3 ∧ Wrap25 rc.fin 3 := by
-  refine ⟨compInitPC_wrap25 hw4 hw192 hFB hHB hlI, compHandlePC_wrap25 hw4 hw192 hFB h8ℓ hlS, ?_⟩
-  have hwFB := wideBits_const_25_le_390 regFp hFB; have hbLen : (boolSerA (ℓ := ℓ) (Pt := Pt) w []).len = 13 := rfl
-  have hsz := natFinishPC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
-    (by omega) (by bound_solve) (by bound_solve) FB (compReq E EC R.finish) xF
-    (compLen E EC R.finish) tDF tSF (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial boolLayA_noList
-    (by rw [boolLayA_layMaxK]; bound_solve) (boolSerA (ℓ := ℓ) (Pt := Pt) w []) (by bound_solve)
-    (fun o ho => sp_boolSerA [] o ho) (by rw [boolLayA_phaseDesLen, hbLen]; omega)
-  rw [boolLayA_phaseDesLen, hbLen] at hsz; exact wrap25_of_nat hsz (by omega) (by omega) (by bound_solve) rfl
+    Wrap25 rc.init 3 ∧ Wrap25 rc.step 3 ∧ Wrap25 rc.fin 3 :=
+  ⟨compInitPC_wrap25 hw4 hw192 hFB hHB hlI,
+   compHandlePC_wrap25 hw4 hw192 hFB h8ℓ hlS,
+   compFinBoolPC_wrap25 hw4 hw192 hFB hlF⟩
 
 /-- Shifted `N₀ = 2 ^ 25` wrapper bounds for all 6 phases of `compNatRC2SaveQ`. -/
 private theorem compNatRC2SaveQ_wrappers_25 {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
@@ -1111,31 +1158,13 @@ private theorem compNatRC2SaveQ_wrappers_25 {O : Ops (atomicSig ℓ Pt)} {ι : T
     let rc := compNatRC2SaveQ hw4 E EC R FB HB xI xP xC xR xO xF
       tDI tSI tDP tSP tDC tSC tDR tSR tDO tSO tDF tSF
     Wrap25 rc.init 3 ∧ Wrap25 rc.pre 3 ∧ Wrap25 rc.cd 3 ∧
-      Wrap25 rc.res 4 ∧ Wrap25 rc.post 3 ∧ Wrap25 rc.fin 3 := by
-  have hwFB := wideBits_const_25_le_390 regFp hFB; have hw8ℓ := wideBits_const_25_le_390 Compile.MacroWord.Nav.rN h8ℓ
-  have hbLen : (boolSerA (ℓ := ℓ) (Pt := Pt) w []).len = 13 := rfl
-  refine ⟨compInitPC_wrap25 hw4 hw192 hFB hHB hl1, ?_, ?_, ?_, compHandlePC_wrap25 hw4 hw192 hFB h8ℓ hl5, ?_⟩
-  · have hsL := compPreSumSer_len_le S ℓ w Pt; have hbhLen : bhQueryDesLen = 9034 := rfl
-    have hsz := compPreSaveQPC_size_wide S ℓ w (2 ^ 25) Pt hw4 (by bound_solve) (by bound_solve)
-      FB (compReq E EC R.handlePre) xP (compLen E EC R.handlePre) tDP tSP (by bound_solve) (by rw [hbhLen]; omega)
-    exact ⟨hsz.1, hsz.2.1.le.trans (by omega), fun k hk => by have := hsz.2.2.1 k hk; bound_solve, rfl⟩
-  · have hsL := prefixCtxSerA_len_le (ℓ := ℓ) (w := w) (Pt := Pt) (π := []) (by simp)
-    have hsz := natCdPC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
-      (by omega) (by bound_solve) (by bound_solve) FB (compReq E EC R.chDone) xC (compLen E EC R.chDone) tDC tSC
-      (boolLayA (ℓ := ℓ) (Pt := Pt)) trivial boolLayA_noList (by rw [boolLayA_layMaxK]; bound_solve)
-      (prefixCtxSerA (ℓ := ℓ) (Pt := Pt) w []) (by bound_solve) (fun o ho => sp_prefixCtxSerA [] o ho)
-      (by rw [boolLayA_phaseDesLen]; omega)
-    rw [boolLayA_phaseDesLen] at hsz; exact wrap25_of_nat hsz (by omega) (by omega) (by bound_solve) rfl
-  · have hsL := bhRespPairSer_len_le S ℓ w Pt (π := []) (by simp)
-    have hsz := compResPairPC_size_wide S ℓ w (2 ^ 25) Pt (by omega) (by bound_solve) (by bound_solve)
-      FB (compReq E EC R.resume) xR (compLen E EC R.resume) tDR tSR (by bound_solve) (by omega)
-    exact ⟨hsz.1.trans (by omega), hsz.2.1.le.trans (by omega), fun k hk => by have := hsz.2.2.1 k hk; bound_solve, rfl⟩
-  · have hsz := natFin2PC_size_wide (S := atomicSig ℓ Pt) (N₀ := 2 ^ 25) (enc := aEnc ℓ Pt)
-      (by omega) (by bound_solve) (by bound_solve) FB (compReq E EC R.finish) xF (compLen E EC R.finish) tDF tSF
-      (boolPairLayA (ℓ := ℓ) (Pt := Pt)) ⟨trivial, trivial⟩ boolPairLayA_noList
-      (by rw [boolPairLayA_layMaxK]; bound_solve) (boolSerA (ℓ := ℓ) (Pt := Pt) w []) (by bound_solve)
-      (fun o ho => sp_boolSerA [] o ho) (by rw [boolPairLayA_phaseDesLen, hbLen]; omega)
-    rw [boolPairLayA_phaseDesLen, hbLen] at hsz; exact wrap25_of_nat hsz (by omega) (by omega) (by bound_solve) rfl
+      Wrap25 rc.res 4 ∧ Wrap25 rc.post 3 ∧ Wrap25 rc.fin 3 :=
+  ⟨compInitPC_wrap25 hw4 hw192 hFB hHB hl1,
+   compPreSaveQPC_wrap25 hw4 hw192 hFB h8ℓ hl2,
+   compCdPC_wrap25 hw4 hw192 hFB hl3,
+   compResPairPC_wrap25 hw4 hw192 hFB hl4,
+   compHandlePC_wrap25 hw4 hw192 hFB h8ℓ hl5,
+   compFinBoolPairPC_wrap25 hw4 hw192 hFB hl6⟩
 end WrapHelpers
 
 end ShiftedCompile
@@ -1457,8 +1486,11 @@ private theorem compQW_inlR (Rt : RestQ S T) (qC : (Iface.addRest I Rt).Tag → 
 section ECLen
 variable (sc : SampCode I) (qc : QueryCode I)
 private theorem ec_iteLen (lb lc ld : ℕ) : (concreteExtCodeC (O := O) sc qc).iteLen lb lc ld = lb + 4 + (ld + 2 + lc) := rfl
+private theorem ec_iteLen_le (lb lc ld : ℕ) : (concreteExtCodeC (O := O) sc qc).iteLen lb lc ld ≤ lb + lc + ld + 6 := by rw [ec_iteLen]; omega
 private theorem ec_caseOptLen (le ln ls : ℕ) : (concreteExtCodeC (O := O) sc qc).caseOptLen le ln ls = le + 4 + (ln + 2 + (9 + ls + 6)) := rfl
+private theorem ec_caseOptLen_le (le ln ls : ℕ) : (concreteExtCodeC (O := O) sc qc).caseOptLen le ln ls ≤ le + ln + ls + 21 := by rw [ec_caseOptLen]; omega
 private theorem ec_caseSumLen (le ll lr : ℕ) : (concreteExtCodeC (O := O) sc qc).caseSumLen le ll lr = le + 7 + (9 + ll + 6 + 2 + (9 + lr + 6)) := rfl
+private theorem ec_caseSumLen_le (le ll lr : ℕ) : (concreteExtCodeC (O := O) sc qc).caseSumLen le ll lr ≤ le + ll + lr + 39 := by rw [ec_caseSumLen]; omega
 private theorem ec_iterLen (n le lb) : (concreteExtCodeC (O := O) sc qc).iterLen n le lb = le + lb + 28 := rfl
 private theorem ec_findMLen (K le lp) : (concreteExtCodeC (O := O) sc qc).findMLen K le lp = le + lp + 47 := rfl
 private theorem ec_anyMLen (K le lp) : (concreteExtCodeC (O := O) sc qc).anyMLen K le lp = le + lp + 47 := rfl
@@ -1591,6 +1623,50 @@ private abbrev CSt {ℓ : ℕ} {Pt : Type} {ι : Type} {T : OracleSpec ι} {I : 
 section PureTransfer
 variable {ℓ : ℕ} {Pt : Type}
 
+private theorem pure_un_step {n uN l uL w uW k1 k2 : ℕ}
+    (hn : n = uN) (hl : l ≤ uL) (hw : w ≤ uW) (hk : k1 ≤ k2) :
+    True ∧ 1 + n = uN + 1 ∧ l + k1 ≤ uL + k2 ∧ w ≤ uW :=
+  ⟨trivial, (Nat.add_comm 1 n).trans (congrArg (· + 1) hn), Nat.add_le_add hl hk, hw⟩
+
+private theorem pure_bin_step {n1 uN1 l1 uL1 w1 uW1 n2 uN2 l2 uL2 w2 uW2 k1 k2 : ℕ}
+    (hn1 : n1 = uN1) (hl1 : l1 ≤ uL1) (hw1 : w1 ≤ uW1)
+    (hn2 : n2 = uN2) (hl2 : l2 ≤ uL2) (hw2 : w2 ≤ uW2) (hk : k1 ≤ k2) :
+    True ∧ 1 + n1 + n2 = uN1 + uN2 + 1 ∧ l1 + l2 + k1 ≤ uL1 + uL2 + k2 ∧ w1 + w2 ≤ uW1 + uW2 :=
+  ⟨trivial, by omega, Nat.add_le_add (Nat.add_le_add hl1 hl2) hk, Nat.add_le_add hw1 hw2⟩
+
+private theorem pure_tri_step {n1 uN1 l1 uL1 w1 uW1 n2 uN2 l2 uL2 w2 uW2 n3 uN3 l3 uL3 w3 uW3 k1 k2 : ℕ}
+    (hn1 : n1 = uN1) (hl1 : l1 ≤ uL1) (hw1 : w1 ≤ uW1)
+    (hn2 : n2 = uN2) (hl2 : l2 ≤ uL2) (hw2 : w2 ≤ uW2)
+    (hn3 : n3 = uN3) (hl3 : l3 ≤ uL3) (hw3 : w3 ≤ uW3) (hk : k1 ≤ k2) :
+    True ∧ 1 + n1 + n2 + n3 = uN1 + uN2 + uN3 + 1 ∧
+      l1 + l2 + l3 + k1 ≤ uL1 + uL2 + uL3 + k2 ∧ w1 + w2 + w3 ≤ uW1 + uW2 + uW3 :=
+  ⟨trivial, by omega, Nat.add_le_add (Nat.add_le_add (Nat.add_le_add hl1 hl2) hl3) hk,
+   Nat.add_le_add (Nat.add_le_add hw1 hw2) hw3⟩
+
+private theorem pure_ite_step {n1 uN1 l1 uL1 w1 uW1 n2 uN2 l2 uL2 w2 uW2 n3 uN3 l3 uL3 w3 uW3 : ℕ}
+    (hn1 : n1 = uN1) (hl1 : l1 ≤ uL1) (hw1 : w1 ≤ uW1)
+    (hn2 : n2 = uN2) (hl2 : l2 ≤ uL2) (hw2 : w2 ≤ uW2)
+    (hn3 : n3 = uN3) (hl3 : l3 ≤ uL3) (hw3 : w3 ≤ uW3) :
+    True ∧ 1 + n1 + n2 + n3 = uN1 + uN2 + uN3 + 1 ∧
+      l1 + 4 + (l3 + 2 + l2) ≤ uL1 + uL2 + uL3 + 6 ∧ w1 + w2 + w3 ≤ uW1 + uW2 + uW3 :=
+  ⟨trivial, by omega, by omega, Nat.add_le_add (Nat.add_le_add hw1 hw2) hw3⟩
+
+private theorem pure_caseOpt_step {n1 uN1 l1 uL1 w1 uW1 n2 uN2 l2 uL2 w2 uW2 n3 uN3 l3 uL3 w3 uW3 : ℕ}
+    (hn1 : n1 = uN1) (hl1 : l1 ≤ uL1) (hw1 : w1 ≤ uW1)
+    (hn2 : n2 = uN2) (hl2 : l2 ≤ uL2) (hw2 : w2 ≤ uW2)
+    (hn3 : n3 = uN3) (hl3 : l3 ≤ uL3) (hw3 : w3 ≤ uW3) :
+    True ∧ 1 + n1 + n2 + n3 = uN1 + uN2 + uN3 + 1 ∧
+      l1 + 4 + (l2 + 2 + (9 + l3 + 6)) ≤ uL1 + uL2 + uL3 + 21 ∧ w1 + w2 + w3 ≤ uW1 + uW2 + uW3 :=
+  ⟨trivial, by omega, by omega, Nat.add_le_add (Nat.add_le_add hw1 hw2) hw3⟩
+
+private theorem pure_caseSum_step {n1 uN1 l1 uL1 w1 uW1 n2 uN2 l2 uL2 w2 uW2 n3 uN3 l3 uL3 w3 uW3 : ℕ}
+    (hn1 : n1 = uN1) (hl1 : l1 ≤ uL1) (hw1 : w1 ≤ uW1)
+    (hn2 : n2 = uN2) (hl2 : l2 ≤ uL2) (hw2 : w2 ≤ uW2)
+    (hn3 : n3 = uN3) (hl3 : l3 ≤ uL3) (hw3 : w3 ≤ uW3) :
+    True ∧ 1 + n1 + n2 + n3 = uN1 + uN2 + uN3 + 1 ∧
+      l1 + 7 + ((9 + l2 + 6) + 2 + (9 + l3 + 6)) ≤ uL1 + uL2 + uL3 + 39 ∧ w1 + w2 + w3 ≤ uW1 + uW2 + uW3 :=
+  ⟨trivial, by omega, by omega, Nat.add_le_add (Nat.add_le_add hw1 hw2) hw3⟩
+
 private theorem exprLen_exprUnInl [BitCodec Pt]
     {P : Primitives} {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
     (w : ℕ) (hWin : RAMWordWindow w) (hℓ : 9 * ℓ + 2 ≤ 2 ^ 193) :
@@ -1617,34 +1693,49 @@ private theorem exprLen_exprUnInl [BitCodec Pt]
   | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
       obtain ⟨hq, hn, hl, hw⟩ := ih h; dsimp only [pureE] at hn hl hw
       simp only [uExprG, uUn, hq, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
-      exact ⟨trivial, by omega, by omega, by omega⟩
+      exact pure_un_step hn hl hw (by decide)
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | letE _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
   | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
       obtain ⟨hqa, hna, hla, hwa⟩ := iha h.1; obtain ⟨hqb, hnb, hlb, hwb⟩ := ihb h.2
       dsimp only [pureE] at hna hla hwa hnb hlb hwb
       simp only [uExprG, uBin, hqa, hqb, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
-      exact ⟨trivial, by omega, by omega, by omega⟩
+      exact pure_bin_step hna hla hwa hnb hlb hwb (by decide)
   | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp =>
       obtain ⟨hql, hnl, hll, hwl⟩ := ihl h.1; obtain ⟨hqp, hnp, hlp, hwp⟩ := ihp h.2
       dsimp only [pureE] at hnl hll hwl hnp hlp hwp
       simp only [uExprG, uBin, hql, hqp, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
-      exact ⟨trivial, by omega, by show _ + _ + 49 ≤ _; omega, by omega⟩
+      exact pure_bin_step hnl hll hwl hnp hlp hwp (by decide)
   | mapB _ _ _ ihl ihp =>
       obtain ⟨hql, hnl, hll, hwl⟩ := ihl h.1; obtain ⟨hqp, hnp, hlp, hwp⟩ := ihp h.2
       dsimp only [pureE] at hnl hll hwl hnp hlp hwp
       simp only [uExprG, uBin, hql, hqp, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
-      exact ⟨trivial, by omega, by show _ + _ + 52 ≤ _; omega, by omega⟩
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
+      exact pure_bin_step hnl hll hwl hnp hlp hwp le_rfl
+  | ite _ _ _ ihc iha ihb =>
       obtain ⟨hqc, hnc, hlc, hwc⟩ := ihc h.1; obtain ⟨hqa, hna, hla, hwa⟩ := iha h.2.1; obtain ⟨hqb, hnb, hlb, hwb⟩ := ihb h.2.2
       dsimp only [pureE] at hnc hlc hwc hna hla hwa hnb hlb hwb
       simp only [uExprG, uTri, hqc, hqa, hqb, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
-      exact ⟨trivial, by omega, by omega, by omega⟩
+      exact pure_ite_step hnc hlc hwc hna hla hwa hnb hlb hwb
+  | caseOpt _ _ _ ihc iha ihb =>
+      obtain ⟨hqc, hnc, hlc, hwc⟩ := ihc h.1; obtain ⟨hqa, hna, hla, hwa⟩ := iha h.2.1; obtain ⟨hqb, hnb, hlb, hwb⟩ := ihb h.2.2
+      dsimp only [pureE] at hnc hlc hwc hna hla hwa hnb hlb hwb
+      simp only [uExprG, uTri, hqc, hqa, hqb, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
+      exact pure_caseOpt_step hnc hlc hwc hna hla hwa hnb hlb hwb
+  | caseSum _ _ _ ihc iha ihb =>
+      obtain ⟨hqc, hnc, hlc, hwc⟩ := ihc h.1; obtain ⟨hqa, hna, hla, hwa⟩ := iha h.2.1; obtain ⟨hqb, hnb, hlb, hwb⟩ := ihb h.2.2
+      dsimp only [pureE] at hnc hlc hwc hna hla hwa hnb hlb hwb
+      simp only [uExprG, uTri, hqc, hqa, hqb, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
+      exact pure_caseSum_step hnc hlc hwc hna hla hwa hnb hlb hwb
+  | tset _ _ _ ihc iha ihb =>
+      obtain ⟨hqc, hnc, hlc, hwc⟩ := ihc h.1; obtain ⟨hqa, hna, hla, hwa⟩ := iha h.2.1; obtain ⟨hqb, hnb, hlb, hwb⟩ := ihb h.2.2
+      dsimp only [pureE] at hnc hlc hwc hna hla hwa hnb hlb hwb
+      simp only [uExprG, uTri, hqc, hqa, hqb, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
+      exact pure_tri_step hnc hlc hwc hna hla hwa hnb hlb hwb (by decide)
   | foldrB _ _ _ _ ihl ihz ihf =>
       obtain ⟨hql, hnl, hll, hwl⟩ := ihl h.1; obtain ⟨hqz, hnz, hlz, hwz⟩ := ihz h.2.1; obtain ⟨hqf, hnf, hlf, hwf⟩ := ihf h.2.2
       dsimp only [pureE] at hnl hll hwl hnz hlz hwz hnf hlf hwf
       simp only [uExprG, uTri, hql, hqz, hqf, Bool.and_self, ↓reduceIte, pureE, exprUnInl, exprNodes, exprLen, exprOpW]
-      exact ⟨trivial, by omega, by show _ + _ + _ + 38 ≤ _; omega, by omega⟩
+      exact pure_tri_step hnl hll hwl hnz hlz hwz hnf hlf hwf (by decide)
 
 private theorem isSome_modelRawTbl_eq_aIsC {ιW : Type} {W : OracleSpec ιW} (MP : ModelPrimArgs ℓ Pt)
     (o : (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT).Op) :
@@ -1733,7 +1824,7 @@ variable {ℓ : ℕ} {Pt : Type} {ι : Type} {T : OracleSpec ι} {I : Iface (ato
 
 private theorem est_un_step {Γ a t} {cA : Comp (atomicPureOps ℓ Pt) I Γ a}
     {e1 : Expr (atomicPureOps ℓ Pt) (a :: Γ) t} {uA : URes} (lQ : ℕ) (hqf : uA.qf = false)
-    (hA : ESt E EC qW cA uA) (hn : exprNodes e1 = 2) (hl : exprLen E e1 ≤ lQ + 6)
+    (hA : ESt E EC qW cA uA) (hn : exprNodes e1 = 2) (hl : exprLen E e1 ≤ 6 + lQ)
     (hw : exprOpW compOpW25 e1 = 0) : ESt E EC qW (.bind cA (.ret e1)) (uUn lQ uA) := by
   obtain ⟨_, _, _, _⟩ := hA
   simp only [ESt, uUn, hqf, Bool.false_eq_true, ↓reduceIte, ures_compN_mk_false, compNodes,
@@ -1742,69 +1833,105 @@ private theorem est_un_step {Γ a t} {cA : Comp (atomicPureOps ℓ Pt) I Γ a}
 private theorem est_bin_step {Γ a b t} {cA : Comp (atomicPureOps ℓ Pt) I Γ a}
     {cB : Comp (atomicPureOps ℓ Pt) I (a :: Γ) b} {e2 : Expr (atomicPureOps ℓ Pt) (b :: a :: Γ) t}
     {uA uB : URes} (lQ : ℕ) (hqf : (uA.qf && uB.qf) = false) (hA : ESt E EC qW cA uA)
-    (hB : ESt E EC qW cB uB) (hn : exprNodes e2 = 3) (hl : exprLen E e2 ≤ lQ + 12)
+    (hB : ESt E EC qW cB uB) (hn : exprNodes e2 = 3) (hl : exprLen E e2 ≤ 6 + 6 + lQ)
     (hw : exprOpW compOpW25 e2 = 0) :
     ESt E EC qW (.bind cA (.bind cB (.ret e2))) (uBin 6 lQ (lQ + 24) uA uB) := by
   obtain ⟨_, _, _, _⟩ := hA; obtain ⟨_, _, _, _⟩ := hB
   simp only [ESt, uBin, hqf, Bool.false_eq_true, ↓reduceIte, ures_compN_mk_false, compNodes,
     compileComp.compLen, compOpW, compQW, compSamps, hn, hw]; exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem est_branch_step {Γ a b} {cC : Comp (atomicPureOps ℓ Pt) I Γ a}
-    {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) b} {uC uA uB : URes} (lQ lE : ℕ)
+private theorem est_branch_step {Γ a b Γa Γb} {cC : Comp (atomicPureOps ℓ Pt) I Γ a}
+    {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) b}
+    {cA : Comp (atomicPureOps ℓ Pt) I Γa b} {cB : Comp (atomicPureOps ℓ Pt) I Γb b}
+    {uC uA uB : URes} (lQ lE kL : ℕ)
     (hqf : (uC.qf && uA.qf && uB.qf) = false) (hC : ESt E EC qW cC uC)
-    (hN : compNodes body ≤ uA.compN + uB.compN + 2)
-    (hL : compileComp.compLen E EC body + 6 ≤ uA.len + uA.qLen + (uB.len + uB.qLen) + lE)
-    (hW : compOpW compOpW25 body + compQW qW body ≤ uA.opW + uB.opW) (hS : compSamps body = 0) :
+    (hA : ESt E EC qW cA uA) (hB : ESt E EC qW cB uB)
+    (hN : compNodes body = 1 + 1 + compNodes cA + compNodes cB)
+    (hL : compileComp.compLen E EC body ≤ 6 + compileComp.compLen E EC cA + compileComp.compLen E EC cB + kL)
+    (hkL : kL + 12 ≤ lE)
+    (hW : compOpW compOpW25 body = 0 + compOpW compOpW25 cA + compOpW compOpW25 cB)
+    (hQ : compQW qW body = compQW qW cA + compQW qW cB)
+    (hS : compSamps body = compSamps cA + compSamps cB) :
     ESt E EC qW (.bind cC body) (uTri 3 lQ lE uC uA uB) := by
-  obtain ⟨_, _, _, _⟩ := hC
+  obtain ⟨_, _, _, _⟩ := hC; obtain ⟨_, _, _, _⟩ := hA; obtain ⟨_, _, _, _⟩ := hB
   simp only [ESt, uTri, hqf, Bool.false_eq_true, ↓reduceIte, ures_compN_mk_false, compNodes,
-    compileComp.compLen, compOpW, compQW, compSamps]; exact ⟨by omega, by omega, by omega, by omega⟩
+    compileComp.compLen, compOpW, compQW, compSamps, hN, hW, hQ, hS]; exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem est_loop2_step {Γ a b} {cL : Comp (atomicPureOps ℓ Pt) I Γ a}
-    {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) b} {uL uP : URes} (hqf : (uL.qf && uP.qf) = false)
-    (hL : ESt E EC qW cL uL) (hN : compNodes body ≤ uP.compN + 2)
-    (hLen : compileComp.compLen E EC body + 6 ≤ uP.len + uP.qLen + 64)
-    (hW : compOpW compOpW25 body + compQW qW body ≤ uP.opW) (hS : compSamps body = 0) :
+private theorem est_loop2_step {Γ a b Γp tP} {cL : Comp (atomicPureOps ℓ Pt) I Γ a}
+    {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) b} {cP : Comp (atomicPureOps ℓ Pt) I Γp tP}
+    {uL uP : URes} (kL : ℕ) (hqf : (uL.qf && uP.qf) = false)
+    (hL : ESt E EC qW cL uL) (hP : ESt E EC qW cP uP)
+    (hN : compNodes body = 1 + 1 + compNodes cP)
+    (hLen : compileComp.compLen E EC body ≤ 6 + compileComp.compLen E EC cP + kL) (hkL : kL + 12 ≤ 64)
+    (hW : compOpW compOpW25 body = 0 + compOpW compOpW25 cP)
+    (hQ : compQW qW body = compQW qW cP)
+    (hS : compSamps body = compSamps cP) :
     ESt E EC qW (.bind cL body) (uBin 3 52 64 uL uP) := by
-  obtain ⟨_, _, _, _⟩ := hL
+  obtain ⟨_, _, _, _⟩ := hL; obtain ⟨_, _, _, _⟩ := hP
   simp only [ESt, uBin, hqf, Bool.false_eq_true, ↓reduceIte, ures_compN_mk_false, compNodes,
-    compileComp.compLen, compOpW, compQW, compSamps]; exact ⟨by omega, by omega, by omega, by omega⟩
+    compileComp.compLen, compOpW, compQW, compSamps, hN, hW, hQ, hS]; exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem cst_branch_qf {gQW lQ lE : ℕ} {Γ t} {cm : Comp (atomicPureOps ℓ Pt) I Γ t}
+private theorem cst_branch_qf {gQW lQ lE kL : ℕ} {Γ t Γc Γd tB}
+    {cm : Comp (atomicPureOps ℓ Pt) I Γ t} {eB : Expr (atomicPureOps ℓ Pt) Γ tB}
+    {cC : Comp (atomicPureOps ℓ Pt) I Γc t} {cD : Comp (atomicPureOps ℓ Pt) I Γd t}
     {uB : URes} {uC uD : CRes} (hqf : uB.qf = true)
-    (hN : compNodes cm ≤ uB.nodes + 1 + uC.nodes + uD.nodes)
-    (hL : compileComp.compLen E EC cm ≤ uB.len + uC.len + uD.len + lQ + (uB.qLen + uC.qLen + uD.qLen))
-    (hW : compOpW compOpW25 cm + compQW qW cm ≤ uB.opW + uC.opW + uD.opW + (uC.gameQ + uD.gameQ) * gQW)
-    (hS : compSamps cm ≤ uC.samps + uD.samps) : CSt E EC qW gQW cm (cBranch lQ lE uB uC uD) := by
-  dsimp only [CSt, cBranch]; rw [hqf]; exact ⟨hN, hL, hW, hS⟩
+    (hBn : exprNodes eB = uB.nodes) (hBl : exprLen E eB ≤ uB.len) (hBw : exprOpW compOpW25 eB ≤ uB.opW)
+    (hC : CSt E EC qW gQW cC uC) (hD : CSt E EC qW gQW cD uD)
+    (hN : compNodes cm = 1 + exprNodes eB + compNodes cC + compNodes cD)
+    (hL : compileComp.compLen E EC cm ≤ exprLen E eB + compileComp.compLen E EC cC + compileComp.compLen E EC cD + kL)
+    (hkL : kL ≤ lQ)
+    (hW : compOpW compOpW25 cm = exprOpW compOpW25 eB + compOpW compOpW25 cC + compOpW compOpW25 cD)
+    (hQ : compQW qW cm = compQW qW cC + compQW qW cD)
+    (hS : compSamps cm = compSamps cC + compSamps cD) : CSt E EC qW gQW cm (cBranch lQ lE uB uC uD) := by
+  obtain ⟨_, _, _, _⟩ := hC; obtain ⟨_, _, _, _⟩ := hD
+  dsimp only [CSt, cBranch]; simp only [hqf, ↓reduceIte, hN, hW, hQ, hS, Nat.add_mul]
+  exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem cst_branch_nqf {gQW lQ lE : ℕ} {Γ a t} {cB : Comp (atomicPureOps ℓ Pt) I Γ a}
-    {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) t} {uB : URes} {uC uD : CRes}
-    (hqf : uB.qf = false) (hB : ESt E EC qW cB uB) (hN : compNodes body ≤ uC.nodes + uD.nodes + 2)
-    (hL : compileComp.compLen E EC body + 6 ≤ uC.len + uC.qLen + (uD.len + uD.qLen) + lE)
-    (hW : compOpW compOpW25 body + compQW qW body ≤ uC.opW + uD.opW + (uC.gameQ + uD.gameQ) * gQW)
-    (hS : compSamps body ≤ uC.samps + uD.samps) : CSt E EC qW gQW (.bind cB body) (cBranch lQ lE uB uC uD) := by
-  obtain ⟨_, _, _, _⟩ := hB
+private theorem cst_branch_nqf {gQW lQ lE kL : ℕ} {Γ a t Γc Γd}
+    {cB : Comp (atomicPureOps ℓ Pt) I Γ a} {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) t}
+    {cC : Comp (atomicPureOps ℓ Pt) I Γc t} {cD : Comp (atomicPureOps ℓ Pt) I Γd t}
+    {uB : URes} {uC uD : CRes} (hqf : uB.qf = false) (hB : ESt E EC qW cB uB)
+    (hC : CSt E EC qW gQW cC uC) (hD : CSt E EC qW gQW cD uD)
+    (hN : compNodes body = 1 + 1 + compNodes cC + compNodes cD)
+    (hL : compileComp.compLen E EC body ≤ 6 + compileComp.compLen E EC cC + compileComp.compLen E EC cD + kL)
+    (hkL : kL + 12 ≤ lE)
+    (hW : compOpW compOpW25 body = 0 + compOpW compOpW25 cC + compOpW compOpW25 cD)
+    (hQ : compQW qW body = compQW qW cC + compQW qW cD)
+    (hS : compSamps body = compSamps cC + compSamps cD) : CSt E EC qW gQW (.bind cB body) (cBranch lQ lE uB uC uD) := by
+  obtain ⟨_, _, _, _⟩ := hB; obtain ⟨_, _, _, _⟩ := hC; obtain ⟨_, _, _, _⟩ := hD
   dsimp only [CSt, cBranch, compNodes, compileComp.compLen, compOpW, compQW, compSamps]
-  simp only [hqf, Bool.false_eq_true, ↓reduceIte]; exact ⟨by omega, by omega, by omega, by omega⟩
+  simp only [hqf, Bool.false_eq_true, ↓reduceIte, hN, hW, hQ, hS, Nat.add_mul]
+  exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem cst_loop1_qf {gQW lQ lE : ℕ} {Γ t} {cm : Comp (atomicPureOps ℓ Pt) I Γ t}
-    {uE : URes} {uB : CRes} (hqf : uE.qf = true)
-    (hN : compNodes cm ≤ uE.nodes + 1 + uB.nodes)
-    (hL : compileComp.compLen E EC cm ≤ uE.len + uB.len + lQ + (uE.qLen + uB.qLen))
-    (hW : compOpW compOpW25 cm + compQW qW cm ≤ uE.opW + uB.opW + uB.gameQ * gQW)
-    (hS : compSamps cm ≤ uB.samps) : CSt E EC qW gQW cm (cLoop1 lQ lE uE uB) := by
-  dsimp only [CSt, cLoop1]; rw [hqf]; exact ⟨hN, hL, hW, hS⟩
+private theorem cst_loop1_qf {gQW lQ lE kL : ℕ} {Γ t tE Γb tB}
+    {cm : Comp (atomicPureOps ℓ Pt) I Γ t} {eE : Expr (atomicPureOps ℓ Pt) Γ tE}
+    {cB : Comp (atomicPureOps ℓ Pt) I Γb tB} {uE : URes} {uB : CRes} (hqf : uE.qf = true)
+    (hEn : exprNodes eE = uE.nodes) (hEl : exprLen E eE ≤ uE.len) (hEw : exprOpW compOpW25 eE ≤ uE.opW)
+    (hB : CSt E EC qW gQW cB uB)
+    (hN : compNodes cm = 1 + exprNodes eE + compNodes cB)
+    (hL : compileComp.compLen E EC cm ≤ exprLen E eE + compileComp.compLen E EC cB + kL)
+    (hkL : kL ≤ lQ)
+    (hW : compOpW compOpW25 cm = exprOpW compOpW25 eE + compOpW compOpW25 cB)
+    (hQ : compQW qW cm = compQW qW cB)
+    (hS : compSamps cm = compSamps cB) : CSt E EC qW gQW cm (cLoop1 lQ lE uE uB) := by
+  obtain ⟨_, _, _, _⟩ := hB
+  dsimp only [CSt, cLoop1]; simp only [hqf, ↓reduceIte, hN, hW, hQ, hS]
+  exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem cst_loop1_nqf {gQW lQ lE : ℕ} {Γ a t} {cE : Comp (atomicPureOps ℓ Pt) I Γ a}
-    {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) t} {uE : URes} {uB : CRes}
-    (hqf : uE.qf = false) (hE : ESt E EC qW cE uE) (hN : compNodes body ≤ uB.nodes + 2)
-    (hL : compileComp.compLen E EC body + 6 ≤ uB.len + uB.qLen + lE)
-    (hW : compOpW compOpW25 body + compQW qW body ≤ uB.opW + uB.gameQ * gQW)
-    (hS : compSamps body ≤ uB.samps) : CSt E EC qW gQW (.bind cE body) (cLoop1 lQ lE uE uB) := by
-  obtain ⟨_, _, _, _⟩ := hE
+private theorem cst_loop1_nqf {gQW lQ lE kL : ℕ} {Γ a t Γb tB}
+    {cE : Comp (atomicPureOps ℓ Pt) I Γ a} {body : Comp (atomicPureOps ℓ Pt) I (a :: Γ) t}
+    {cB : Comp (atomicPureOps ℓ Pt) I Γb tB} {uE : URes} {uB : CRes}
+    (hqf : uE.qf = false) (hE : ESt E EC qW cE uE) (hB : CSt E EC qW gQW cB uB)
+    (hN : compNodes body = 1 + 1 + compNodes cB)
+    (hL : compileComp.compLen E EC body ≤ 6 + compileComp.compLen E EC cB + kL)
+    (hkL : kL + 12 ≤ lE)
+    (hW : compOpW compOpW25 body = 0 + compOpW compOpW25 cB)
+    (hQ : compQW qW body = compQW qW cB)
+    (hS : compSamps body = compSamps cB) : CSt E EC qW gQW (.bind cE body) (cLoop1 lQ lE uE uB) := by
+  obtain ⟨_, _, _, _⟩ := hE; obtain ⟨_, _, _, _⟩ := hB
   dsimp only [CSt, cLoop1, compNodes, compileComp.compLen, compOpW, compQW, compSamps]
-  simp only [hqf, Bool.false_eq_true, ↓reduceIte]; exact ⟨by omega, by omega, by omega, by omega⟩
+  simp only [hqf, Bool.false_eq_true, ↓reduceIte, hN, hW, hQ, hS]
+  exact ⟨by omega, by omega, by omega, by omega⟩
 end LiftStepsPure
 
 section LiftCore
@@ -1891,7 +2018,7 @@ private theorem liftE_pure_uExprG_le (hWin : RAMWordWindow w) (hℓ : 9 * ℓ + 
       simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
       · exact est_qfree hWin hℓ _ hPure
       · dsimp only [uExprG] at hqf ⊢; rw [uUn_qf] at hqf
-        exact est_un_step _ (Bool.eq_false_iff.mpr hqf) (iha hNH hPure.1) rfl (by simp only [exprUnInl, exprLen]; omega) rfl
+        exact est_un_step _ (Bool.eq_false_iff.mpr hqf) (iha hNH hPure.1) rfl (by dsimp only [exprUnInl, exprLen]; decide) rfl
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
       simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
@@ -1899,7 +2026,7 @@ private theorem liftE_pure_uExprG_le (hWin : RAMWordWindow w) (hℓ : 9 * ℓ + 
       · dsimp only [uExprG] at hqf ⊢; rw [uBin_qf] at hqf; dsimp only [Comp.wk1] at hPure ⊢
         have hPb := compOps_inlR_of_renameM _ _ hPure.2.1
         exact est_bin_step _ (Bool.eq_false_iff.mpr hqf) (iha hNH.1 hPure.1)
-          (est_of_rename _ _ qW _ _ hPure.2.1 hPb (ihb hNH.2 hPb)) rfl (by simp only [exprUnInl, exprLen]; omega) rfl
+          (est_of_rename _ _ qW _ _ hPure.2.1 hPb (ihb hNH.2 hPb)) rfl (by dsimp only [exprUnInl, exprLen]; decide) rfl
   | letE _ _ iha ihb =>
       simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
       · exact est_qfree hWin hℓ _ hPure
@@ -1908,31 +2035,57 @@ private theorem liftE_pure_uExprG_le (hWin : RAMWordWindow w) (hℓ : 9 * ℓ + 
         simp only [ESt, uBin, hF, Bool.false_eq_true, ↓reduceIte, ures_compN_mk_false, pureC,
           Comp.inlR, compUnInl, compNodes, compileComp.compLen, compOpW, compQW, compSamps] at *
         exact ⟨by omega, by omega, by omega, by omega⟩
-  | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb =>
+  | ite _ _ _ ihc iha ihb =>
       simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
       · exact est_qfree hWin hℓ _ hPure
-      · dsimp only [uExprG] at hqf ⊢; rw [uTri_qf] at hqf; try dsimp only [Comp.wk1] at hPure ⊢
+      · dsimp only [uExprG] at hqf ⊢; rw [uTri_qf] at hqf; dsimp only [Comp.wk1] at hPure ⊢
         have hPa := compOps_inlR_of_renameM _ _ hPure.2.2.1; have hPb := compOps_inlR_of_renameM _ _ hPure.2.2.2
-        obtain ⟨_, _, _, _⟩ := est_of_rename _ _ qW _ _ hPure.2.2.1 hPa (iha hNH.2.1 hPa)
-        obtain ⟨_, _, _, _⟩ := est_of_rename _ _ qW _ _ hPure.2.2.2 hPb (ihb hNH.2.2 hPb)
-        exact est_branch_step _ _ (Bool.eq_false_iff.mpr hqf) (ihc hNH.1 hPure.1)
-          (by simp only [pureC, Comp.inlR, compUnInl, exprUnInl, compNodes, exprNodes] at *; omega)
-          (by simp only [pureC, Comp.inlR, compUnInl, exprUnInl, compileComp.compLen, exprLen,
-                ec_iteLen, ec_caseOptLen, ec_caseSumLen] at *; omega)
-          (by simp only [pureC, Comp.inlR, compUnInl, exprUnInl, compOpW, compQW, exprOpW] at *; omega)
-          (by simp only [pureC, Comp.inlR, compUnInl, compSamps] at *; omega)
-  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
+        exact est_branch_step _ _ 6 (Bool.eq_false_iff.mpr hqf) (ihc hNH.1 hPure.1)
+          (est_of_rename _ _ qW _ _ hPure.2.2.1 hPa (iha hNH.2.1 hPa))
+          (est_of_rename _ _ qW _ _ hPure.2.2.2 hPb (ihb hNH.2.2 hPb))
+          rfl (ec_iteLen_le ..) (by decide) rfl rfl rfl
+  | caseOpt _ _ _ ihc iha ihb =>
+      simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
+      · exact est_qfree hWin hℓ _ hPure
+      · dsimp only [uExprG] at hqf ⊢; rw [uTri_qf] at hqf; dsimp only [Comp.wk1] at hPure ⊢
+        have hPa := compOps_inlR_of_renameM _ _ hPure.2.2.1; have hPb := compOps_inlR_of_renameM _ _ hPure.2.2.2
+        exact est_branch_step _ _ 21 (Bool.eq_false_iff.mpr hqf) (ihc hNH.1 hPure.1)
+          (est_of_rename _ _ qW _ _ hPure.2.2.1 hPa (iha hNH.2.1 hPa))
+          (est_of_rename _ _ qW _ _ hPure.2.2.2 hPb (ihb hNH.2.2 hPb))
+          rfl (ec_caseOptLen_le ..) (by decide) rfl rfl rfl
+  | caseSum _ _ _ ihc iha ihb =>
+      simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
+      · exact est_qfree hWin hℓ _ hPure
+      · dsimp only [uExprG] at hqf ⊢; rw [uTri_qf] at hqf
+        have hPa := compOps_inlR_of_renameM _ _ hPure.2.2.1; have hPb := compOps_inlR_of_renameM _ _ hPure.2.2.2
+        exact est_branch_step _ _ 39 (Bool.eq_false_iff.mpr hqf) (ihc hNH.1 hPure.1)
+          (est_of_rename _ _ qW _ _ hPure.2.2.1 hPa (iha hNH.2.1 hPa))
+          (est_of_rename _ _ qW _ _ hPure.2.2.2 hPb (ihb hNH.2.2 hPb))
+          rfl (ec_caseSumLen_le ..) (by decide) rfl rfl rfl
+  | findB _ _ _ ihl ihp =>
       simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
       · exact est_qfree hWin hℓ _ hPure
       · dsimp only [uExprG] at hqf ⊢; rw [uBin_qf] at hqf
         have hPp := compOps_inlR_of_renameM _ _ hPure.2.2
-        obtain ⟨_, _, _, _⟩ := est_of_rename _ _ qW _ _ hPure.2.2 hPp (ihp hNH.2 hPp)
-        exact est_loop2_step (Bool.eq_false_iff.mpr hqf) (ihl hNH.1 hPure.1)
-          (by simp only [pureC, Comp.inlR, compUnInl, exprUnInl, compNodes, exprNodes] at *; omega)
-          (by simp only [pureC, Comp.inlR, compUnInl, exprUnInl, compileComp.compLen, exprLen,
-                ec_findMLen, ec_anyMLen, ec_mapMLen] at *; omega)
-          (by simp only [pureC, Comp.inlR, compUnInl, exprUnInl, compOpW, compQW, exprOpW] at *; omega)
-          (by simp only [pureC, Comp.inlR, compUnInl, compSamps] at *; omega)
+        exact est_loop2_step 47 (Bool.eq_false_iff.mpr hqf) (ihl hNH.1 hPure.1)
+          (est_of_rename _ _ qW _ _ hPure.2.2 hPp (ihp hNH.2 hPp))
+          rfl (ec_findMLen ..).le (by decide) rfl rfl rfl
+  | anyB _ _ _ ihl ihp =>
+      simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
+      · exact est_qfree hWin hℓ _ hPure
+      · dsimp only [uExprG] at hqf ⊢; rw [uBin_qf] at hqf
+        have hPp := compOps_inlR_of_renameM _ _ hPure.2.2
+        exact est_loop2_step 47 (Bool.eq_false_iff.mpr hqf) (ihl hNH.1 hPure.1)
+          (est_of_rename _ _ qW _ _ hPure.2.2 hPp (ihp hNH.2 hPp))
+          rfl (ec_anyMLen ..).le (by decide) rfl rfl rfl
+  | mapB _ _ _ ihl ihp =>
+      simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
+      · exact est_qfree hWin hℓ _ hPure
+      · dsimp only [uExprG] at hqf ⊢; rw [uBin_qf] at hqf
+        have hPp := compOps_inlR_of_renameM _ _ hPure.2.2
+        exact est_loop2_step 52 (Bool.eq_false_iff.mpr hqf) (ihl hNH.1 hPure.1)
+          (est_of_rename _ _ qW _ _ hPure.2.2 hPp (ihp hNH.2 hPp))
+          rfl (ec_mapMLen ..).le (by decide) rfl rfl rfl
   | foldrB _ _ _ _ ihl ihz ihf =>
       simp only [liftE, guardQ, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; split_ifs at hPure ⊢ with hqf
       · exact est_qfree hWin hℓ _ hPure
@@ -2062,23 +2215,12 @@ local macro "cst_loop1_tac" rwLen:term:max W:ident MP:ident sc:ident qc:ident qW
   by_cases hqf : (uEA($e)).qf = true
   · simp only [hqf, ↓reduceIte, Comp.inlR] at $hPure ⊢
     obtain ⟨_, hne, hle, hwe⟩ := exprLen_exprUnInl _ $hWin $hℓ $e ($hPure).1
-    obtain ⟨b1, b2, b3, b4⟩ := $ih ($hPure).2
-    dsimp only [pureE] at hne hle hwe; dsimp only [pureC] at b1 b2 b3 b4
-    exact cst_loop1_qf hqf
-      (by simp only [pureC, compUnInl, compNodes]; omega)
-      (by dsimp only [pureC, compUnInl, compileComp.compLen]; rw [$rwLen:term]; omega)
-      (by simp only [pureC, compUnInl, compOpW, compQW]; omega)
-      (by simp only [pureC, compUnInl, compSamps]; omega)
+    exact cst_loop1_qf hqf hne hle hwe ($ih ($hPure).2) rfl ($rwLen:term ..).le (by decide) rfl rfl rfl
   · have hF := Bool.eq_false_iff.mpr hqf
     simp only [hF, Bool.false_eq_true, ↓reduceIte, Comp.inlR] at $hPure ⊢
     have hPb := compOps_inlR_of_renameM _ _ ($hPure).2.2
-    obtain ⟨b1, b2, b3, b4⟩ := cst_of_rename _ _ $qW $gQW _ _ ($hPure).2.2 hPb ($ih hPb)
-    dsimp only [pureC] at b1 b2 b3 b4
     exact cst_loop1_nqf hF (liftE_pure_uExprG_le (sc := $sc) (qc := $qc) (qW := $qW) $hWin $hℓ $hQL $hQW $e ($hNH).1 ($hPure).1)
-      (by simp only [compUnInl, exprUnInl, compNodes, exprNodes]; omega)
-      (by dsimp only [compUnInl, exprUnInl, compileComp.compLen, exprLen]; rw [$rwLen:term]; omega)
-      (by simp only [compUnInl, exprUnInl, compOpW, compQW, exprOpW]; omega)
-      (by simp only [compUnInl, compSamps]; omega)))
+      (cst_of_rename _ _ $qW $gQW _ _ ($hPure).2.2 hPb ($ih hPb)) rfl ($rwLen:term ..).le (by decide) rfl rfl rfl))
 
 private theorem liftC_pure_uCompG_le {gQ gQW : ℕ} (hWin : RAMWordWindow w) (hℓ : 9 * ℓ + 2 ≤ 2 ^ 193)
     (hSmpL : ∀ s, sc.lS s ≤ 47) (hQL : HQL) (hQW : HQW)
@@ -2107,31 +2249,48 @@ private theorem liftC_pure_uCompG_le {gQ gQW : ℕ} (hWin : RAMWordWindow w) (h�
       simp only [CSt, liftC, Comp.inlR, pureC, compUnInl, uCompG, compNodes, compileComp.compLen,
         compOpW, compQW, compSamps]
       exact ⟨by omega, by omega, by rw [Nat.add_mul]; omega, by omega⟩
-  | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
+  | ite b _ _ ihc ihd =>
       simp only [liftC, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; dsimp only [uCompG]
       by_cases hqf : (uEA(b)).qf = true
       · simp only [hqf, ↓reduceIte, Comp.inlR] at hPure ⊢
         obtain ⟨_, hnb, hlb, hwb⟩ := exprLen_exprUnInl w hWin hℓ b hPure.1
-        obtain ⟨c1, c2, c3, c4⟩ := ihc hNH.2.1 hPure.2.1; obtain ⟨d1, d2, d3, d4⟩ := ihd hNH.2.2 hPure.2.2
-        dsimp only [pureE] at hnb hlb hwb; dsimp only [pureC] at c1 c2 c3 c4 d1 d2 d3 d4
-        exact cst_branch_qf hqf
-          (by simp only [pureC, compUnInl, compNodes]; omega)
-          (by dsimp only [pureC, compUnInl, compileComp.compLen]
-              (first | rw [ec_iteLen] | rw [ec_caseOptLen] | rw [ec_caseSumLen]); omega)
-          (by simp only [pureC, compUnInl, compOpW, compQW]; rw [Nat.add_mul]; omega)
-          (by simp only [pureC, compUnInl, compSamps]; omega)
+        exact cst_branch_qf (kL := 6) hqf hnb hlb hwb (ihc hNH.2.1 hPure.2.1) (ihd hNH.2.2 hPure.2.2)
+          rfl (ec_iteLen_le ..) (by decide) rfl rfl rfl
       · have hF := Bool.eq_false_iff.mpr hqf
         simp only [hF, Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1] at hPure ⊢
         have hPc := compOps_inlR_of_renameM _ _ hPure.2.2.1; have hPd := compOps_inlR_of_renameM _ _ hPure.2.2.2
-        obtain ⟨c1, c2, c3, c4⟩ := cst_of_rename _ _ qW gQW _ _ hPure.2.2.1 hPc (ihc hNH.2.1 hPc)
-        obtain ⟨d1, d2, d3, d4⟩ := cst_of_rename _ _ qW gQW _ _ hPure.2.2.2 hPd (ihd hNH.2.2 hPd)
-        dsimp only [pureC] at c1 c2 c3 c4 d1 d2 d3 d4
-        exact cst_branch_nqf hF (hE b hNH.1 hPure.1)
-          (by simp only [compUnInl, exprUnInl, compNodes, exprNodes]; omega)
-          (by dsimp only [compUnInl, exprUnInl, compileComp.compLen, exprLen]
-              (first | rw [ec_iteLen] | rw [ec_caseOptLen] | rw [ec_caseSumLen]); omega)
-          (by simp only [compUnInl, exprUnInl, compOpW, compQW, exprOpW]; rw [Nat.add_mul]; omega)
-          (by simp only [compUnInl, compSamps]; omega)
+        exact cst_branch_nqf (kL := 6) hF (hE b hNH.1 hPure.1)
+          (cst_of_rename _ _ qW gQW _ _ hPure.2.2.1 hPc (ihc hNH.2.1 hPc))
+          (cst_of_rename _ _ qW gQW _ _ hPure.2.2.2 hPd (ihd hNH.2.2 hPd))
+          rfl (ec_iteLen_le ..) (by decide) rfl rfl rfl
+  | caseOpt b _ _ ihc ihd =>
+      simp only [liftC, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; dsimp only [uCompG]
+      by_cases hqf : (uEA(b)).qf = true
+      · simp only [hqf, ↓reduceIte, Comp.inlR] at hPure ⊢
+        obtain ⟨_, hnb, hlb, hwb⟩ := exprLen_exprUnInl w hWin hℓ b hPure.1
+        exact cst_branch_qf (kL := 21) hqf hnb hlb hwb (ihc hNH.2.1 hPure.2.1) (ihd hNH.2.2 hPure.2.2)
+          rfl (ec_caseOptLen_le ..) (by decide) rfl rfl rfl
+      · have hF := Bool.eq_false_iff.mpr hqf
+        simp only [hF, Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1] at hPure ⊢
+        have hPc := compOps_inlR_of_renameM _ _ hPure.2.2.1; have hPd := compOps_inlR_of_renameM _ _ hPure.2.2.2
+        exact cst_branch_nqf (kL := 21) hF (hE b hNH.1 hPure.1)
+          (cst_of_rename _ _ qW gQW _ _ hPure.2.2.1 hPc (ihc hNH.2.1 hPc))
+          (cst_of_rename _ _ qW gQW _ _ hPure.2.2.2 hPd (ihd hNH.2.2 hPd))
+          rfl (ec_caseOptLen_le ..) (by decide) rfl rfl rfl
+  | caseSum b _ _ ihc ihd =>
+      simp only [liftC, qFree_modelRawTbl_eq (W := W) MP] at hPure ⊢; dsimp only [uCompG]
+      by_cases hqf : (uEA(b)).qf = true
+      · simp only [hqf, ↓reduceIte, Comp.inlR] at hPure ⊢
+        obtain ⟨_, hnb, hlb, hwb⟩ := exprLen_exprUnInl w hWin hℓ b hPure.1
+        exact cst_branch_qf (kL := 39) hqf hnb hlb hwb (ihc hNH.2.1 hPure.2.1) (ihd hNH.2.2 hPure.2.2)
+          rfl (ec_caseSumLen_le ..) (by decide) rfl rfl rfl
+      · have hF := Bool.eq_false_iff.mpr hqf
+        simp only [hF, Bool.false_eq_true, ↓reduceIte, Comp.inlR] at hPure ⊢
+        have hPc := compOps_inlR_of_renameM _ _ hPure.2.2.1; have hPd := compOps_inlR_of_renameM _ _ hPure.2.2.2
+        exact cst_branch_nqf (kL := 39) hF (hE b hNH.1 hPure.1)
+          (cst_of_rename _ _ qW gQW _ _ hPure.2.2.1 hPc (ihc hNH.2.1 hPc))
+          (cst_of_rename _ _ qW gQW _ _ hPure.2.2.2 hPd (ihd hNH.2.2 hPd))
+          rfl (ec_caseSumLen_le ..) (by decide) rfl rfl rfl
   | sample s e => exact cst_sample_step hWin hℓ hSmpL hQL hQW s e hNH hPure
   | query g e => exact cst_query_step hWin hℓ hQL hQW hGQL hGQW g e hNH hPure
   | iter K e b ih =>
@@ -2186,6 +2345,22 @@ private theorem guardPurePhase_tight_bounds {Pt : Type} [BitCodec Pt]
     by dsimp only [compOpW, compQW]; omega, by dsimp only [compSamps]; omega, by dsimp only [compLitW]; omega⟩
 
 /-! ## §5. Master Tight Raw-Stats Closers (`kindRed`, `prefixRedG`) -/
+
+private theorem phase_le_of_sum3 {a b c a1 b1 c1 B : ℕ}
+    (ha : a ≤ a1) (hb : b ≤ b1) (hc : c ≤ c1) (hs : a1 + (b1 + c1) ≤ B) :
+    a ≤ B ∧ b ≤ B ∧ c ≤ B := ⟨by omega, by omega, by omega⟩
+
+private theorem phase_le_of_sum6 {n1 n2 n3 n4 n5 n6 a1 a2 a3 a4 a5 a6 B : ℕ}
+    (h1 : n1 ≤ a1) (h2 : n2 ≤ a2) (h3 : n3 ≤ a3) (h4 : n4 ≤ a4) (h5 : n5 ≤ a5) (h6 : n6 ≤ a6)
+    (hs : a1 + (a2 + (a3 + (a4 + (a5 + a6)))) ≤ B) :
+    n1 ≤ B ∧ n2 ≤ B ∧ n3 ≤ B ∧ n4 ≤ B ∧ n5 ≤ B ∧ n6 ≤ B :=
+  ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
+
+private theorem phase_le_of_sum6_pad {n1 n2 n3 n4 n5 n6 a1 a2 a3 a4 a5 a6 p B : ℕ}
+    (h1 : n1 ≤ a1) (h2 : n2 ≤ a2 + p) (h3 : n3 ≤ a3) (h4 : n4 ≤ a4) (h5 : n5 ≤ a5 + p) (h6 : n6 ≤ a6)
+    (hs : a1 + (a2 + (a3 + (a4 + (a5 + a6)))) + p ≤ B) :
+    n1 ≤ B ∧ n2 ≤ B ∧ n3 ≤ B ∧ n4 ≤ B ∧ n5 ≤ B ∧ n6 ≤ B :=
+  ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
 
 section MasterHelpers
 
@@ -2384,13 +2559,16 @@ private theorem kindRed_3phase_stats_core
       3 * 1560 + 6 * 611760 + tot.opW + tot.samps * 18330 := by
   intro tot EC rc R_kind; dsimp only [tot, CRes.add] at hNodesU hLenU ⊢
   obtain ⟨hN1, hL1, hW1, hS1, hLit1⟩ := h1; obtain ⟨hN2, hL2, hW2, hS2, hLit2⟩ := h2; obtain ⟨hN3, hL3, hW3, hS3, hLit3⟩ := h3
+  obtain ⟨hNb1, hNb2, hNb3⟩ := phase_le_of_sum3 hN1 hN2 hN3 (hNodesU.trans (by decide : 500000 ≤ 500200))
+  obtain ⟨hLb1, hLb2, hLb3⟩ := phase_le_of_sum3 hL1 hL2 hL3 (by clear * - hLenU; omega : _ ≤ 4002000)
   have hWr := compNatRC_wrappers_25 (hwFour hWin) hWin.2 E (concreteExtCodeC sc qc) Rk
-    hFB193 hHB193 h8ℓ (by omega) (by omega) (by omega) xI xS xF tDI tSI tDS tSS tDF tSF
+    hFB193 hHB193 h8ℓ (hLb1.trans (by decide)) (hLb2.trans (by decide)) (hLb3.trans (by decide))
+    xI xS xF tDI tSI tDS tSS tDF tSF
   have hPh := fun pc {Γ t} (cm : Comp _ _ Γ t) (hW : Wrap25 pc 3) hN hL =>
     phase_compile_25 (d := 3) hWin.2 E compOpW25 sc qc qW hER hEW hECR hSmp25 hQ25 pc cm hW (by decide) hN hL
-  obtain ⟨hPL1, hPW1, hPB1⟩ := hPh rc.init Rk.init hWr.1 (by omega) (by omega)
-  obtain ⟨hPL2, hPW2, hPB2⟩ := hPh rc.step Rk.handle hWr.2.1 (by omega) (by omega)
-  obtain ⟨hPL3, hPW3, hPB3⟩ := hPh rc.fin Rk.finish hWr.2.2 (by omega) (by omega)
+  obtain ⟨hPL1, hPW1, hPB1⟩ := hPh rc.init Rk.init hWr.1 hNb1 hLb1
+  obtain ⟨hPL2, hPW2, hPB2⟩ := hPh rc.step Rk.handle hWr.2.1 hNb2 hLb2
+  obtain ⟨hPL3, hPW3, hPB3⟩ := hPh rc.fin Rk.finish hWr.2.2 hNb3 hLb3
   have hDescEq : R_kind.descBits = ramProgramBits (compilePhase w E EC rc.init Rk.init) +
       ramProgramBits (compilePhase w E EC rc.step Rk.handle) + ramProgramBits (compilePhase w E EC rc.fin Rk.finish) := by
     dsimp only [R_kind]; rw [zeroStepAtZero_descBits, withKindFuels_descBits]; rfl
@@ -2440,17 +2618,24 @@ private theorem prefixRed2_6phase_stats_core
   obtain ⟨hN1, hL1, hW1, hS1, hLit1⟩ := h1; obtain ⟨hN2, hL2, hW2, hS2, hLit2⟩ := h2
   obtain ⟨hN3, hL3, hW3, hS3, hLit3⟩ := h3; obtain ⟨hN4, hL4, hW4, hS4, hLit4⟩ := h4
   obtain ⟨hN5, hL5, hW5, hS5, hLit5⟩ := h5; obtain ⟨hN6, hL6, hW6, hS6, hLit6⟩ := h6
+  obtain ⟨hNb1, hNb2, hNb3, hNb4, hNb5, hNb6⟩ :=
+    phase_le_of_sum6_pad hN1 hN2 hN3 hN4 hN5 hN6
+      (by clear * - hNodesU; omega : u1.nodes + (u2.nodes + (u3.nodes + (u4.nodes + (u5.nodes + u6.nodes)))) + 125 ≤ 500200)
+  obtain ⟨hLb1, hLb2, hLb3, hLb4, hLb5, hLb6⟩ :=
+    phase_le_of_sum6_pad hL1 hL2 hL3 hL4 hL5 hL6
+      (by clear * - hLenU; omega : (u1.len + u1.qLen) + ((u2.len + u2.qLen) + ((u3.len + u3.qLen) + ((u4.len + u4.qLen) + ((u5.len + u5.qLen) + (u6.len + u6.qLen))))) + 1300 ≤ 4002000)
   have hWr := compNatRC2SaveQ_wrappers_25 (hwFour hWin) hWin.2 E (concreteExtCodeC sc qc) Rp'
-    hFB193 hHB193 h8ℓ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+    hFB193 hHB193 h8ℓ (hLb1.trans (by decide)) (hLb2.trans (by decide)) (hLb3.trans (by decide))
+    (hLb4.trans (by decide)) (hLb5.trans (by decide)) (hLb6.trans (by decide))
     xI xP xC xR xO xF tDI tSI tDP tSP tDC tSC tDR tSR tDO tSO tDF tSF
   have hPh := fun (d : ℕ) pc {Γ t} (cm : Comp _ _ Γ t) (hW : Wrap25 pc d) (hd : d ≤ 4) hN hL =>
     phase_compile_25 (d := d) hWin.2 E compOpW25 sc qc qW hER hEW hECR hSmp25 hQ25 pc cm hW hd hN hL
-  obtain ⟨hPL1, hPW1, hPB1⟩ := hPh 3 rc.init Rp'.init hWr.1 (by decide) (by omega) (by omega)
-  obtain ⟨hPL2, hPW2, hPB2⟩ := hPh 3 rc.pre Rp'.handlePre hWr.2.1 (by decide) (by omega) (by omega)
-  obtain ⟨hPL3, hPW3, hPB3⟩ := hPh 3 rc.cd Rp'.chDone hWr.2.2.1 (by decide) (by omega) (by omega)
-  obtain ⟨hPL4, hPW4, hPB4⟩ := hPh 4 rc.res Rp'.resume hWr.2.2.2.1 (by decide) (by omega) (by omega)
-  obtain ⟨hPL5, hPW5, hPB5⟩ := hPh 3 rc.post Rp'.handlePost hWr.2.2.2.2.1 (by decide) (by omega) (by omega)
-  obtain ⟨hPL6, hPW6, hPB6⟩ := hPh 3 rc.fin Rp'.finish hWr.2.2.2.2.2 (by decide) (by omega) (by omega)
+  obtain ⟨hPL1, hPW1, hPB1⟩ := hPh 3 rc.init Rp'.init hWr.1 (by decide) hNb1 hLb1
+  obtain ⟨hPL2, hPW2, hPB2⟩ := hPh 3 rc.pre Rp'.handlePre hWr.2.1 (by decide) hNb2 hLb2
+  obtain ⟨hPL3, hPW3, hPB3⟩ := hPh 3 rc.cd Rp'.chDone hWr.2.2.1 (by decide) hNb3 hLb3
+  obtain ⟨hPL4, hPW4, hPB4⟩ := hPh 4 rc.res Rp'.resume hWr.2.2.2.1 (by decide) hNb4 hLb4
+  obtain ⟨hPL5, hPW5, hPB5⟩ := hPh 3 rc.post Rp'.handlePost hWr.2.2.2.2.1 (by decide) hNb5 hLb5
+  obtain ⟨hPL6, hPW6, hPB6⟩ := hPh 3 rc.fin Rp'.finish hWr.2.2.2.2.2 (by decide) hNb6 hLb6
   have hDescEq : R.descBits = ramProgramBits (compilePhase w E EC rc.init Rp'.init) +
       ramProgramBits (compilePhase w E EC rc.pre Rp'.handlePre) + ramProgramBits (compilePhase w E EC rc.cd Rp'.chDone) +
       ramProgramBits (compilePhase w E EC rc.res Rp'.resume) + ramProgramBits (compilePhase w E EC rc.post Rp'.handlePost) +

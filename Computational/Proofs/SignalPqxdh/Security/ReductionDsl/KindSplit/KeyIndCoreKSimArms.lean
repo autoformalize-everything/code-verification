@@ -205,6 +205,39 @@ theorem shcrOnBaseArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     obtain ⟨hOnline', hRoEq⟩ := hMemPres r hrMem
     simpa only [hsL] using shcrSimInv_of_base_online hOn hInv hOnline' (by simpa only [hsL] using hRoEq)
 
+private theorem shcrOnBaseArm_sim_leg (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
+    {A : Ty pqAtomicSig} {P : Ty pqSig}
+    (payE : Expr pqAtomicOps [A, shcrKindStTy, (pqKeyIndCodec S).Q] (embedTy P))
+    (leg : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [shcrStTy, P] SCS)
+    (brK brFull : (g : Var [keyIndStateTy, shcrStTy, P] keyIndStateTy) →
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [keyIndStateTy, shcrStTy, P] RS)
+    (hLeg : leg = onBase (Γ₁ := [shcrStTy, P]) .zero brK)
+    (hUnsup : leg.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0)
+    (a : A.denote) (sK : shcrKindStTy.denote) (t : KeyIndQuery S) (p : P.denote)
+    (hPay : payE.eval (.cons a (.cons sK (.cons ((pqKeyIndCodec S).qenc t) .nil))) = embedVal P p)
+    (hOn : isKeyIndOnlineQuery (.inr t) = true)
+    (hInv : ShcrSimInv S b c sK)
+    (hFuelEq : (brK .zero).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1) (.cons p .nil))) =
+      (brFull .zero).eval
+        (.cons (projVal shcrStTy sK.1).1
+          (.cons (fixShcrLegacySent S b (projVal shcrStTy sK.1)) (.cons p .nil))))
+    (hMemPres : ∀ r ∈ support ((brK .zero).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1) (.cons p .nil)))),
+      BaseOnlineLenInv (bumpPred (keyIndSimPred S) c t) r.2 ∧
+      stRoList r.2 = stRoList (projVal shcrStTy sK.1).1) :
+    Prod.map id (forgetShcrKindActive S b) <$>
+        (shcrLiftLegArmK S payE leg).eval
+          (.cons a (.cons sK (.cons ((pqKeyIndCodec S).qenc t) .nil))) =
+      embedVal SCS <$>
+        (onBase (Γ₁ := [shcrStTy, P]) .zero brFull).eval
+          (.cons (fixShcrLegacySent S b (projVal shcrStTy sK.1)) (.cons p .nil)) ∧
+    ∀ vs' ∈ support ((shcrLiftLegArmK S payE leg).eval
+        (.cons a (.cons sK (.cons ((pqKeyIndCodec S).qenc t) .nil)))),
+      ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
+  subst hLeg
+  exact shcrOnBaseArm_sim S b c payE brK brFull hUnsup a sK t p hPay hOn hInv hFuelEq hMemPres
+
 private theorem online_fuel_bounds (S : Setup) (b : QueryBudget) {c : Fin 3 → ℕ}
     {t : KeyIndQuery S} (hOn : isKeyIndOnlineQuery (.inr t) = true) (hSum : c 0 + c 1 = c 2)
     (hBound : ∀ j, bumpPred (keyIndSimPred S) c t j ≤ keyIndSimBounds b j) :
@@ -247,6 +280,33 @@ private theorem baseTuple_preserves_online_ro {S : Setup} {c : Fin 3 → ℕ} {t
       .zero .zero).eval
       (.cons (fixShcrLegacySent S b (projVal shcrStTy sK.1))
         (.cons ((_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil))
+
+private theorem caseSumV_eval_inl {Δ : List PT} {a b r : PT}
+    (e : Expr pqxdhOps Δ (.sum a b))
+    (l : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) r)
+    (rr : Var (b :: Δ) b → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (b :: Δ) r)
+    (env : Env Δ) (x : a.denote) (he : e.eval env = Sum.inl x) :
+    (caseSumV e l rr).eval env = (l .zero).eval (.cons x env) := by
+  simp only [caseSumV, Comp.eval, he]
+
+private theorem caseSumV_eval_inr {Δ : List PT} {a b r : PT}
+    (e : Expr pqxdhOps Δ (.sum a b))
+    (l : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) r)
+    (rr : Var (b :: Δ) b → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (b :: Δ) r)
+    (env : Env Δ) (y : b.denote) (he : e.eval env = Sum.inr y) :
+    (caseSumV e l rr).eval env = (rr .zero).eval (.cons y env) := by
+  simp only [caseSumV, Comp.eval, he]
+
+private theorem onBase_eval_eq {Γ₁ Δ : List PT} [Ext Γ₁ Δ]
+    (s : Var Γ₁ shcrStTy)
+    (body : Var (keyIndStateTy :: Δ) keyIndStateTy →
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (keyIndStateTy :: Δ)
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.RS)
+    (env : Env Δ) :
+    (onBase s body).eval env =
+      (body .zero).eval (.cons ((v s).eval env).1 env) >>= fun rsOut =>
+        pure (rsOut.1, (rsOut.2, ((v s).eval env).2)) := by
+  simp only [onBase, letV, bindV, Comp.eval, Expr.eval, pure_bind, Env.get, v, Ext.wk]
 
 @[expose] def activePreEval (S : Setup) (b : QueryBudget) (sK : shcrKindStTy.denote)
     (t : KeyIndQuery S) :
@@ -317,17 +377,15 @@ theorem shcrInitPrinArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   have hOnInv := hInv.core_inv.online_len
   obtain ⟨hc0, hMle⟩ := online_fuel_bounds S b hOn hOnInv.counts_eq hBound
   let xV : Var [keyIndStateTy, shcrStTy, .nat] .nat := .succ (.succ .zero)
-  have hSim := shcrOnBaseArm_sim S b c (aop (.finVal S.N_id) .v0)
+  have hSim := shcrOnBaseArm_sim_leg S b c (aop (.finVal S.N_id) .v0) (shcrInitPrin1KeyLeg f.M_on)
     (fun g => initPrin1KeyB f.M_on g xV) (fun g => initPrin1KeyB (keyIndLoopBound b) g xV)
-    (shcrInitPrin1KeyLeg_unsup f.M_on) u sK t u.val rfl hOn hInv
+    rfl (shcrInitPrin1KeyLeg_unsup f.M_on) u sK t u.val rfl hOn hInv
     (by rw [initPrin1KeyB_min_eq .zero xV _ (Nat.le_trans hOnInv.prin_le (Nat.le_of_succ_le hc0)) hMle]
         exact initPrin1KeyB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl)
     (initPrin1KeyB_pres S f.M_on hOn .zero xV _ hOnInv)
   refine ⟨hSim.1.trans ?_, hSim.2⟩
   dsimp only [activePostEval]; apply congrArg (embedVal SCS <$> ·)
-  simp only [shcr1KeyActivePostC, _root_.SignalPqxdh.LegacyCosted.keyIndCodec,
-    _root_.SignalPqxdh.LegacyCosted.keyIndQenc, caseSumV, onBase, letV, bindV,
-    Comp.eval, Expr.eval, pure_bind, Env.get, v, Ext.wk]
+  rw [shcr1KeyActivePostC, caseSumV_eval_inl _ _ _ _ u.val rfl, onBase_eval_eq, onBase_eval_eq]
   exact congrArg₂ Bind.bind (initPrin1KeyB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl) rfl
 
 private theorem corruptB_eval_congr (K : ℕ)
@@ -387,20 +445,16 @@ theorem shcrCorruptArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   have hOnInv := hInv.core_inv.online_len
   obtain ⟨hc0, hMle⟩ := online_fuel_bounds S b hOn hOnInv.counts_eq hBound
   let xV : Var [keyIndStateTy, shcrStTy, .nat] .nat := .succ (.succ .zero)
-  have hSim := shcrOnBaseArm_sim S b c (aop (.finVal S.N_id) .v0)
+  have hSim := shcrOnBaseArm_sim_leg S b c (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on)
     (fun g => corruptB f.M_on g xV) (fun g => corruptB (keyIndLoopBound b) g xV)
-    (shcrCorruptLeg_unsup f.M_on) u sK t u.val rfl hOn hInv
+    rfl (shcrCorruptLeg_unsup f.M_on) u sK t u.val rfl hOn hInv
     (by rw [corruptB_min_eq .zero xV _ (Nat.le_trans hOnInv.prin_le (Nat.le_of_succ_le hc0)) hMle]
         exact corruptB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl)
     (corruptB_pres S f.M_on hOn .zero xV _ hOnInv)
-  dsimp only [arm, shcrCorruptLeg]
-  dsimp only [xV] at hSim
-  refine ⟨hSim.1.trans ?_, by with_reducible exact hSim.2⟩
+  refine ⟨hSim.1.trans ?_, hSim.2⟩
   dsimp only [activePostEval]; apply congrArg (embedVal SCS <$> ·)
-  conv_rhs => simp only [shcr1KeyActivePostC, shcrActivePostTailC,
-    _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-    caseSumV, Comp.eval, Expr.eval, Env.get, v, Ext.wk]
-  simp only [onBase, letV, bindV, Comp.eval, Expr.eval, pure_bind, Env.get, v, Ext.wk]
+  rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+    caseSumV_eval_inl _ _ _ _ u.val rfl, onBase_eval_eq, onBase_eval_eq]
   exact congrArg₂ Bind.bind (corruptB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl) rfl
 
 private theorem genSpkB_eval_congr (K : ℕ)
@@ -660,8 +714,8 @@ theorem shcrGenSpkArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       shcrActiveGenSpkLeg_min_eq S (.cons (projVal shcrStTy sK.1) (.cons (u.val, j.val) .nil))
         hOnInv (Nat.le_of_succ_le hc0) hMle]
     congr 1
-    simp only [shcr1KeyActivePostC, shcrActivePostTailC, _root_.SignalPqxdh.LegacyCosted.keyIndCodec,
-      _root_.SignalPqxdh.LegacyCosted.keyIndQenc, caseSumV, Comp.eval, Expr.eval, Env.get, v, Ext.wk]
+    rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+      caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inl _ _ _ _ (u.val, j.val) rfl]
     exact shcrActiveGenSpkLeg_forget_eq S b (keyIndLoopBound b) (projVal shcrStTy sK.1)
       (u.val, j.val) _ _ _ rfl rfl
   · intro vs' hvs'
@@ -734,12 +788,6 @@ theorem shcrGenOpkArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   obtain ⟨hc0, hMle⟩ := online_fuel_bounds S b hOn hOnInv.counts_eq hBound
   let xV : Var [keyIndStateTy, shcrStTy, .prod .nat (.prod .nat .nat)]
       (.prod .nat (.prod .nat .nat)) := .succ (.succ .zero)
-  have hUnsup : (onBase (Γ₁ := [shcrStTy, .prod .nat (.prod .nat .nat)])
-      (Δ := [shcrStTy, .prod .nat (.prod .nat .nat)]) .zero
-      fun g => genOpkB f.M_on g xV).queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := by
-    have h := shcrGenOpkLeg_unsup f.M_on
-    dsimp only [shcrGenOpkLeg] at h
-    exact h
   let sL : shcrStTy.denote := projVal shcrStTy sK.1
   have hBSt : projVal keyIndStateTy sK.1.1 = sL.1 := rfl
   have hOpkLe : (stOpksList sL.1).length ≤ f.M_on := by
@@ -756,17 +804,15 @@ theorem shcrGenOpkArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       (by rw [hGv1]; exact hOpkLe) hMle).trans
       (genOpkB_eval_congr (keyIndLoopBound b) gV xV env1 gV xV env2 rfl rfl)
   have hPres := genOpkB_pres S f.M_on (c := c) hOn gV xV env1 (by rw [hGv1, ← hBSt]; exact hOnInv)
-  have hSim := shcrOnBaseArm_sim S b c (finTripleToNatE S.N_id S.N_recv S.N_opk .v0)
+  have hSim := shcrOnBaseArm_sim_leg S b c (finTripleToNatE S.N_id S.N_recv S.N_opk .v0)
+    (shcrGenOpkLeg f.M_on)
     (fun g => genOpkB f.M_on g xV) (fun g => genOpkB (keyIndLoopBound b) g xV)
-    hUnsup (u, (j, o)) sK t (u.val, (j.val, o.val)) rfl hOn hInv hFuelEq hPres
-  dsimp only [arm, shcrGenOpkLeg]
-  dsimp only [xV] at hSim
-  refine ⟨Eq.trans (by with_reducible exact hSim.1) ?_, by with_reducible exact hSim.2⟩
+    rfl (shcrGenOpkLeg_unsup f.M_on) (u, (j, o)) sK t (u.val, (j.val, o.val)) rfl hOn hInv hFuelEq hPres
+  refine ⟨hSim.1.trans ?_, hSim.2⟩
   dsimp only [activePostEval]; apply congrArg (embedVal SCS <$> ·)
-  conv_rhs => simp only [t, shcr1KeyActivePostC, shcrActivePostTailC,
-    _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-    caseSumV, Comp.eval, Expr.eval, Env.get, v, Ext.wk]
-  simp only [onBase, letV, bindV, Comp.eval, Expr.eval, pure_bind, Env.get, v, Ext.wk]
+  rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inl _ _ _ _ (u.val, (j.val, o.val)) rfl, onBase_eval_eq, onBase_eval_eq]
   exact congrArg₂ Bind.bind (genOpkB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl) rfl
 
 theorem shcrRoArmK_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
@@ -847,12 +893,15 @@ theorem shcrRoArmK_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       simp only [embedEnv, embedVal_projVal]
     rw [show (Expr.v0 : Expr pqAtomicOps _ _).eval env = sec from rfl, hEnv2,
       mapComp_eval tlPrimKeyInd _ (hkdfOrRoC_unsup (keyIndLoopBound b)), Functor.map_map]
-    dsimp only [t]
-    conv_rhs => simp only [activePostEval, shcr1KeyActivePostC, shcrActivePostTailC,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-      caseSumV, Comp.eval, Expr.eval, Env.get, v, Ext.wk]
-    simp only [hsL, onBase, roB, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      letV, bindV, Comp.eval, pure_bind, rs, rDrKey, fixShcrLegacySent,
+    dsimp only [t, activePostEval]
+    rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+      caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+      caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+      caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+      caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+      caseSumV_eval_inl _ _ _ _ sec rfl, onBase_eval_eq]
+    simp only [hsL, roB, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      bindV, Comp.eval, rs, rDrKey, fixShcrLegacySent,
       Expr.eval, v, ext_step_wk, ext_refl_wk, env_get_succ, env_get_zero]
     (conv_rhs => rw [hkdfOrRoC_eval_congr (keyIndLoopBound b) .zero _ _])
     simp only [bind_assoc, pure_bind, map_eq_bind_pure_comp, Function.comp_def]
@@ -910,14 +959,23 @@ theorem shcrRevDhArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   intro f t arm u0
   let _ := hBound
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
-  have hSim := shcrOnBaseArm_sim S b c .unit
+  have hSim := shcrOnBaseArm_sim_leg S b c .unit (shcrRevDhLeg f.M_on)
     (fun g => revealDhB true f.M_on g) (fun g => revealDhB true (keyIndLoopBound b) g)
-    (shcrRevDhLeg_unsup f.M_on) u0 sK t () rfl hOn hInv rfl
+    rfl (shcrRevDhLeg_unsup f.M_on) u0 sK t () rfl hOn hInv rfl
     (fun r hr => by
       simp only [revealDhB, ↓reduceIte, rs, rNone, Comp.eval, Expr.eval,
         mem_support_pure_iff, v_zero_eval] at hr; subst hr
       exact ⟨BaseOnlineLenInv.mono_online hOn hInv.core_inv.online_len, rfl⟩)
-  exact ⟨hSim.1.trans (congrArg _ rfl), hSim.2⟩
+  refine ⟨hSim.1.trans ?_, hSim.2⟩
+  dsimp only [activePostEval]; apply congrArg (embedVal SCS <$> ·)
+  rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inl _ _ _ _ () rfl,
+    onBase_eval_eq, onBase_eval_eq]
+  rfl
 
 private theorem registerB_eval_congr
     {Γ₁ Γ₂ Δ : List PT} (st : Var Γ₁ keyIndStateTy) (sk : Var Γ₂ (_root_.SignalPqxdh.LegacyCosted.B 32))
@@ -979,17 +1037,21 @@ theorem shcrRegKeyArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   have hOn : isKeyIndOnlineQuery (.inr t) = true := by simp [isKeyIndOnlineQuery, t]
   let xV : Var [keyIndStateTy, shcrStTy, _root_.SignalPqxdh.LegacyCosted.B 32]
       (_root_.SignalPqxdh.LegacyCosted.B 32) := .succ (.succ .zero)
-  have hSim := shcrOnBaseArm_sim S b c .v0 (fun g => registerB g xV) (fun g => registerB g xV)
-    shcrRegKeyLeg_unsup sk sK t sk rfl hOn hInv
+  have hSim := shcrOnBaseArm_sim_leg S b c (A := embedTy (_root_.SignalPqxdh.LegacyCosted.B 32))
+    .v0 shcrRegKeyLeg (fun g => registerB g xV) (fun g => registerB g xV)
+    rfl shcrRegKeyLeg_unsup sk sK t sk rfl hOn hInv
     (registerB_eval_congr _ _ _ _ _ _ rfl rfl) (registerB_pres S hOn .zero xV _ hInv.core_inv.online_len)
-  dsimp only [arm, shcrRegKeyLeg]
-  dsimp only [xV] at hSim
-  refine ⟨hSim.1.trans ?_, by with_reducible exact hSim.2⟩
+  dsimp only [arm]
+  refine ⟨Eq.trans (by with_reducible exact hSim.1) ?_, by with_reducible exact hSim.2⟩
   dsimp only [activePostEval]; apply congrArg (embedVal SCS <$> ·)
-  conv_rhs => simp only [shcr1KeyActivePostC, shcrActivePostTailC,
-    _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-    caseSumV, Comp.eval, Expr.eval, Env.get, v, Ext.wk]
-  simp only [onBase, letV, bindV, Comp.eval, Expr.eval, pure_bind, Env.get, v, Ext.wk]
+  rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inl _ _ _ _ sk rfl,
+    onBase_eval_eq, onBase_eval_eq]
   exact congrArg₂ Bind.bind (registerB_eval_congr _ _ _ _ _ _ rfl rfl) rfl
 
 private theorem revealSpkB_eval_congr (K : ℕ)
@@ -1052,20 +1114,23 @@ theorem shcrRevSpkArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
   have hOnInv := hInv.core_inv.online_len
   obtain ⟨hc0, hMle⟩ := online_fuel_bounds S b hOn hOnInv.counts_eq hBound
   let xV : Var [keyIndStateTy, shcrStTy, .prod .nat .nat] (.prod .nat .nat) := .succ (.succ .zero)
-  have hSim := shcrOnBaseArm_sim S b c (finPairToNatE S.N_id S.N_recv .v0)
+  have hSim := shcrOnBaseArm_sim_leg S b c (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on)
     (fun g => revealSpkB f.M_on g xV) (fun g => revealSpkB (keyIndLoopBound b) g xV)
-    (shcrRevSpkLeg_unsup f.M_on) (u, j) sK t (u.val, j.val) rfl hOn hInv
+    rfl (shcrRevSpkLeg_unsup f.M_on) (u, j) sK t (u.val, j.val) rfl hOn hInv
     (by rw [revealSpkB_min_eq .zero xV _ (Nat.le_trans hOnInv.spks_le (Nat.le_of_succ_le hc0)) hMle]
         exact revealSpkB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl)
     (revealSpkB_pres S f.M_on hOn .zero xV _ hOnInv)
-  dsimp only [arm, shcrRevSpkLeg]
-  dsimp only [xV] at hSim
-  refine ⟨hSim.1.trans ?_, by with_reducible exact hSim.2⟩
+  dsimp only [arm]
+  refine ⟨Eq.trans (by with_reducible exact hSim.1) ?_, by with_reducible exact hSim.2⟩
   dsimp only [activePostEval]; apply congrArg (embedVal SCS <$> ·)
-  conv_rhs => simp only [shcr1KeyActivePostC, shcrActivePostTailC,
-    _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-    caseSumV, Comp.eval, Expr.eval, Env.get, v, Ext.wk]
-  simp only [onBase, letV, bindV, Comp.eval, Expr.eval, pure_bind, Env.get, v, Ext.wk]
+  rw [shcr1KeyActivePostC, caseSumV_eval_inr _ _ _ _ _ rfl, shcrActivePostTailC,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    caseSumV_eval_inr _ _ _ _ _ rfl, caseSumV_eval_inr _ _ _ _ _ rfl,
+    onBase_eval_eq, onBase_eval_eq]
   exact congrArg₂ Bind.bind (revealSpkB_eval_congr (keyIndLoopBound b) _ _ _ _ _ _ rfl rfl) rfl
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKSimArms

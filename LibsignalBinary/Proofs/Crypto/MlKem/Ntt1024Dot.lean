@@ -21,9 +21,13 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon -- proof-setu
 import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoDotEngine
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+meta import Lean
+meta import ProofLib
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 
 /-!
 # Unified Kyber-1024 NEON Dot Products (`Ntt1024Dot`)
@@ -35,9 +39,117 @@ Unified `AutoDotEngine` proofs for all 5 Kyber-1024 NEON dot-product loops:
 
 set_option autoImplicit false
 
-public section
-
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot
+
+private meta def evalDotNat? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalDotBv32? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalDotNat? (ec.getArg! 0) == some 32 then evalDotNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then
+    evalDotNat? (ec.getArg! 1)
+  else none
+
+private meta def mkDotWord32FromTreeProof (atomExpr treeConst treeOkConst : Lean.Expr)
+    (nWords : Nat) (offExpr wExpr : Lean.Expr) : Lean.MetaM Lean.Expr := do
+  let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+  let optBv32 := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) bv32Ty
+  let modExpr ← Lean.Meta.mkAppM ``HMod.hMod #[offExpr, Lean.mkNatLit 4]
+  let hAlign ← Lean.Meta.mkExpectedTypeHint
+    (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) (Lean.mkNatLit 0))
+    (← Lean.Meta.mkEq modExpr (Lean.mkNatLit 0))
+  let divExpr ← Lean.Meta.mkAppM ``HDiv.hDiv #[offExpr, Lean.mkNatLit 4]
+  let lkpExpr := Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.lookupRaw) treeConst divExpr
+  let someW := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) bv32Ty wExpr
+  let hLookup ← Lean.Meta.mkExpectedTypeHint
+    (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optBv32 someW)
+    (← Lean.Meta.mkEq lkpExpr someW)
+  return Lean.mkAppN (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.word32OfBytesLE_of_lookupRaw)
+    #[atomExpr, treeConst, Lean.mkNatLit nWords, offExpr, wExpr, treeOkConst, hAlign, hLookup]
+
+private meta partial def rewriteDotProof (atomNm : Lean.Name) (atomExpr : Lean.Expr)
+    (wtInfo? : Option (Lean.Expr × Lean.Expr × Nat)) (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          if let some (treeConst, treeOkConst, nWords) := wtInfo? then
+            let bsArg := (lhsC.getArg! 0).cleanupAnnotations
+            let offExpr := lhsC.getArg! 1
+            if bsArg.isAppOfArity ``AtomSep.ObjLink.CodeAtom.bytes 1 &&
+               (bsArg.getArg! 0).cleanupAnnotations.isConstOf atomNm then
+              if let some offVal := evalDotNat? offExpr then
+                if offVal % 4 == 0 && offVal / 4 < nWords then
+                  return ← mkDotWord32FromTreeProof atomExpr treeConst treeOkConst nWords offExpr rhs
+        else if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalDotBv32? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              let instExpr := rhsC.getArg! 1
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastDecodeProof wNat.toUInt32 wArg instExpr then
+                return prf
+        else if eqTy.cleanupAnnotations.isConstOf ``AtomSep.MachineRegs then
+          if !lhs.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? lhs rhs then
+              return prf
+    match e with
+    | .app f a =>
+      let f' ← rewriteDotProof atomNm atomExpr wtInfo? f
+      let a' ← rewriteDotProof atomNm atomExpr wtInfo? a
+      return e.updateApp! f' a'
+    | .lam _ t b _ =>
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateLambdaE! t b'
+    | .letE _ t v b _ =>
+      let v' ← rewriteDotProof atomNm atomExpr wtInfo? v
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateLetE! t v' b'
+    | .mdata _ b =>
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateMData! b'
+    | _ => return e
+
+local syntax (name := dotNttSegTac)
+  "dot_ntt_seg " ident ppSpace ident ppSpace ident ppSpace ident " to " num : tactic
+
+@[local tactic dotNttSegTac]
+private meta def elabDotNttSeg : Lean.Elab.Tactic.Tactic
+  | `(tactic| dot_ntt_seg $atomId:ident $lenId:ident $norelId:ident $alignId:ident to $stopTok:num) => do
+    let atomNm ← Lean.resolveGlobalConstNoOverload atomId
+    let atomExpr := Lean.mkConst atomNm
+    let wtInfo? ← Lean.withExporting (isExporting := false) do
+      if let some (wtAtomNm, _, tExpr, nWords) ← AtomSep.SymExecImpl.getAtomWordTreeData? atomExpr then
+        let (defNm, okNm) ← AtomSep.SymExecImpl.ensureAtomWordTreeDecl wtAtomNm atomExpr tExpr nWords
+        pure (some (Lean.mkConst defNm, Lean.mkConst okNm, nWords))
+      else pure none
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do
+      Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| sym_ntt_seg $atomId $lenId $norelId $alignId to $stopTok))
+    let remaining ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteDotProof atomNm atomExpr wtInfo? prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals remaining
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+public section
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -106,12 +218,61 @@ private def qZetaOff : Nat → BitVec 64
 private def qIdxOff : Nat → BitVec 64
   | 0 => 0#64 | 1 => 0x80#64 | 2 => 0x100#64 | _ => 0x180#64
 
+private def checkPrefix : List (BitVec 8) → List (BitVec 8) → Bool
+  | _, [] => true
+  | [], _ :: _ => false
+  | x :: xs, y :: ys => (x == y) && checkPrefix xs ys
+
+private theorem checkPrefix_eq_take : ∀ (xs target : List (BitVec 8)),
+    checkPrefix xs target = true → target = xs.take target.length
+  | _, [], _ => by simp
+  | [], _ :: _, h => by simp [checkPrefix] at h
+  | x :: xs, y :: ys, h => by
+    simp only [checkPrefix, Bool.and_eq_true, beq_iff_eq] at h
+    rw [List.length_cons, List.take_succ_cons, h.1, ← checkPrefix_eq_take xs ys h.2]
+
+private def checkSlices (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := xs.drop (start - pos)
+    checkPrefix xs' target && checkSlices xs' start rest
+
+private def SlicesMatch (orig : List (BitVec 8)) : List (Nat × List (BitVec 8)) → Prop
+  | [] => True
+  | (start, target) :: rest =>
+    target = (orig.drop start).take target.length ∧ SlicesMatch orig rest
+
+private def slicesSorted (pos : Nat) : List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, _) :: rest => decide (pos ≤ start) && slicesSorted start rest
+
+private theorem checkSlices_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (slices : List (Nat × List (BitVec 8))),
+      slicesSorted pos slices = true →
+      checkSlices (orig.drop pos) pos slices = true →
+      SlicesMatch orig slices
+  | _, _, [], _, _ => trivial
+  | orig, pos, (start, target) :: rest, hsort, hchk => by
+    simp only [slicesSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkSlices, Bool.and_eq_true] at hchk
+    have hdrop : (orig.drop pos).drop (start - pos) = orig.drop start := by
+      rw [List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · have h := checkPrefix_eq_take _ _ hchk.1
+      rwa [hdrop] at h
+    · exact checkSlices_sound orig start rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem slice_eq_of_len {orig target : List (BitVec 8)} {start len : Nat}
+    (hm : target = (orig.drop start).take target.length) (hl : target.length = len) :
+    target = (orig.drop start).take len := hl ▸ hm
+
 local macro "dot_step_q" mulAtom:ident mulLen:ident mulNoRel:ident mulAlign:ident
     zSlots:ident pSlots:ident qEq:ident pairFn:ident c0:num c1:num c2:num c3:num
     segEnd:num : tactic =>
   `(tactic| (
     rw [$zSlots:ident, $pSlots:ident, $pSlots:ident, $pSlots:ident]
-    iterate 4 (sym_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd)
+    iterate 4 (dot_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd)
     rw [← $zSlots:ident, ← $pSlots:ident, ← $pSlots:ident]
     refine finish_mul_q ($qEq (PolyVec128 (neonPolyNttMul16 _ _))
       ($pairFn (c := $c0) (by decide) ?_ ?_ _ _) ($pairFn (c := $c1) (by decide) ?_ ?_ _ _)
@@ -122,8 +283,8 @@ local macro "dot_step_q3" mulAtom:ident mulLen:ident mulNoRel:ident mulAlign:ide
     pairFn:ident segEnd:num : tactic =>
   `(tactic| (
     rw [ptsTo_zetaQ3_slots, ptsTo_polyQ3_slots, ptsTo_polyQ3_slots, ptsTo_polyQ3_slots]
-    iterate 3 (sym_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to 0x0)
-    sym_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd
+    iterate 3 (dot_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to 0x0)
+    dot_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd
     rw [← ptsTo_zetaQ3_slots, ← ptsTo_polyQ3_slots, ← ptsTo_polyQ3_slots]
     refine finish_mul_q (polyQ3Bytes_eq (PolyVec128 (neonPolyNttMul16 _ _))
       ($pairFn (c := 12) (by decide) ?_ ?_ _ _) ($pairFn (c := 13) (by decide) ?_ ?_ _ _)
@@ -284,6 +445,44 @@ theorem dotDecVAddAtom_align : Nat.max dotDecVAddAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecVBrAtom : AtomSep.ObjLink.CodeAtom := subAtom 3021 (slice_atom_bytes% kyberDecapsNeonAtom 0xc954 4)
 
+private theorem hEncSlices : SlicesMatch kyberEncapsNeonAtom.bytes
+    [(0x686c, dotEncUZeroAtom.bytes), (0x68fc, dotEncUMulAtom.bytes),
+     (0x6a2c, dotEncUAddAtom.bytes), (0x6bb4, dotEncUBrAtom.bytes),
+     (0x8c4c, dotEncVZeroAtom.bytes), (0x8cd8, dotEncVMulAtom.bytes),
+     (0x8e04, dotEncVAddAtom.bytes), (0x8ff8, dotEncVBrAtom.bytes)] :=
+  checkSlices_sound kyberEncapsNeonAtom.bytes 0 _ (by decide) (by decide +kernel)
+
+private theorem hDecSlices : SlicesMatch kyberDecapsNeonAtom.bytes
+    [(0x1abc, dotDecStuZeroAtom.bytes), (0x1b48, dotDecStuMulAtom.bytes),
+     (0x1c74, dotDecStuAddAtom.bytes), (0x1e68, dotDecStuBrAtom.bytes),
+     (0xa1dc, dotDecUZeroAtom.bytes), (0xa26c, dotDecUMulAtom.bytes),
+     (0xa39c, dotDecUAddAtom.bytes), (0xa524, dotDecUBrAtom.bytes),
+     (0xc5a8, dotDecVZeroAtom.bytes), (0xc634, dotDecVMulAtom.bytes),
+     (0xc760, dotDecVAddAtom.bytes), (0xc954, dotDecVBrAtom.bytes)] :=
+  checkSlices_sound kyberDecapsNeonAtom.bytes 0 _ (by decide) (by decide +kernel)
+
+private theorem dotEncUZeroAtom_bs : dotEncUZeroAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x686c).take 0x90 := slice_eq_of_len hEncSlices.1 dotEncUZeroAtom_len
+private theorem dotEncUMulAtom_bs : dotEncUMulAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x68fc).take 0x130 := slice_eq_of_len hEncSlices.2.1 dotEncUMulAtom_len
+private theorem dotEncUAddAtom_bs : dotEncUAddAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x6a2c).take 0x188 := slice_eq_of_len hEncSlices.2.2.1 dotEncUAddAtom_len
+private theorem dotEncUBrAtom_bs : dotEncUBrAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x6bb4).take 4 := slice_eq_of_len hEncSlices.2.2.2.1 rfl
+private theorem dotEncVZeroAtom_bs : dotEncVZeroAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8c4c).take 0x8c := slice_eq_of_len hEncSlices.2.2.2.2.1 dotEncVZeroAtom_len
+private theorem dotEncVMulAtom_bs : dotEncVMulAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8cd8).take 0x12c := slice_eq_of_len hEncSlices.2.2.2.2.2.1 dotEncVMulAtom_len
+private theorem dotEncVAddAtom_bs : dotEncVAddAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8e04).take 0x1f4 := slice_eq_of_len hEncSlices.2.2.2.2.2.2.1 dotEncVAddAtom_len
+private theorem dotEncVBrAtom_bs : dotEncVBrAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8ff8).take 4 := slice_eq_of_len hEncSlices.2.2.2.2.2.2.2.1 rfl
+
+private theorem dotDecStuZeroAtom_bs : dotDecStuZeroAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1abc).take 0x8c := slice_eq_of_len hDecSlices.1 dotDecStuZeroAtom_len
+private theorem dotDecStuMulAtom_bs : dotDecStuMulAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1b48).take 0x12c := slice_eq_of_len hDecSlices.2.1 dotDecStuMulAtom_len
+private theorem dotDecStuAddAtom_bs : dotDecStuAddAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1c74).take 0x1f4 := slice_eq_of_len hDecSlices.2.2.1 dotDecStuAddAtom_len
+private theorem dotDecStuBrAtom_bs : dotDecStuBrAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1e68).take 4 := slice_eq_of_len hDecSlices.2.2.2.1 rfl
+private theorem dotDecUZeroAtom_bs : dotDecUZeroAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa1dc).take 0x90 := slice_eq_of_len hDecSlices.2.2.2.2.1 dotDecUZeroAtom_len
+private theorem dotDecUMulAtom_bs : dotDecUMulAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa26c).take 0x130 := slice_eq_of_len hDecSlices.2.2.2.2.2.1 dotDecUMulAtom_len
+private theorem dotDecUAddAtom_bs : dotDecUAddAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa39c).take 0x188 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.1 dotDecUAddAtom_len
+private theorem dotDecUBrAtom_bs : dotDecUBrAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa524).take 4 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.1 rfl
+private theorem dotDecVZeroAtom_bs : dotDecVZeroAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc5a8).take 0x8c := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.1 dotDecVZeroAtom_len
+private theorem dotDecVMulAtom_bs : dotDecVMulAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc634).take 0x12c := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.2.1 dotDecVMulAtom_len
+private theorem dotDecVAddAtom_bs : dotDecVAddAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc760).take 0x1f4 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.2.2.1 dotDecVAddAtom_len
+private theorem dotDecVBrAtom_bs : dotDecVBrAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc954).take 4 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.2.2.2.1 rfl
+
 @[expose] def DotEncUPost (rb : MachineRegs) (bEnd mEnd : BitVec 64) (rb' : MachineRegs) : Prop :=
   rb'.x0 = rb.x0 ∧ rb'.x1 = rb.x1 ∧ rb'.x2 = rb.x2 ∧ rb'.x9 = bEnd ∧
   rb'.x10 = rb.x10 ∧ rb'.x11 = rb.x11 ∧ rb'.x12 = rb.x12 ∧ rb'.x13 = rb.x13 ∧ rb'.x14 = rb.x14 ∧
@@ -390,9 +589,9 @@ private theorem DotDecStuPost.proj {rb rb' : MachineRegs} {kE aE bE : BitVec 64}
 /-! ## 3. Shared Mem-Acc & Hybrid-Acc Dot Proof Macros -/
 
 local macro "prove_dot_mem" parentAtom:ident parentLen:ident
-    zAtom:ident zLen:ident zNoRel:ident zAl:ident
-    mAtom:ident mLen:ident mNoRel:ident mAl:ident
-    aAtom:ident aLen:ident aNoRel:ident aAl:ident brAtom:ident
+    zAtom:ident zLen:ident zNoRel:ident zAl:ident zBs:ident
+    mAtom:ident mLen:ident mNoRel:ident mAl:ident mBs:ident
+    aAtom:ident aLen:ident aNoRel:ident aAl:ident aBs:ident brAtom:ident brBs:ident
     startOff:num mulOff:num addOff:num brOff:num endOff:num scratchOff:term:max
     PostTy:ident projFn:ident rM:ident rZ:ident rAcc:ident rIdx:ident rAPtr:ident
     pl:ident onExit:ident post:ident aBase:ident accPtr:ident dA:ident dB:ident fa:ident fb:ident
@@ -410,7 +609,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
       $PostTy r0 bE mE r1 ∧ r1.simd.v16 = dup8x16 3329#16 ∧ r1.simd.v18 = dup8x16 62209#16
     refine step_dot4_mem_full (parentAtom := $parentAtom) (brAtom := $brAtom)
       (start := $startOff) (brOff := $brOff) (endOff := $endOff) (scratchOff := $scratchOff)
-      Post Inv rfl $parentLen (by decide +kernel)
+      Post Inv rfl $parentLen $brBs
       (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.1, h2.2.2⟩)
       ⟨$hsp, $hInitM, $hInitZ, $hInitB, $hInitA, $h16, $h17, $h18, $hInitAcc, $hv0⟩
       (fun hI hP => by
@@ -431,7 +630,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
            ptsTo bCur $dB (poly32Bytes (PolyVec128 b)) ∗ ptsTo $accPtr .full (poly32Bytes (PolyVec128 acc)) ∗ R'))
         (by sep_perm) ?_
       refine reaches_enter_named_subAtom $zAtom rfl (start := $startOff) (len := 0x90)
-        $parentLen (by decide +kernel) fun plZ hlinkZ => ?_
+        $parentLen $zBs fun plZ hlinkZ => ?_
       have hsp_al : ((rbI.sp &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 rbI.sp).mpr hspI
       have hZ : ∀ rb0 : MachineRegs, $PostTy rbI bCur (mOff + 0x200#64) rb0 →
           rb0.$rIdx = 0#64 → rb0.$rAPtr = $aBase + mOff → rb0.x15 = ($pl).atomAddr zetaAtom.id + 134#64 →
@@ -454,7 +653,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
           (start := $mulOff) (len := 0x130) (endOff := $addOff)
           (Step := fun x y => $PostTy x bCur (mOff + 0x200#64) y ∧ y.simd.v16 = dup8x16 3329#16 ∧ y.simd.v18 = dup8x16 62209#16)
           (QState := fun q r => r.$rM = mOff + 0x200#64 ∧ r.x9 = bCur ∧ r.x16 = 0xf301#64 ∧ r.x17 = 0x0d01#64 ∧ r.x18 = sBase ∧ r.$rAPtr = $aBase + mOff ∧ r.$rIdx = qIdxOff q ∧ r.x15 = ($pl).atomAddr zetaAtom.id + qZetaOff q)
-          rfl $parentLen (by decide +kernel) rfl
+          rfl $parentLen $mBs rfl
           (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.1, h2.2.2⟩)
           ⟨hm0, hb0, h16_0.trans hx16I, h17_0.trans hx17I, (h18_0.trans hx18I).trans (by rw [← hsp0]), hAPtr0, hIdx0, hx15_0⟩
           ?_ ?_ ?_ ?_ ?_
@@ -472,7 +671,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
                ptsTo bCur $dB (poly32Bytes (PolyVec128 b)) ∗ R'))
             (by dsimp only [sBase]; rw [hsp0, ← hsp4]; sep_perm) ?_
           refine reaches_enter_named_subAtom $aAtom rfl (start := $addOff) (len := 0x188)
-            $parentLen (by decide +kernel) fun plA hlinkA => ?_
+            $parentLen $aBs fun plA hlinkA => ?_
           have hA : ∀ rbA : MachineRegs, $PostTy rb4 (bCur + 0x200#64) (mOff + 0x200#64) rbA →
               rbA.simd.v16 = rb4.simd.v16 → rbA.simd.v18 = rb4.simd.v18 →
               rbA.pstate = subPState (mOff + 0x200#64) 0x800#64 →
@@ -488,9 +687,9 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
           cases simd; dsimp only at hsp_al4 hm4 hx9_4 hacc4 ⊢
           subst hm4 hx9_4 hacc4
           rw [ptsTo_poly32_slots, ptsTo_poly32_slots]
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x08
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x08
           generalize hpst : subPState (mOff + 0x200#64) 0x800#64 = savedPst
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x188
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x188
           subst hpst
           rw [ptsTo_fold_poly32_tail, ptsTo_poly32_slots_tail, poly32Bytes_add_eq (neonPolyNttMul16 a b) acc]
           exact reaches_exit_named_subAtom $aAtom rfl hlinkA (endOff := $brOff) (by decide)
@@ -499,7 +698,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
       cases simd; dsimp only at hsp_al hmI hzI hx9I hx14I hv0I ⊢
       subst hmI hzI hx9I hx14I hv0I
       rw [ptsTo_poly32_slots]
-      sym_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x90
+      dot_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x90
       rw [ptsTo_poly32_slots_tail (f := fun _ => 0#128)]
       exact reaches_exit_named_subAtom $zAtom rfl hlinkZ (endOff := $mulOff) (by decide)
         (hZ _ (by unfold $PostTy; mlkem_regs_refl) rfl rfl rfl)
@@ -507,9 +706,9 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
     · dot_br_exit $brAtom $endOff))
 
 local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
-    zAtom:ident zLen:ident zNoRel:ident zAl:ident
-    mAtom:ident mLen:ident mNoRel:ident mAl:ident
-    aAtom:ident aLen:ident aNoRel:ident aAl:ident brAtom:ident
+    zAtom:ident zLen:ident zNoRel:ident zAl:ident zBs:ident
+    mAtom:ident mLen:ident mNoRel:ident mAl:ident mBs:ident
+    aAtom:ident aLen:ident aNoRel:ident aAl:ident aBs:ident brAtom:ident brBs:ident
     startOff:num mulOff:num addOff:num brOff:num endOff:num
     spillOff:term:max outOff:term:max scratchOff:term:max
     PostTy:ident projFn:ident rZ:ident rF3:ident rD0:ident rScr:ident rA:ident rB:ident rIdx:ident rZCur:ident
@@ -527,7 +726,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
     refine step_dot4_hybrid_full (parentAtom := $parentAtom) (brAtom := $brAtom)
       (start := $startOff) (brOff := $brOff) (endOff := $endOff)
       (spillOff := $spillOff) (outOff := $outOff) (scratchOff := $scratchOff)
-      $PostTy Inv rfl $parentLen (by decide +kernel)
+      $PostTy Inv rfl $parentLen $brBs
       (fun h1 h2 => h1.trans h2) $hzRegs
       ⟨$hsp, $hx8, $hZ0, $hF30, $hD00, $hScr0, $hA0, $hB0, $hv0⟩
       (fun hI hP => by
@@ -548,7 +747,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
            ptsTo (rbI.sp + $outOff) .full (poly32Bytes outOld) ∗ R'))
         (by sep_perm) ?_
       refine reaches_enter_named_subAtom $zAtom rfl (start := $startOff) (len := 0x8c)
-        $parentLen (by decide +kernel) fun plZ hlinkZ => ?_
+        $parentLen $zBs fun plZ hlinkZ => ?_
       have hsp_al : ((rbI.sp &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 rbI.sp).mpr hspI
       have hZ : ∀ rb0 : MachineRegs, $PostTy rbI (kCur + 1#64) aCur bCur rb0 →
           HybridSimdPres rbI rb0 → rb0.$rIdx = 0#64 → rb0.$rZCur = ($pl).atomAddr zetaAtom.id + 134#64 →
@@ -574,7 +773,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
           (start := $mulOff) (len := 0x12c) (endOff := $addOff)
           (Step := fun x y => $PostTy x (kCur + 1#64) aCur bCur y ∧ HybridSimdPres x y)
           (QState := fun q r => r.x8 = kCur + 1#64 ∧ r.$rF3 = 0xf301#64 ∧ r.$rD0 = 0x0d01#64 ∧ r.$rScr = sBase ∧ r.$rA = aCur ∧ r.$rB = bCur ∧ r.$rIdx = qIdxOff q ∧ r.$rZCur = ($pl).atomAddr zetaAtom.id + qZetaOff q)
-          rfl $parentLen (by decide +kernel) rfl
+          rfl $parentLen $mBs rfl
           (fun h1 h2 => ⟨h1.1.trans h2.1, hybridSimdPres_trans h1.2 h2.2⟩)
           ⟨hk0, hf3_0.trans hf3I, hd0_0.trans hd0I, (hscr0.trans hscrI).trans (by rw [← hsp0]), ha0', hb0', hIdx0, hZCur0⟩
           ?_ ?_ ?_ ?_ ?_
@@ -594,7 +793,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
                ptsTo bCur $dB (poly32Bytes (PolyVec128 b)) ∗ R'))
             (by dsimp only [sBase]; rw [hsp0, ← hsp4]; sep_perm) ?_
           refine reaches_enter_named_subAtom $aAtom rfl (start := $addOff) (len := 0x1f4)
-            $parentLen (by decide +kernel) fun plA hlinkA => ?_
+            $parentLen $aBs fun plA hlinkA => ?_
           have hA : ∀ rbA : MachineRegs, $PostTy rb4 (kCur + 1#64) (aCur + 0x200#64) (bCur + 0x200#64) rbA →
               HybridAccRegs (polyAdd16 (neonPolyNttMul16 a b) acc) rbA →
               rbA.pstate = subPState (kCur + 1#64) 4#64 →
@@ -614,9 +813,9 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
           dsimp only at hsp_al4 hx8_4 ha4 hb4 hv22 hv23 hv24 hv25 hv26 hv27 hv28 hv29 hv30 hv31 hv8 hv9 hv10 hv11 hv12 hv13 hv14 hv15 hv1 ⊢
           subst hx8_4 ha4 hb4 hv22 hv23 hv24 hv25 hv26 hv27 hv28 hv29 hv30 hv31 hv8 hv9 hv10 hv11 hv12 hv13 hv14 hv15 hv1
           rw [ptsTo_spill13_slots, ptsTo_poly32_slots, ptsTo_poly32_slots]
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x0c
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x0c
           generalize hpst : subPState (kCur + 1#64) 4#64 = savedPst
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x1f4
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x1f4
           subst hpst
           rw [ptsTo_fold_spill13_slots, ptsTo_fold_poly32_tail, ptsTo_poly32_slots_tail,
               spill13Bytes_add_eq (neonPolyNttMul16 a b) acc, poly32Bytes_add_eq (neonPolyNttMul16 a b) acc]
@@ -627,7 +826,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
       cases simd; dsimp only at hsp_al hx8I hzI haI hbI hv0I ⊢
       subst hx8I hzI haI hbI hv0I
       rw [ptsTo_poly32_slots]
-      sym_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x8c
+      dot_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x8c
       rw [ptsTo_poly32_slots_tail (f := fun _ => 0#128)]
       exact reaches_exit_named_subAtom $zAtom rfl hlinkZ (endOff := $mulOff) (by decide)
         (hZ _ (by unfold $PostTy; mlkem_regs_refl) (by unfold HybridSimdPres; mlkem_regs_refl) rfl rfl)
@@ -676,9 +875,9 @@ theorem dot_enc_u_v16_v18_ok {onExit : ProcessOutcome → Prop}
        ptsTo (bBase + 0x400#64) dB b2Bs ∗ ptsTo (bBase + 0x600#64) dB b3Bs ∗
        ptsTo accPtr .full (List.replicate 512 0#8) ∗ ptsToUninit (rb.sp + 0x3250#64) 512 ∗ R) post := by
   prove_dot_mem kyberEncapsNeonAtom kyberEncapsNeonAtom_bytes_len
-    dotEncUZeroAtom dotEncUZeroAtom_len dotEncUZeroAtom_norel dotEncUZeroAtom_align
-    dotEncUMulAtom dotEncUMulAtom_len dotEncUMulAtom_norel dotEncUMulAtom_align
-    dotEncUAddAtom dotEncUAddAtom_len dotEncUAddAtom_norel dotEncUAddAtom_align dotEncUBrAtom
+    dotEncUZeroAtom dotEncUZeroAtom_len dotEncUZeroAtom_norel dotEncUZeroAtom_align dotEncUZeroAtom_bs
+    dotEncUMulAtom dotEncUMulAtom_len dotEncUMulAtom_norel dotEncUMulAtom_align dotEncUMulAtom_bs
+    dotEncUAddAtom dotEncUAddAtom_len dotEncUAddAtom_norel dotEncUAddAtom_align dotEncUAddAtom_bs dotEncUBrAtom dotEncUBrAtom_bs
     0x686c 0x68fc 0x6a2c 0x6bb4 0x6bb8 0x3250#64 DotEncUPost DotEncUPost.proj x25 x30 x24 x27 x28
     pl onExit post aBase accPtr dA dB fa fb hsp hx25 hx30 hx9 hx14 hx16 hx17 hx18 hx24 hv0
     ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 ha0_b ha1_b ha2_b ha3_b hb0_b hb1_b hb2_b hb3_b
@@ -724,9 +923,9 @@ theorem kyber_decaps_dot_u_full_ok {onExit : ProcessOutcome → Prop}
        ptsTo (bBase + 0x400#64) dB b2Bs ∗ ptsTo (bBase + 0x600#64) dB b3Bs ∗
        ptsTo accPtr .full (List.replicate 512 0#8) ∗ ptsToUninit (rb.sp + 0x38e0#64) 512 ∗ R) post := by
   prove_dot_mem kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    dotDecUZeroAtom dotDecUZeroAtom_len dotDecUZeroAtom_norel dotDecUZeroAtom_align
-    dotDecUMulAtom dotDecUMulAtom_len dotDecUMulAtom_norel dotDecUMulAtom_align
-    dotDecUAddAtom dotDecUAddAtom_len dotDecUAddAtom_norel dotDecUAddAtom_align dotDecUBrAtom
+    dotDecUZeroAtom dotDecUZeroAtom_len dotDecUZeroAtom_norel dotDecUZeroAtom_align dotDecUZeroAtom_bs
+    dotDecUMulAtom dotDecUMulAtom_len dotDecUMulAtom_norel dotDecUMulAtom_align dotDecUMulAtom_bs
+    dotDecUAddAtom dotDecUAddAtom_len dotDecUAddAtom_norel dotDecUAddAtom_align dotDecUAddAtom_bs dotDecUBrAtom dotDecUBrAtom_bs
     0xa1dc 0xa26c 0xa39c 0xa524 0xa528 0x38e0#64 DotDecUPost DotDecUPost.proj x1 x5 x30 x3 x4
     pl onExit post aBase accPtr dA dB fa fb hsp hx1 hx5 hx9 hx14 hx16 hx17 hx18 hx30 hv0
     ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 ha0_b ha1_b ha2_b ha3_b hb0_b hb1_b hb2_b hb3_b
@@ -776,9 +975,9 @@ theorem kyber_decaps_dot_v_ok {onExit : ProcessOutcome → Prop}
        ptsTo (rb.sp + 0x930#64) .full (List.replicate 208 0#8) ∗
        ptsToUninit (rb.sp + 0x6f50#64) 512 ∗ ptsToUninit (rb.sp + 0x7770#64) 512 ∗ R) post := by
   prove_dot_hybrid kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    dotDecVZeroAtom dotDecVZeroAtom_len dotDecVZeroAtom_norel dotDecVZeroAtom_align
-    dotDecVMulAtom dotDecVMulAtom_len dotDecVMulAtom_norel dotDecVMulAtom_align
-    dotDecVAddAtom dotDecVAddAtom_len dotDecVAddAtom_norel dotDecVAddAtom_align dotDecVBrAtom
+    dotDecVZeroAtom dotDecVZeroAtom_len dotDecVZeroAtom_norel dotDecVZeroAtom_align dotDecVZeroAtom_bs
+    dotDecVMulAtom dotDecVMulAtom_len dotDecVMulAtom_norel dotDecVMulAtom_align dotDecVMulAtom_bs
+    dotDecVAddAtom dotDecVAddAtom_len dotDecVAddAtom_norel dotDecVAddAtom_align dotDecVAddAtom_bs dotDecVBrAtom dotDecVBrAtom_bs
     0xc5a8 0xc634 0xc760 0xc954 0xc958 0x930#64 0x6f50#64 0x7770#64
     DotDecVPost DotDecVPost.proj x9 x10 x11 x12 x19 x20 x13 x14
     pl onExit post dA dB hzRegs hsp hx8 hx9 hx10 hx11 hx12 hx19 hx20 hv0
@@ -829,9 +1028,9 @@ theorem kyber_encaps_dot_v_ok {onExit : ProcessOutcome → Prop}
        ptsTo (rb.sp + 0x8e0#64) .full (List.replicate 208 0#8) ∗
        ptsToUninit (rb.sp + 0x68c0#64) 512 ∗ ptsToUninit (rb.sp + 0x70e0#64) 512 ∗ R) post := by
   prove_dot_hybrid kyberEncapsNeonAtom kyberEncapsNeonAtom_bytes_len
-    dotEncVZeroAtom dotEncVZeroAtom_len dotEncVZeroAtom_norel dotEncVZeroAtom_align
-    dotEncVMulAtom dotEncVMulAtom_len dotEncVMulAtom_norel dotEncVMulAtom_align
-    dotEncVAddAtom dotEncVAddAtom_len dotEncVAddAtom_norel dotEncVAddAtom_align dotEncVBrAtom
+    dotEncVZeroAtom dotEncVZeroAtom_len dotEncVZeroAtom_norel dotEncVZeroAtom_align dotEncVZeroAtom_bs
+    dotEncVMulAtom dotEncVMulAtom_len dotEncVMulAtom_norel dotEncVMulAtom_align dotEncVMulAtom_bs
+    dotEncVAddAtom dotEncVAddAtom_len dotEncVAddAtom_norel dotEncVAddAtom_align dotEncVAddAtom_bs dotEncVBrAtom dotEncVBrAtom_bs
     0x8c4c 0x8cd8 0x8e04 0x8ff8 0x8ffc 0x8e0#64 0x68c0#64 0x70e0#64
     DotDecVPost DotDecVPost.proj x9 x10 x11 x12 x19 x20 x13 x14
     pl onExit post dA dB hzRegs hsp hx8 hx9 hx10 hx11 hx12 hx19 hx20 hv0
@@ -882,13 +1081,15 @@ theorem kyber_decaps_dot_stu_ok {onExit : ProcessOutcome → Prop}
        ptsTo (rb.sp + 0x930#64) .full (List.replicate 208 0#8) ∗
        ptsToUninit (rb.sp + 0x6f50#64) 512 ∗ ptsToUninit (rb.sp + 0x38e0#64) 512 ∗ R) post := by
   prove_dot_hybrid kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    dotDecStuZeroAtom dotDecStuZeroAtom_len dotDecStuZeroAtom_norel dotDecStuZeroAtom_align
-    dotDecStuMulAtom dotDecStuMulAtom_len dotDecStuMulAtom_norel dotDecStuMulAtom_align
-    dotDecStuAddAtom dotDecStuAddAtom_len dotDecStuAddAtom_norel dotDecStuAddAtom_align dotDecStuBrAtom
+    dotDecStuZeroAtom dotDecStuZeroAtom_len dotDecStuZeroAtom_norel dotDecStuZeroAtom_align dotDecStuZeroAtom_bs
+    dotDecStuMulAtom dotDecStuMulAtom_len dotDecStuMulAtom_norel dotDecStuMulAtom_align dotDecStuMulAtom_bs
+    dotDecStuAddAtom dotDecStuAddAtom_len dotDecStuAddAtom_norel dotDecStuAddAtom_align dotDecStuAddAtom_bs dotDecStuBrAtom dotDecStuBrAtom_bs
     0x1abc 0x1b48 0x1c74 0x1e68 0x1e6c 0x930#64 0x6f50#64 0x38e0#64
     DotDecStuPost DotDecStuPost.proj x10 x12 x13 x14 x9 x11 x15 x16
     pl onExit post dA dB hzRegs hsp hx8 hx10 hx12 hx13 hx14 hx9 hx11 hv0
     ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 ha0_b ha1_b ha2_b ha3_b hb0_b hb1_b hb2_b hb3_b
     ha0_r ha1_r ha2_r ha3_r hb0_r hb1_r hb2_r hb3_r hpost
+
+end
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot

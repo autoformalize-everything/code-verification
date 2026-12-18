@@ -500,7 +500,7 @@ theorem dropPrefixPackCode_progAllowed {r_A : ℕ} {tgtOK : ℕ → Prop}
     List.mem_cons, List.not_mem_nil, or_false]
   rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
-  all_goals first | exact hIn _ (by omega) (by omega) | exact not_isProtectedCapReg_sys _ (by decide) | trivial
+  all_goals first | exact hIn _ (by omega) (by omega) | trivial
 
 theorem dropPrefixPackCode_progSmallC {r_A srcAddr dstAddr basePC : ℕ}
     (hSrc : srcAddr < immCapC) (hDst : dstAddr < immCapC) (hPC : basePC + 26 < immCapC) :
@@ -4350,6 +4350,64 @@ private theorem Coin1Layout.pcEqs (L : Coin1Layout) :
     L.abortPC = L.topHDonePC + 8 :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private structure Coin1Ge14 (L : Coin1Layout) : Prop where
+  prol : 14 ≤ L.prolPC
+  entry : 14 ≤ L.entryPC
+  entry1 : 14 ≤ L.entryPC + 1
+  initUnit : 14 ≤ L.initUnitPC
+  subBase : 14 ≤ L.subBasePC
+  handleEntry : 14 ≤ L.handleEntryPC
+  handleEntry2 : 14 ≤ L.handleEntryPC + 2
+  handleUnit : 14 ≤ L.handleUnitPC
+  childHalt : 14 ≤ L.childHaltPC
+  fuelZero : 14 ≤ L.fuelZeroPC
+  loadFin : 14 ≤ L.loadFinPC
+  finUnit : 14 ≤ L.finUnitPC
+  initCall : 14 ≤ L.initCallPC
+  handleCall : 14 ≤ L.handleCallPC
+  finCall : 14 ≤ L.finCallPC
+  topHDone : 14 ≤ L.topHDonePC
+  abort : 14 ≤ L.abortPC
+  abortGe22 : 22 ≤ L.abortPC
+  abortSub8 : L.abortPC - 8 = L.topHDonePC
+
+private theorem Coin1Layout.ge14 (L : Coin1Layout) : Coin1Ge14 L := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := L.pcEqs
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega⟩
+
+private structure Coin1Lt (L : Coin1Layout) : Prop where
+  prol : L.prolPC < immCapC
+  prolEnd : L.prolPC + L.prolLen < immCapC
+  prolEnd10 : L.prolPC + L.prolLen + 10 < immCapC
+  entry : L.entryPC < immCapC
+  stgInEnd : L.entryPC + 1 + L.stgInLen + 10 < immCapC
+  initUnitEnd : L.initUnitPC + L.uInit < immCapC
+  subEnd : L.subBasePC + L.skelLen < immCapC
+  subEnd10 : L.subBasePC + L.skelLen + 10 < immCapC
+  handleEntry : L.handleEntryPC < immCapC
+  handleEntry32 : L.handleEntryPC + 2 + 30 < immCapC
+  handleUnitEnd : L.handleUnitPC + L.uHandle < immCapC
+  childHalt : L.childHaltPC < immCapC
+  childHalt6 : L.childHaltPC + 6 < immCapC
+  fuelZero : L.fuelZeroPC < immCapC
+  loadFin : L.loadFinPC < immCapC
+  finUnitEnd : L.finUnitPC + L.uFin < immCapC
+  initCall : L.initCallPC < immCapC
+  handleCall : L.handleCallPC < immCapC
+  finCall : L.finCallPC < immCapC
+  topHDone : L.topHDonePC < immCapC
+  topHDone8 : L.topHDonePC + 8 < immCapC
+  abort : L.abortPC < immCapC
+  abort3 : L.abortPC + 3 < immCapC
+
+private theorem Coin1Layout.ltCap (L : Coin1Layout) (hAll : L.abortPC + 15 < immCapC) : Coin1Lt L := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := L.pcEqs
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+
 section Coin1LayoutHelpers
 
 variable {ιP ι₀ ιG ιT : Type}
@@ -4372,8 +4430,7 @@ private theorem closeCoin1Prog_queryBound (CE : CoinTopEnv Prim bPrim S₀ bS₀
   obtain ⟨L, hL⟩ : ∃ L : Coin1Layout, L = ⟨skel.numCallers + prol.numCallers, prol.codeLen, skel.codeLen,
       stageInCodeLen w inMode, stageUnitLen r_A j hr₀ R.initP, stageUnitLen r_A j hr₀ R.handleP,
       stageUnitLen r_A j hr₀ R.finishP⟩ := ⟨_, rfl⟩
-  obtain ⟨hProl, hEntry, hInitUnit, hSubBase, hHandleEntry, hHandleUnit, hChildHalt, hFuelZero,
-    hLoadFin, hFinUnit, hInitCall, hHandleCall, hFinCall, hTopHDone, hAbort⟩ := L.pcEqs
+  have g := L.ge14
   let tgtOK := ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w L.prolPC).length]
   have hTgt : ∀ t, 14 ≤ t → tgtOK t := fun _ ht => validCapTarget_ge .one ht
   have pF1 : isProtectedCapReg (sFuel1 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
@@ -4392,29 +4449,29 @@ private theorem closeCoin1Prog_queryBound (CE : CoinTopEnv Prim bPrim S₀ bS₀
   have hMidAllow : ProgAllowed CAllow r_A tgtOK midBody := by
     dsimp only [midBody]; repeat' (with_reducible apply progAllowed_append)
     · simp [ProgAllowed, InstrAllowed, pF1]
-    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (L.entryPC + 1) inMode (fun t ht _ => hTgt t (by omega))
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.initP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (L.entryPC + 1) inMode (fun t ht _ => hTgt t (le_trans g.entry1 ht))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.initP hTgt g.initUnit g.initCall (le_trans g.subBase (Nat.le_add_right _ _)) g.abort
     · exact skel.hProgAllowed L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC
-        (hTgt _ (by omega)) (hTgt _ (by omega)) (hTgt _ (CE.AE.PE.hMidHubOff 14).1) (hTgt _ (by omega))
-        (fun t ht => hTgt t (by omega)) (fun t ht => hTgt t (by omega))
-    · simp [ProgAllowed, InstrAllowed, pF1, hTgt L.fuelZeroPC (by omega)]
-    · exact loadGQAtStageBankCode_progAllowed w j (L.handleEntryPC + 2) (fun t ht _ => hTgt t (by omega))
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.handleP hTgt (by omega) (by omega) (by omega) (by omega)
-    · exact extractBoolBitCode_progAllowed (sBit j) L.childHaltPC rBit (hTgt _ (by omega))
-    · simp [ProgAllowed, InstrAllowed, pBit, hTgt L.loadFinPC (by omega)]
+        (hTgt _ g.handleEntry) (hTgt _ g.childHalt) (hTgt _ (CE.AE.PE.hMidHubOff 14).1) (hTgt _ g.abort)
+        (fun t ht => hTgt t (le_trans g.subBase ht)) (fun t ht => hTgt t (le_trans (by decide) ht))
+    · simp [ProgAllowed, InstrAllowed, pF1, hTgt L.fuelZeroPC g.fuelZero]
+    · exact loadGQAtStageBankCode_progAllowed w j (L.handleEntryPC + 2) (fun t ht _ => hTgt t (le_trans g.handleEntry2 ht))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.handleP hTgt g.handleUnit g.handleCall (le_trans g.subBase (Nat.le_add_right _ _)) g.abort
+    · exact extractBoolBitCode_progAllowed (sBit j) L.childHaltPC rBit (hTgt _ (le_trans g.childHalt (Nat.le_add_right _ _)))
+    · simp [ProgAllowed, InstrAllowed, pBit, hTgt L.loadFinPC g.loadFin]
     · exact loadBoolForStageCode_progAllowed w j
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.finishP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.finishP hTgt g.finUnit g.finCall g.topHDone g.abort
     all_goals exact coinQCallCode_progAllowed _ _ (hTgt _ (CE.hRawHubOff 14).1)
   have hQb := closeCoin_singleHub_qb (T_linked := T_linked) (q_prim := q_prim) (prolPC := L.prolPC)
     (entryPC := L.entryPC) (subBasePC := L.subBasePC) (abortPC := L.abortPC) j hw1 prol skel
     [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]
-    midBody (by omega) (by omega) (by omega) (by omega)
+    midBody g.prol g.entry g.subBase g.abort
     (fun t ht => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ht; rcases ht with rfl | rfl | rfl
-      · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).1; omega
-      · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.handleUnitPC R.handleP).1; omega
-      · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).1; omega)
-    hMidAllow (by omega)
+      · exact le_trans g.initUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).1
+      · exact le_trans g.handleUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.handleUnitPC R.handleP).1
+      · exact le_trans g.finUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).1)
+    hMidAllow (le_trans (by decide) g.abortGe22)
   have hpEq : closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim =
       constBootHeader w q_prim 0 0 0 ++ bootPreBody w L.prolPC ++
       queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen L.abortPC 8 ++
@@ -4423,7 +4480,7 @@ private theorem closeCoin1Prog_queryBound (CE : CoinTopEnv Prim bPrim S₀ bS₀
             [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]) L.abortPC ++
         prol.mkCode L.prolPC L.entryPC 14 L.abortPC ++ midBody ++
         canonBoolHaltCode w slotWords (L.abortPC - 8) ++ abortHaltCode w slotWords) := by
-    rw [show L.abortPC - 8 = L.topHDonePC by omega]; subst hL
+    rw [g.abortSub8]; subst hL
     dsimp only [closeCoin1Prog, closeCoin1ProgBody, midBody,
       Coin1Layout.prolPC, Coin1Layout.entryPC, Coin1Layout.initUnitPC, Coin1Layout.subBasePC,
       Coin1Layout.handleEntryPC, Coin1Layout.handleUnitPC, Coin1Layout.childHaltPC, Coin1Layout.fuelZeroPC,
@@ -4465,17 +4522,20 @@ private theorem closeCoin1Prog_instrBits (CE : CoinTopEnv Prim bPrim S₀ bS₀)
   let retTargets := skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
     [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]
   have hAllPC : L.abortPC + 15 < immCapC := by omega
-  have hEO := skel.hEntryOff; have hQO := skel.hQRetOff
+  have b := L.ltCap hAllPC
+  have hSubEntry : L.subBasePC + skel.entryOff < immCapC := lt_of_le_of_lt (Nat.add_le_add_left skel.hEntryOff _) (hsL ▸ b.subEnd)
+  have hSubQRet : L.subBasePC + skel.qRetOff < immCapC := lt_of_le_of_lt (Nat.add_le_add_left skel.hQRetOff _) (hsL ▸ b.subEnd)
   have h2_64_imm : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
-  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.AE.PE.hMidHubOff 14; omega) h2_64_imm
-  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.hRawHubOff 14; omega) h2_64_imm
+  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (lt_of_le_of_lt (CE.AE.PE.hMidHubOff 14).2 (by decide)) h2_64_imm
+  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (lt_of_le_of_lt (CE.hRawHubOff 14).2 (by decide)) h2_64_imm
   have hRetLen : retTargets.length = L.cBase + 3 := by simp [retTargets, skel.hRetLen, prol.hRetLen, hcB]; omega
+  have hCF : L.cBase + 3 < 2 ^ 64 := hcB.symm ▸ hCallersFit
   have hRetAllSm : ∀ t ∈ retTargets, t < immCapC :=
-    topRetTargets_lt prol skel (by omega) (by omega) fun t ht => by
-      have b0 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP
-      have b1 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.handleUnitPC R.handleP
-      have b2 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht; rcases ht with rfl | rfl | rfl <;> omega
+    topRetTargets_lt prol skel (hpL ▸ b.prolEnd) (hsL ▸ b.subEnd) fun t ht => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht; rcases ht with rfl | rfl | rfl
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).2 (huInit ▸ b.initUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.handleUnitPC R.handleP).2 (huHandle ▸ b.handleUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).2 (huFin ▸ b.finUnitEnd)
   obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin1ProgBody CE j prol skel R hr₀ inMode qFuel q_prim
       L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.handleUnitPC L.childHaltPC
       L.fuelZeroPC L.loadFinPC L.finUnitPC L.initCallPC L.handleCallPC L.finCallPC L.topHDonePC L.abortPC retTargets := ⟨_, rfl⟩
@@ -4491,24 +4551,27 @@ private theorem closeCoin1Prog_instrBits (CE : CoinTopEnv Prim bPrim S₀ bS₀)
   have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
   have sPfx := topPrefix_sum_le (q_prim := q_prim) (q_chal := 0) (prolPC := L.prolPC) (nextPC := L.entryPC)
-    (afterDPC := 14) (abortPC := L.abortPC) (retTargets := retTargets) G_geom prol (by decide) (by decide) (by omega) (by omega) (by omega) hRetAllSm (by omega) (by omega)
+    (afterDPC := 14) (abortPC := L.abortPC) (retTargets := retTargets) G_geom prol rfl (by decide)
+    b.prol b.abort (hRetLen.symm ▸ hCF) hRetAllSm (hpL ▸ b.prolEnd10) b.entry
   have sIn := stageIn_with_consts_sum_le (r_A := r_A) (basePC := L.entryPC + 1) j G_geom inMode
-    [ .const (sFuel1 j) qFuel ] (by simp [ProgSmallC, InstrSmallC, rsF1, S.hQFuelSmall]) (by omega) S.hInSmall
-  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := L.initUnitPC) (callPC := L.initCallPC) (exitPC := L.subBasePC + skel.entryOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sSkel := skel.hInstrBits L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC (by omega) (by omega) (by omega) hMidSm (by omega)
+    [ .const (sFuel1 j) qFuel ] (by simp [ProgSmallC, InstrSmallC, rsF1, S.hQFuelSmall]) (hsiL ▸ b.stgInEnd) S.hInSmall
+  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := L.initUnitPC) (callPC := L.initCallPC) (exitPC := L.subBasePC + skel.entryOff) (abortPC := L.abortPC) (huInit ▸ b.initUnitEnd) b.initCall hSubEntry b.abort
+  have sSkel := skel.hInstrBits L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC (hsL ▸ b.subEnd10) b.handleEntry b.childHalt hMidSm b.abort
   have sHE := loadGQ_with_hdr_sum_le (r_A := r_A) (basePC := L.handleEntryPC + 2) j G_geom
     [ .branch (.eq (sFuel1 j) regZero) L.fuelZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, show L.fuelZeroPC < immCapC by omega]) (by omega)
-  have sUHandle := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handleP (unitPC := L.handleUnitPC) (callPC := L.handleCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, b.fuelZero]) b.handleEntry32
+  have sUHandle := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handleP (unitPC := L.handleUnitPC) (callPC := L.handleCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (huHandle ▸ b.handleUnitEnd) b.handleCall hSubQRet b.abort
   have sCH := extractBool_with_tail_sum_le (r_A := r_A) (basePC := L.childHaltPC) j
     [ .jump L.loadFinPC, .const (sBit j) 0 ]
-    (by simp [ProgSmallC, InstrSmallC, rsBit, show L.loadFinPC < immCapC by omega, c0]) (by omega)
+    (by simp [ProgSmallC, InstrSmallC, rsBit, b.loadFin, c0]) b.childHalt6
   have sLB := ramInstrBits_sum_le_of_progSmallC (loadBoolForStageCode_progSmallC (r_A := r_A) j G_geom)
-  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := L.finUnitPC) (callPC := L.finCallPC) (exitPC := L.topHDonePC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := L.finUnitPC) (callPC := L.finCallPC) (exitPC := L.topHDonePC) (abortPC := L.abortPC) (huFin ▸ b.finUnitEnd) b.finCall b.topHDone b.abort
   have sCalls := coinQCalls3_sum_le (r_A := r_A) (c0 := L.cBase + 0) (c1 := L.cBase + 1) (c2 := L.cBase + 2)
-    (rawPC := CE.rawPrimHubPC 14) (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm)
-    (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm
-  have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := L.topHDonePC) G_geom (by omega)
+    (rawPC := CE.rawPrimHubPC 14)
+    (lt_of_lt_of_le (lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hCF) h2_64_imm)
+    (lt_of_lt_of_le (lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hCF) h2_64_imm)
+    (lt_of_lt_of_le (lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) hCF) h2_64_imm) hRawSm
+  have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := L.topHDonePC) G_geom b.topHDone8
   simp only [loadBoolForStageCode_length, List.length_cons, List.length_nil] at sIn sHE sCH sLB
   have hMapSum : (p.map ramInstrBits).sum ≤
       500 * (462 + 2 * (L.cBase + 3)) + prol.instrBitsBound + 500 * (1 + stageInCodeLen w inMode) +
@@ -4519,7 +4582,7 @@ private theorem closeCoin1Prog_instrBits (CE : CoinTopEnv Prim bPrim S₀ bS₀)
     simp only [List.map_append, List.sum_append, hDispLen] at sPfx sIn sHE sCH sCalls sEnd ⊢
     rw [hRetLen] at sPfx; omega
   rw [show closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim = p by rw [hpDef]; subst hL; rfl]
-  exact le_trans (ramProgramBits_linkRegs_le (by omega : p.length < immCapC) hMapSum)
+  exact le_trans (ramProgramBits_linkRegs_le (hpLen.symm ▸ b.abort3) hMapSum)
     (by dsimp only [D_linked]; clear * - hcB; omega)
 
 end Coin1LayoutHelpers
@@ -5404,6 +5467,91 @@ private theorem Coin2Layout.pcEqs (L : Coin2Layout) :
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private structure Coin2Ge14 (L : Coin2Layout) : Prop where
+  prol : 14 ≤ L.prolPC
+  entry : 14 ≤ L.entryPC
+  entry3 : 14 ≤ L.entryPC + 3
+  initUnit : 14 ≤ L.initUnitPC
+  subBase : 14 ≤ L.subBasePC
+  handleEntry : 14 ≤ L.handleEntryPC
+  handleEntry3 : 14 ≤ L.handleEntryPC + 3
+  preUnit : 14 ≤ L.preUnitPC
+  preExit : 14 ≤ L.preExitPC
+  resEntry : 14 ≤ L.resEntryPC
+  resUnit : 14 ≤ L.resUnitPC
+  postCheck : 14 ≤ L.postCheckPC
+  postCheck2 : 14 ≤ L.postCheckPC + 2
+  postUnit : 14 ≤ L.postUnitPC
+  childHalt : 14 ≤ L.childHaltPC
+  postZero : 14 ≤ L.postZeroPC
+  preZero : 14 ≤ L.preZeroPC
+  loadCD : 14 ≤ L.loadCDPC
+  cdUnit : 14 ≤ L.cdUnitPC
+  loadFin : 14 ≤ L.loadFinPC
+  finUnit : 14 ≤ L.finUnitPC
+  initCall : 14 ≤ L.initCallPC
+  preCall : 14 ≤ L.preCallPC
+  resCall : 14 ≤ L.resCallPC
+  postCall : 14 ≤ L.postCallPC
+  cdCall : 14 ≤ L.cdCallPC
+  finCall : 14 ≤ L.finCallPC
+  topHDone : 14 ≤ L.topHDonePC
+  abort : 14 ≤ L.abortPC
+  abortGe20 : 20 ≤ L.abortPC
+
+private theorem Coin2Layout.ge14 (L : Coin2Layout) : Coin2Ge14 L := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := L.pcEqs
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega⟩
+
+private structure Coin2Lt (L : Coin2Layout) : Prop where
+  prol : L.prolPC < immCapC
+  prolEnd : L.prolPC + L.prolLen < immCapC
+  prolEnd10 : L.prolPC + L.prolLen + 10 < immCapC
+  entry : L.entryPC < immCapC
+  stgInEnd : L.entryPC + 3 + L.stgInLen + 10 < immCapC
+  initUnitEnd : L.initUnitPC + L.uInit < immCapC
+  subEnd : L.subBasePC + L.skelLen < immCapC
+  subEnd10 : L.subBasePC + L.skelLen + 10 < immCapC
+  handleEntry : L.handleEntryPC < immCapC
+  handleEntry33 : L.handleEntryPC + 3 + 30 < immCapC
+  preUnitEnd : L.preUnitPC + L.uPre < immCapC
+  preExit : L.preExitPC < immCapC
+  preExit36 : L.preExitPC + 36 < immCapC
+  resEntry : L.resEntryPC < immCapC
+  resUnitEnd : L.resUnitPC + L.uRes < immCapC
+  postCheck : L.postCheckPC < immCapC
+  postCheck32 : L.postCheckPC + 2 + 30 < immCapC
+  postUnitEnd : L.postUnitPC + L.uPost < immCapC
+  childHalt : L.childHaltPC < immCapC
+  childHalt6 : L.childHaltPC + 6 < immCapC
+  postZero : L.postZeroPC < immCapC
+  preZero : L.preZeroPC < immCapC
+  loadCD : L.loadCDPC < immCapC
+  cdUnitEnd : L.cdUnitPC + L.uCD < immCapC
+  loadFin : L.loadFinPC < immCapC
+  finUnitEnd : L.finUnitPC + L.uFin < immCapC
+  initCall : L.initCallPC < immCapC
+  preCall : L.preCallPC < immCapC
+  resCall : L.resCallPC < immCapC
+  postCall : L.postCallPC < immCapC
+  cdCall : L.cdCallPC < immCapC
+  finCall : L.finCallPC < immCapC
+  topHDone : L.topHDonePC < immCapC
+  topHDone8 : L.topHDonePC + 8 < immCapC
+  abort : L.abortPC < immCapC
+  abort3 : L.abortPC + 3 < immCapC
+
+private theorem Coin2Layout.ltCap (L : Coin2Layout) (hAll : L.abortPC + 15 < immCapC) : Coin2Lt L := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := L.pcEqs
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega,
+    by omega, by omega, by omega, by omega⟩
+
 private theorem coin2_reassoc_right {α : Type}
     (a0 a1 a2 a3 a4 b5 c5 a6 a7 b8 c8 a9 a10 b11 c11 a12 b13 c13 a14 b15 c15
      a16 a17 a16' a18 c0 c1 c2 c3 c4 c5' a19 a20 : List α) :
@@ -5611,9 +5759,7 @@ private theorem closeCoin2Layout_queryBound
           L.loadCDPC L.cdUnitPC L.loadFinPC L.finUnitPC L.initCallPC L.preCallPC L.resCallPC L.postCallPC
           L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets) false T_linked rc)
         (fun q => q.isRight = true) q_prim := by
-  obtain ⟨hProl, hEntry, hInitUnit, hSubBase, hHandleEntry, hPreUnit, hPreExit, hResEntry, hResUnit,
-    hPostCheck, hPostUnit, hChildHalt, hPostZero, hPreZero, hLoadCD, hCDUnit, hLoadFin, hFinUnit,
-    hInitCall, hPreCall, hResCall, hPostCall, hCDCall, hFinCall, hTopHDone, hAbort⟩ := L.pcEqs
+  have g := L.ge14
   have hDispLen : queryDispatchLen .one = 6 := rfl
   let tgtOK := ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w L.prolPC).length]
   have hTgt : ∀ t, 14 ≤ t → tgtOK t := fun _ ht => validCapTarget_ge .one ht
@@ -5631,48 +5777,48 @@ private theorem closeCoin2Layout_queryBound
         L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets) := by
     unfold closeCoin2PostBody; repeat' (with_reducible apply progAllowed_append)
     · exact primHubTailCode_progAllowed (r_A := r_A) hrChain _ _ 8 14 retTargets L.abortPC (validCapTarget_8 .one)
-        (hTgt _ (by omega)) (fun t ht _ => hTgt t ht) fun t ht =>
-          hTgt t (topRetTargets_ge prol skel (by omega) (by omega) (fun t' ht' => by
+        (hTgt _ g.abort) (fun t ht _ => hTgt t ht) fun t ht =>
+          hTgt t (topRetTargets_ge prol skel g.prol g.subBase (fun t' ht' => by
             simp only [List.mem_cons, List.not_mem_nil, or_false] at ht'
             rcases ht' with rfl | rfl | rfl | rfl | rfl | rfl
-            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).1; omega
-            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.preUnitPC R.handlePreP).1; omega
-            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.resUnitPC R.resumeP).1; omega
-            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.postUnitPC R.handlePostP).1; omega
-            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.cdUnitPC R.chDoneP).1; omega
-            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).1; omega) t (hretTargets ▸ ht))
-    · exact prol.hProgAllowed L.prolPC L.entryPC 14 L.abortPC (hTgt _ (by omega))
-        (fun _ _ => hTgt _ (by omega)) (hTgt _ (by omega)) (fun t ht _ => hTgt t (by omega))
+            · exact le_trans g.initUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).1
+            · exact le_trans g.preUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.preUnitPC R.handlePreP).1
+            · exact le_trans g.resUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.resUnitPC R.resumeP).1
+            · exact le_trans g.postUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.postUnitPC R.handlePostP).1
+            · exact le_trans g.cdUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.cdUnitPC R.chDoneP).1
+            · exact le_trans g.finUnit (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).1) t (hretTargets ▸ ht))
+    · exact prol.hProgAllowed L.prolPC L.entryPC 14 L.abortPC (hTgt _ g.entry)
+        (fun _ _ => hTgt _ (Nat.le_add_right _ _)) (hTgt _ g.abort) (fun t ht _ => hTgt t (le_trans g.prol ht))
     · simp [ProgAllowed, InstrAllowed, pF1, pF2, pMd]
-    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (L.entryPC + 3) inMode (fun t ht _ => hTgt t (by omega))
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.initP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (L.entryPC + 3) inMode (fun t ht _ => hTgt t (le_trans g.entry3 ht))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.initP hTgt g.initUnit g.initCall (le_trans g.subBase (Nat.le_add_right _ _)) g.abort
     · exact skel.hProgAllowed L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC
-        (hTgt _ (by omega)) (hTgt _ (by omega)) (hTgt _ (CE.AE.PE.hMidHubOff 14).1) (hTgt _ (by omega))
-        (fun t ht => hTgt t (by omega)) (fun t ht => hTgt t (by omega))
-    · simp [ProgAllowed, InstrAllowed, pF1, hTgt L.postCheckPC (by omega), hTgt L.preZeroPC (by omega)]
-    · exact loadGQAtStageBankCode_progAllowed w j (L.handleEntryPC + 3) (fun t ht _ => hTgt t (by omega))
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.handlePreP hTgt (by omega) (by omega) (by omega) (by omega)
+        (hTgt _ g.handleEntry) (hTgt _ g.childHalt) (hTgt _ (CE.AE.PE.hMidHubOff 14).1) (hTgt _ g.abort)
+        (fun t ht => hTgt t (le_trans g.subBase ht)) (fun t ht => hTgt t (le_trans (by decide) ht))
+    · simp [ProgAllowed, InstrAllowed, pF1, hTgt L.postCheckPC g.postCheck, hTgt L.preZeroPC g.preZero]
+    · exact loadGQAtStageBankCode_progAllowed w j (L.handleEntryPC + 3) (fun t ht _ => hTgt t (le_trans g.handleEntry3 ht))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.handlePreP hTgt g.preUnit g.preCall g.preExit g.abort
     · exact preExitCode_progAllowed (r_A := r_A) w slotWords j L.preExitPC (L.subBasePC + skel.qRetOff) L.resEntryPC
-        (hTgt _ (by omega)) (hTgt _ (by omega)) (fun t ht _ => hTgt t (by omega))
+        (hTgt _ (le_trans g.subBase (Nat.le_add_right _ _))) (hTgt _ g.resEntry) (fun t ht _ => hTgt t (le_trans g.preExit ht))
     · simp [ProgAllowed, InstrAllowed, pMd]
     · exact loadEmptyAtStageBankCode_progAllowed w j
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.resumeP hTgt (by omega) (by omega) (by omega) (by omega)
-    · simp [ProgAllowed, InstrAllowed, pF2, hTgt L.postZeroPC (by omega)]
-    · exact loadGQAtStageBankCode_progAllowed w j (L.postCheckPC + 2) (fun t ht _ => hTgt t (by omega))
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.handlePostP hTgt (by omega) (by omega) (by omega) (by omega)
-    · exact extractBoolBitCode_progAllowed (sBit j) L.childHaltPC rBit (hTgt _ (by omega))
-    · simp [ProgAllowed, InstrAllowed, pBit, hTgt L.loadFinPC (by omega), hTgt L.loadCDPC (by omega)]
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.resumeP hTgt g.resUnit g.resCall (le_trans g.subBase (Nat.le_add_right _ _)) g.abort
+    · simp [ProgAllowed, InstrAllowed, pF2, hTgt L.postZeroPC g.postZero]
+    · exact loadGQAtStageBankCode_progAllowed w j (L.postCheckPC + 2) (fun t ht _ => hTgt t (le_trans g.postCheck2 ht))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.handlePostP hTgt g.postUnit g.postCall (le_trans g.subBase (Nat.le_add_right _ _)) g.abort
+    · exact extractBoolBitCode_progAllowed (sBit j) L.childHaltPC rBit (hTgt _ (le_trans g.childHalt (Nat.le_add_right _ _)))
+    · simp [ProgAllowed, InstrAllowed, pBit, hTgt L.loadFinPC g.loadFin, hTgt L.loadCDPC g.loadCD]
     · exact loadBoolForStageCode_progAllowed w j
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.chDoneP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.chDoneP hTgt g.cdUnit g.cdCall g.loadFin g.abort
     · exact loadBoolForStageCode_progAllowed w j
-    · exact relocCallUnit_stage_progAllowed j hr₀ R.finishP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.finishP hTgt g.finUnit g.finCall g.topHDone g.abort
     all_goals first
       | exact coinQCallCode_progAllowed _ _ hRawTgt
-      | exact canonBoolHaltCode_progAllowed (r_A := r_A) w slotWords L.topHDonePC (hTgt _ (by omega))
+      | exact canonBoolHaltCode_progAllowed (r_A := r_A) w slotWords L.topHDonePC (hTgt _ (le_trans g.topHDone (Nat.le_add_right _ _)))
       | exact abortHaltCode_progAllowed w slotWords
   intro rc; unfold closeCoin2ProgBody
-  exact singleHub_isQueryBoundP_one S₀ hw1 (by rw [bootPreBody_length, hDispLen]; omega)
-    (bootPreBody_progAllowed w L.prolPC (by omega)) hPostAllow false rc
+  exact singleHub_isQueryBoundP_one S₀ hw1 (by rw [bootPreBody_length, hDispLen]; exact le_trans (by decide) g.abortGe20)
+    (bootPreBody_progAllowed w L.prolPC g.prol) hPostAllow false rc
 
 private theorem closeCoin2Layout_instrBits
     (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
@@ -5718,20 +5864,23 @@ private theorem closeCoin2Layout_instrBits
     subst hL; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨hcB, hpL, hsL, hsiL, hu0, hu1, hu2, hu3, hu4, hu5⟩ := hLF
   have hAllPC : L.abortPC + 15 < immCapC := by omega
-  have hEO := skel.hEntryOff; have hQO := skel.hQRetOff
+  have b := L.ltCap hAllPC
+  have hSubEntry : L.subBasePC + skel.entryOff < immCapC := lt_of_le_of_lt (Nat.add_le_add_left skel.hEntryOff _) (hsL ▸ b.subEnd)
+  have hSubQRet : L.subBasePC + skel.qRetOff < immCapC := lt_of_le_of_lt (Nat.add_le_add_left skel.hQRetOff _) (hsL ▸ b.subEnd)
   have h2_64_imm : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
-  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.AE.PE.hMidHubOff 14; omega) h2_64_imm
-  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.hRawHubOff 14; omega) h2_64_imm
+  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (lt_of_le_of_lt (CE.AE.PE.hMidHubOff 14).2 (by decide)) h2_64_imm
+  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (lt_of_le_of_lt (CE.hRawHubOff 14).2 (by decide)) h2_64_imm
   have hRetLen : retTargets.length = L.cBase + 6 := by rw [hretTargets]; simp [skel.hRetLen, prol.hRetLen, hcB]; omega
+  have hCF : L.cBase + 6 < 2 ^ 64 := hcB.symm ▸ hCallersFit
   have hRetAllSm : ∀ t ∈ retTargets, t < immCapC := fun t ht =>
-    topRetTargets_lt prol skel (by omega) (by omega) (fun t' ht' => by
-      have b0 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP
-      have b1 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.preUnitPC R.handlePreP
-      have b2 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.resUnitPC R.resumeP
-      have b3 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.postUnitPC R.handlePostP
-      have b4 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.cdUnitPC R.chDoneP
-      have b5 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht'; rcases ht' with rfl | rfl | rfl | rfl | rfl | rfl <;> omega)
+    topRetTargets_lt prol skel (hpL ▸ b.prolEnd) (hsL ▸ b.subEnd) (fun t' ht' => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht'; rcases ht' with rfl | rfl | rfl | rfl | rfl | rfl
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).2 (hu0 ▸ b.initUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.preUnitPC R.handlePreP).2 (hu1 ▸ b.preUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.resUnitPC R.resumeP).2 (hu2 ▸ b.resUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.postUnitPC R.handlePostP).2 (hu3 ▸ b.postUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.cdUnitPC R.chDoneP).2 (hu4 ▸ b.cdUnitEnd)
+      · exact lt_of_le_of_lt (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).2 (hu5 ▸ b.finUnitEnd))
       t (hretTargets ▸ ht)
   obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
       L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.preUnitPC L.preExitPC
@@ -5754,36 +5903,39 @@ private theorem closeCoin2Layout_instrBits
   have rsMd : RegSmall (sMode (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
   have sPfx := topPrefix_sum_le (q_prim := q_prim) (q_chal := 0) (prolPC := L.prolPC) (nextPC := L.entryPC)
-    (afterDPC := 14) (abortPC := L.abortPC) (retTargets := retTargets) G_geom prol (by decide) (by decide) (by omega) (by omega) (by omega) hRetAllSm (by omega) (by omega)
+    (afterDPC := 14) (abortPC := L.abortPC) (retTargets := retTargets) G_geom prol rfl (by decide)
+    b.prol b.abort (hRetLen.symm ▸ hCF) hRetAllSm (hpL ▸ b.prolEnd10) b.entry
   have sIn := stageIn_with_consts_sum_le (r_A := r_A) (basePC := L.entryPC + 3) j G_geom inMode
     [ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0 ]
-    (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, S.hQFuel1Small, S.hQFuel2Small, c0]) (by omega) S.hInSmall
-  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := L.initUnitPC) (callPC := L.initCallPC) (exitPC := L.subBasePC + skel.entryOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sSkel := skel.hInstrBits L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC (by omega) (by omega) (by omega) hMidSm (by omega)
+    (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, S.hQFuel1Small, S.hQFuel2Small, c0]) (hsiL ▸ b.stgInEnd) S.hInSmall
+  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := L.initUnitPC) (callPC := L.initCallPC) (exitPC := L.subBasePC + skel.entryOff) (abortPC := L.abortPC) (hu0 ▸ b.initUnitEnd) b.initCall hSubEntry b.abort
+  have sSkel := skel.hInstrBits L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC (hsL ▸ b.subEnd10) b.handleEntry b.childHalt hMidSm b.abort
   have sHE := loadGQ_with_hdr_sum_le (r_A := r_A) (basePC := L.handleEntryPC + 3) j G_geom
     [ .branch (.eq (sMode j) regOne) L.postCheckPC, .branch (.eq (sFuel1 j) regZero) L.preZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, rsMd, show L.postCheckPC < immCapC by omega, show L.preZeroPC < immCapC by omega]) (by omega)
-  have sUPre := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePreP (unitPC := L.preUnitPC) (callPC := L.preCallPC) (exitPC := L.preExitPC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sPEx := ramInstrBits_sum_le_of_progSmallC (preExitCode_progSmallC (r_A := r_A) j L.preExitPC (L.subBasePC + skel.qRetOff) L.resEntryPC G_geom (by omega) (by omega) (by omega))
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, rsMd, b.postCheck, b.preZero]) b.handleEntry33
+  have sUPre := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePreP (unitPC := L.preUnitPC) (callPC := L.preCallPC) (exitPC := L.preExitPC) (abortPC := L.abortPC) (hu1 ▸ b.preUnitEnd) b.preCall b.preExit b.abort
+  have sPEx := ramInstrBits_sum_le_of_progSmallC (preExitCode_progSmallC (r_A := r_A) j L.preExitPC (L.subBasePC + skel.qRetOff) L.resEntryPC G_geom b.preExit36 hSubQRet b.resEntry)
   have sRsE := ramInstrBits_sum_le_of_progSmallC (progSmallC_append (p₁ := [ .const (sMode (r_A := r_A) j) 1 ]) (p₂ := loadEmptyAtStageBankCode w j) (by simp [ProgSmallC, InstrSmallC, rsMd, c1]) (loadEmptyAtStageBankCode_progSmallC j G_geom))
-  have sURes := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.resumeP (unitPC := L.resUnitPC) (callPC := L.resCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sURes := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.resumeP (unitPC := L.resUnitPC) (callPC := L.resCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (hu2 ▸ b.resUnitEnd) b.resCall hSubQRet b.abort
   have sPoC := loadGQ_with_hdr_sum_le (r_A := r_A) (basePC := L.postCheckPC + 2) j G_geom
     [ .branch (.eq (sFuel2 j) regZero) L.postZeroPC, .bin .sub (sFuel2 j) (sFuel2 j) regOne ]
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF2, show L.postZeroPC < immCapC by omega]) (by omega)
-  have sUPost := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePostP (unitPC := L.postUnitPC) (callPC := L.postCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF2, b.postZero]) b.postCheck32
+  have sUPost := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePostP (unitPC := L.postUnitPC) (callPC := L.postCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (hu3 ▸ b.postUnitEnd) b.postCall hSubQRet b.abort
   have sCH := extractBool_with_tail_sum_le (r_A := r_A) (basePC := L.childHaltPC) j
     [ .branch (.eq (sMode j) regOne) L.loadFinPC, .jump L.loadCDPC, .const (sBit j) 0, .jump L.loadFinPC, .const (sBit j) 0 ]
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsMd, rsBit, show L.loadFinPC < immCapC by omega, show L.loadCDPC < immCapC by omega, c0]) (by omega)
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsMd, rsBit, b.loadFin, b.loadCD, c0]) b.childHalt6
   have sLB := ramInstrBits_sum_le_of_progSmallC (loadBoolForStageCode_progSmallC (r_A := r_A) j G_geom)
-  have sUCD := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.chDoneP (unitPC := L.cdUnitPC) (callPC := L.cdCallPC) (exitPC := L.loadFinPC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := L.finUnitPC) (callPC := L.finCallPC) (exitPC := L.topHDonePC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sUCD := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.chDoneP (unitPC := L.cdUnitPC) (callPC := L.cdCallPC) (exitPC := L.loadFinPC) (abortPC := L.abortPC) (hu4 ▸ b.cdUnitEnd) b.cdCall b.loadFin b.abort
+  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := L.finUnitPC) (callPC := L.finCallPC) (exitPC := L.topHDonePC) (abortPC := L.abortPC) (hu5 ▸ b.finUnitEnd) b.finCall b.topHDone b.abort
+  have hCk := fun (k : ℕ) (hk : k ≤ 6) =>
+    lt_of_lt_of_le (lt_of_le_of_lt (Nat.add_le_add_left hk L.cBase) hCF) h2_64_imm
   have sCalls : ((coinQCallCode (r_A := r_A) (L.cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 1) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 2) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 3) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 4) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 5) (CE.rawPrimHubPC 14)).map ramInstrBits).sum ≤ 500 * 12 := by
     have hA := coinQCalls3_sum_le (r_A := r_A) (c0 := L.cBase + 0) (c1 := L.cBase + 1) (c2 := L.cBase + 2) (rawPC := CE.rawPrimHubPC 14)
-      (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm
+      (hCk 0 (by decide)) (hCk 1 (by decide)) (hCk 2 (by decide)) hRawSm
     have hB := coinQCalls3_sum_le (r_A := r_A) (c0 := L.cBase + 3) (c1 := L.cBase + 4) (c2 := L.cBase + 5) (rawPC := CE.rawPrimHubPC 14)
-      (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm
+      (hCk 3 (by decide)) (hCk 4 (by decide)) (hCk 5 (by decide)) hRawSm
     simp only [List.map_append, List.sum_append] at hA hB ⊢; omega
-  have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := L.topHDonePC) G_geom (by omega)
+  have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := L.topHDonePC) G_geom b.topHDone8
   simp only [List.length_append, preExitCode_length, loadEmptyAtStageBankCode_length, loadBoolForStageCode_length,
     List.length_cons, List.length_nil] at sIn sHE sPEx sRsE sPoC sCH sLB
   have hMapSum : (p.map ramInstrBits).sum ≤
@@ -5798,7 +5950,7 @@ private theorem closeCoin2Layout_instrBits
     simp only [List.map_append, List.sum_append, hDispLen] at sPfx sIn sHE sRsE sPoC sCH sCalls sEnd ⊢
     rw [hRetLen] at sPfx; omega
   rw [← hpDef]
-  exact le_trans (ramProgramBits_linkRegs_le (by omega : p.length < immCapC) hMapSum)
+  exact le_trans (ramProgramBits_linkRegs_le (hpLen.symm ▸ b.abort3) hMapSum)
     (by dsimp only [D_linked]; clear * - hcB; omega)
 
 private def coin2ParentInv (j : Fin 8) (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)

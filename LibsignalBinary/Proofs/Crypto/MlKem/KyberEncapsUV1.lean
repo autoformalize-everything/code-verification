@@ -114,50 +114,155 @@ theorem sp_off_add (spF : BitVec 64) (a b c : Nat) (h : a + b = c := by rfl) :
 
 /-! ## 2. Sub-Slices & Leaf Steppers for One `ser11` Row (`+0x839c .. +0x8670`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def encUV1Win : List (BitVec 8) := kyber_slice_bytes%
+  rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
+  0x839c 0x2f4
+
+private theorem encUV1Win_eq :
+    encUV1Win = (kyberEncapsNeonAtom.bytes.drop 0x839c).take 0x2f4 :=
+  fast_slice_eq rfl rfl
+
+private theorem encUV1Win_len : encUV1Win.length = 0x2f4 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem encUV1_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x839c ≤ start := by decide)
+    (hbnd : start - 0x839c + len ≤ 0x2f4 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x839c) encUV1Win)).isSome = true := by rfl) :
+    sub = (kyberEncapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := encUV1Win) (start := start - 0x839c) (len := len) hlen hm
+  rw [encUV1Win_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x839c + (start - 0x839c) = start by omega] at hsub
+  exact hsub
+
+private theorem encUV1_word_eq_head {off : Nat}
+    (hge : 0x839c ≤ off := by decide)
+    (hbnd : off - 0x839c + 4 ≤ 0x2f4 := by decide) :
+    word32OfBytesLE kyberEncapsNeonAtom.bytes off =
+      AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x839c) encUV1Win) := by
+  have htake := encUV1_slice_eq (sub := (encUV1Win.drop (off - 0x839c)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, encUV1Win_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((encUV1Win.drop (off - 0x839c)).take 4) ((encUV1Win.drop (off - 0x839c)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      word32OfBytesLE xs k = word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw kyberEncapsNeonAtom.bytes off, ← htake, ← hw encUV1Win (off - 0x839c),
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+
+private theorem encUV1_word_eq {off : Nat} {w : BitVec 32}
+    (hge : 0x839c ≤ off := by decide)
+    (hbnd : off - 0x839c + 4 ≤ 0x2f4 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x839c) encUV1Win) = w := by rfl) :
+    word32OfBytesLE kyberEncapsNeonAtom.bytes off = w :=
+  (encUV1_word_eq_head hge hbnd).trans h
+
+private theorem encUV1_call26_word {off : Nat}
+    (hge : 0x839c ≤ off := by decide)
+    (hbnd : off - 0x839c + 4 ≤ 0x2f4 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x839c) encUV1Win) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    word32OfBytesLE kyberEncapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [encUV1_word_eq_head hge hbnd]; exact h
+
 private def encSer11Pre0Bytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x839c 0x14
+
+private theorem encSer11Pre0Bytes_eq :
+    encSer11Pre0Bytes = (kyberEncapsNeonAtom.bytes.drop 0x839c).take 0x14 :=
+  encUV1_slice_eq
 
 private def encSer11Pre1Bytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x83b4 0x14
 
+private theorem encSer11Pre1Bytes_eq :
+    encSer11Pre1Bytes = (kyberEncapsNeonAtom.bytes.drop 0x83b4).take 0x14 :=
+  encUV1_slice_eq
+
 private def encSer11Pre2Bytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x83cc 0x10
+
+private theorem encSer11Pre2Bytes_eq :
+    encSer11Pre2Bytes = (kyberEncapsNeonAtom.bytes.drop 0x83cc).take 0x10 :=
+  encUV1_slice_eq
 
 private def encSer11MulCmpBytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x83e0 0x08
 
+private theorem encSer11MulCmpBytes_eq :
+    encSer11MulCmpBytes = (kyberEncapsNeonAtom.bytes.drop 0x83e0).take 0x08 :=
+  encUV1_slice_eq
+
 private def encSer11LoopPrepBytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x83ec 0x74
+
+private theorem encSer11LoopPrepBytes_eq :
+    encSer11LoopPrepBytes = (kyberEncapsNeonAtom.bytes.drop 0x83ec).take 0x74 :=
+  encUV1_slice_eq
 
 private def encSer11Post0Bytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x863c 0x14
 
+private theorem encSer11Post0Bytes_eq :
+    encSer11Post0Bytes = (kyberEncapsNeonAtom.bytes.drop 0x863c).take 0x14 :=
+  encUV1_slice_eq
+
 private def encSer11Post1Bytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x8654 0x10
+
+private theorem encSer11Post1Bytes_eq :
+    encSer11Post1Bytes = (kyberEncapsNeonAtom.bytes.drop 0x8654).take 0x10 :=
+  encUV1_slice_eq
 
 private def encSer11CmpBytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x8668 0x04
 
+private theorem encSer11CmpBytes_eq :
+    encSer11CmpBytes = (kyberEncapsNeonAtom.bytes.drop 0x8668).take 0x04 :=
+  encUV1_slice_eq
+
 private def encRCopyPrepBytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0x8670 0x1c
 
-private theorem enc_w83e8 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x83e8 = 0x54014a00#32 := by
-  decide +kernel
+private theorem encRCopyPrepBytes_eq :
+    encRCopyPrepBytes = (kyberEncapsNeonAtom.bytes.drop 0x8670).take 0x1c :=
+  encUV1_slice_eq
+
+private theorem enc_w83e8 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x83e8 = 0x54014a00#32 :=
+  encUV1_word_eq
 
 private theorem enc_rel83e8 : relocSiteAt kyberEncapsNeonAtom.relocs 0x83e8 = none := by
   decide +kernel
 
-private theorem enc_w866c : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x866c = 0x54ffe981#32 := by
-  decide +kernel
+private theorem enc_w866c : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x866c = 0x54ffe981#32 :=
+  encUV1_word_eq
 
 private theorem enc_rel866c : relocSiteAt kyberEncapsNeonAtom.relocs 0x866c = none := by
   decide +kernel
@@ -187,7 +292,7 @@ private theorem step_ser11_pre0 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   rcases (show row = 0 ∨ row = 1 ∨ row = 2 ∨ row = 3 by omega) with rfl | rfl | rfl | rfl
   all_goals
     dsimp only [Nat.reduceAdd, Nat.reduceMul, BitVec.ofNat_eq_ofNat] at hcont ⊢
-    refine enter_enc_subAtom 5311 0x839c 0x14 encSer11Pre0Bytes ?_
+    refine enter_enc_subAtom 5311 0x839c 0x14 encSer11Pre0Bytes (hbs := encSer11Pre0Bytes_eq) ?_
     ntt768_chunk_steps to 0x14
     refine exit_enc_subAtom 5311 0x839c 0x14 0x83b0 encSer11Pre0Bytes rfl ?_
     simp only [hadd_norm, BitVec.add_assoc]
@@ -204,7 +309,7 @@ private theorem step_ser11_pre1 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   have hadd_norm : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp ⊢; subst rsp
-  refine enter_enc_subAtom 5312 0x83b4 0x14 encSer11Pre1Bytes ?_
+  refine enter_enc_subAtom 5312 0x83b4 0x14 encSer11Pre1Bytes (hbs := encSer11Pre1Bytes_eq) ?_
   ntt768_chunk_steps to 0x14
   refine exit_enc_subAtom 5312 0x83b4 0x14 0x83c8 encSer11Pre1Bytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc]
@@ -221,7 +326,7 @@ private theorem step_ser11_pre2 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   have hadd_norm : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, x24, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp hx24 ⊢; subst rsp x24
-  refine enter_enc_subAtom 5313 0x83cc 0x10 encSer11Pre2Bytes ?_
+  refine enter_enc_subAtom 5313 0x83cc 0x10 encSer11Pre2Bytes (hbs := encSer11Pre2Bytes_eq) ?_
   ntt768_chunk_steps to 0x10
   refine exit_enc_subAtom 5313 0x83cc 0x10 0x83dc encSer11Pre2Bytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc]
@@ -240,7 +345,7 @@ private theorem step_ser11_mul_beq {onExit : ProcessOutcome → Prop} {pl : Link
   rcases (show row = 0 ∨ row = 1 ∨ row = 2 ∨ row = 3 by omega) with rfl | rfl | rfl | rfl
   all_goals
     dsimp only [Nat.reduceMul, BitVec.ofNat_eq_ofNat] at hcont ⊢
-    refine enter_enc_subAtom 5314 0x83e0 0x08 encSer11MulCmpBytes ?_; ntt768_chunk_steps to 0x08
+    refine enter_enc_subAtom 5314 0x83e0 0x08 encSer11MulCmpBytes (hbs := encSer11MulCmpBytes_eq) ?_; ntt768_chunk_steps to 0x08
     refine exit_enc_subAtom 5314 0x83e0 0x08 0x83e8 encSer11MulCmpBytes rfl ?_
     refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ regsOwn _ ∗ R) (by sep_cancel) ?_
     refine step_atom_pure_noReloc (atom := kyberEncapsNeonAtom) (off := 0x83e8)
@@ -270,7 +375,7 @@ private theorem step_ser11_loop_prep {onExit : ProcessOutcome → Prop} {pl : Li
   rw [ptsToUninit_eq_uninitSlots spF 0x7e50 16 22 (by decide)]
   dsimp only [ser11ConstSpills, uninitSlots, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   cases rb; rename_i simd; cases simd; dsimp only at hrsp hx22 ⊢; cases hrsp; cases hx22
-  refine enter_enc_subAtom 5315 0x83ec 0x74 encSer11LoopPrepBytes ?_; ntt768_chunk_steps to 0x74
+  refine enter_enc_subAtom 5315 0x83ec 0x74 encSer11LoopPrepBytes (hbs := encSer11LoopPrepBytes_eq) ?_; ntt768_chunk_steps to 0x74
   refine exit_enc_subAtom 5315 0x83ec 0x74 0x8460 encSer11LoopPrepBytes rfl ?_
   simp only [hadd_norm]
   have hz22 := zeroSlots16_eq_ptsTo_replicate spF 0x7e50 22
@@ -295,7 +400,7 @@ private theorem step_ser11_post0 {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ R) post := by
   have hadd_norm : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   cases rb; rename_i simd; cases simd; dsimp only at hrsp ⊢; cases hrsp
-  refine enter_enc_subAtom 5316 0x863c 0x14 encSer11Post0Bytes ?_; ntt768_chunk_steps to 0x14
+  refine enter_enc_subAtom 5316 0x863c 0x14 encSer11Post0Bytes (hbs := encSer11Post0Bytes_eq) ?_; ntt768_chunk_steps to 0x14
   refine exit_enc_subAtom 5316 0x863c 0x14 0x8650 encSer11Post0Bytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc]; exact Reaches.mono_pre (by sep_perm) hcont
 
@@ -314,7 +419,7 @@ private theorem step_ser11_post1 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   rcases (show row = 0 ∨ row = 1 ∨ row = 2 ∨ row = 3 by omega) with rfl | rfl | rfl | rfl
   all_goals
     dsimp only [Nat.reduceAdd, Nat.reduceMul, BitVec.ofNat_eq_ofNat] at hcont ⊢
-    refine enter_enc_subAtom 5317 0x8654 0x10 encSer11Post1Bytes ?_; ntt768_chunk_steps to 0x10
+    refine enter_enc_subAtom 5317 0x8654 0x10 encSer11Post1Bytes (hbs := encSer11Post1Bytes_eq) ?_; ntt768_chunk_steps to 0x10
     refine exit_enc_subAtom 5317 0x8654 0x10 0x8664 encSer11Post1Bytes rfl ?_
     simp only [hadd_norm, BitVec.add_assoc]; exact Reaches.mono_pre (by sep_perm) hcont
 
@@ -329,7 +434,7 @@ private theorem step_ser11_cmp_bne {onExit : ProcessOutcome → Prop} {pl : Link
     Reaches onExit (pl.atomAddr kyberEncapsNeonAtom.id + 0x8668#64)
       (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ R) post := by
   cases rb; rename_i simd; cases simd; dsimp only at hx23 ⊢; cases hx23
-  refine enter_enc_subAtom 5318 0x8668 0x04 encSer11CmpBytes ?_; ntt768_chunk_steps to 0x04
+  refine enter_enc_subAtom 5318 0x8668 0x04 encSer11CmpBytes (hbs := encSer11CmpBytes_eq) ?_; ntt768_chunk_steps to 0x04
   refine exit_enc_subAtom 5318 0x8668 0x04 0x866c encSer11CmpBytes rfl ?_
   simp only [MachineRegs.readReg64, MachineRegs.readGpr, BitVec.toNat_ofNat]
   refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ regsOwn _ ∗ R) (by sep_cancel) ?_
@@ -378,7 +483,7 @@ private theorem step_r_copy_prep {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ R) post := by
   have hadd_norm : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   cases rb; rename_i simd; cases simd; dsimp only at hrsp ⊢; cases hrsp
-  refine enter_enc_subAtom 5319 0x8670 0x1c encRCopyPrepBytes ?_; ntt768_chunk_steps to 0x1c
+  refine enter_enc_subAtom 5319 0x8670 0x1c encRCopyPrepBytes (hbs := encRCopyPrepBytes_eq) ?_; ntt768_chunk_steps to 0x1c
   refine exit_enc_subAtom 5319 0x8670 0x1c 0x868c encRCopyPrepBytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc]; exact Reaches.mono_pre (by sep_perm) hcont
 
@@ -469,7 +574,7 @@ private theorem step_enc_ser11_row {onExit : ProcessOutcome → Prop} {pl : Link
     (by sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x83b0 0x83b4 512 _ hsp_al hrsp rfl rfl rfl
     (by decide) (by decide) hu_len (spF_off_bnd hsp_va 0x70e8 512) hu_src_va
-    (hcont := fun rb1 hcs1 _ hsimd1 => ?_)
+    (hw0 := encUV1_call26_word) (hcont := fun rb1 hcs1 _ hsimd1 => ?_)
   have hm70e0 := ptsTo_hdr8_merge spF 0x70e0 0x70e8 rfl hhdr hu_len
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗
@@ -485,7 +590,7 @@ private theorem step_enc_ser11_row {onExit : ProcessOutcome → Prop} {pl : Link
     (by sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x83c8 0x83cc 520 _ hsp_al (hcs1.sp_eq.trans hrsp) rfl rfl rfl
     (by decide) (by decide) h520_len (spF_off_bnd hsp_va 0x7ae0 520) (spF_off_bnd hsp_va 0x70e0 520)
-    (hcont := fun rb2 hcs2 _ hsimd2 => ?_)
+    (hw0 := encUV1_call26_word) (hcont := fun rb2 hcs2 _ hsimd2 => ?_)
   have hm7ae0 := (ptsTo_hdr8_merge spF 0x7ae0 0x7ae8 rfl hhdr hu_len).symm
   rw [hm7ae0]
   refine Reaches.mono_pre (P' := ptsTo (spF + 0x70e0#64) .full (hdrBs ++ poly16Bytes u) ∗ _)
@@ -504,7 +609,7 @@ private theorem step_enc_ser11_row {onExit : ProcessOutcome → Prop} {pl : Link
     (by sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x83dc 0x83e0 512 _ hsp_al hrsp2 rfl rfl rfl
     (by decide) (by decide) hu_len (spF_off_bnd hsp_va 0x70e0 512) (spF_off_bnd hsp_va 0x7ae8 512)
-    (hcont := fun rb3 hcs3 _ hsimd3 => ?_)
+    (hw0 := encUV1_call26_word) (hcont := fun rb3 hcs3 _ hsimd3 => ?_)
   have hm7ae0_back := ptsTo_hdr8_merge spF 0x7ae0 0x7ae8 rfl hhdr hu_len
   refine Reaches.mono_pre
     (P' := (ptsTo (spF + 0x7ae0#64) .full hdrBs ∗ ptsTo (spF + 0x7ae8#64) .full (poly16Bytes u)) ∗ _)
@@ -545,7 +650,7 @@ private theorem step_enc_ser11_row {onExit : ProcessOutcome → Prop} {pl : Link
     (by sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x8650 0x8654 352 _ hsp_al hrsp5 rfl rfl rfl
     (by decide) (by decide) hc_len (spF_off_bnd hsp_va 0x7cf0 352) (spF_off_bnd hsp_va 0x7e50 352)
-    (hcont := fun rb6 hcs6 _ hsimd6 => ?_)
+    (hw0 := encUV1_call26_word) (hcont := fun rb6 hcs6 _ hsimd6 => ?_)
   refine Reaches.mono_pre (P' := ptsTo (spF + 0x7e50#64) .full (compressAndEncode 11 uSpec) ∗ _)
     (by sep_cancel; exact Entails.refl _)
     (forget_ptsTo_at (addr := spF + 0x7e50#64) (bs := compressAndEncode 11 uSpec) ?_)
@@ -564,7 +669,7 @@ private theorem step_enc_ser11_row {onExit : ProcessOutcome → Prop} {pl : Link
     (by sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x8664 0x8668 352 _ hsp_al hrsp6 rfl rfl rfl
     (by decide) (by decide) hc_len hdst_va (spF_off_bnd hsp_va 0x7cf0 352)
-    (hcont := fun rb7 hcs7 _ hsimd7 => ?_)
+    (hw0 := encUV1_call26_word) (hcont := fun rb7 hcs7 _ hsimd7 => ?_)
   refine Reaches.mono_pre (P' := ptsTo (spF + 0x7cf0#64) .full (compressAndEncode 11 uSpec) ∗ _)
     (by sep_cancel; exact Entails.refl _)
     (forget_ptsTo_at (addr := spF + 0x7cf0#64) (bs := compressAndEncode 11 uSpec) ?_)
@@ -775,7 +880,7 @@ theorem step_enc_ser11_and_copy_r {onExit : ProcessOutcome → Prop} {pl : LinkP
     (by rw [← hr_src]; sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x868c 0x8690 2048 _ hsp_al hrsp4 rfl rfl rfl
     (by decide) (by decide) hrAll_len (spF_off_bnd hsp_va 0x3250 2048) (spF_off_bnd hsp_va 0x60c0 2048)
-    (hcont := fun rbOut hcsO _ _ => ?_)
+    (hw0 := encUV1_call26_word) (hcont := fun rbOut hcsO _ _ => ?_)
   rw [hr_dst, hr_src.symm]
   exact Reaches.mono_pre (by sep_perm)
     (hcont rbOut (hcsO.sp_eq.trans hrsp4) (hcsO.x19_eq.trans hx19_4)

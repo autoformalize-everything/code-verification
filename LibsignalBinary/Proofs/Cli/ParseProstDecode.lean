@@ -94,6 +94,7 @@ open LibsignalBinary.Generated.Cli (
 
 abbrev cliSignedPreKeyDecodeAtom :=
   rINvYNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage27SignedPreKeyRecordStructureNtNtCslxaXlBbp2xk_5prost7message7Message6decodeRShECs1I412x8Eqqt_13libsignal_cliAtom
+#derive_code_word_tree cliSignedPreKeyDecodeAtom
 
 abbrev cliDecodeKyberPreKeyAtom :=
   rNvNtCs1I412x8Eqqt_13libsignal_cli6stores20decode_kyber_pre_keyAtom

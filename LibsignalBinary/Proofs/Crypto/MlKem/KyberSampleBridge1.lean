@@ -32,12 +32,19 @@ open AtomSep (
   SepProp Entails codeAt
   sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
 )
+open AtomSep.Process (
+  withNat withNat_eq fastLenBytes fastLenBytes_eq_length
+  fastDropBytes fastDropBytes_eq_drop fastMatchBytes fastMatchBytes_sound
+)
 open AtomSep.ObjLink (
   AtomId TargetRef RelocSite CodeAtom ObjDataAtom LinkPlacement
   CodeAtomLoaded RODataAtomLoaded
   codeAt_subslice codeAtomRealizesSlice codeAtomRealizesWords
   dataAtomRealizesSlice dataAtomRealizesBytes
   relocSiteAt relaxableAdrpAddAt relaxableGotPairAt relaxableTlsIePairAt singleRelocRealizesWord
+  relaxableAdrpAddAt_mem relaxableGotPairAt_mem
+  headWord4 headWord4_drop
+  fastRelaxableAdrpAddOpt fastRelaxableGotPairOpt fastRelaxableTlsIePairOpt
 )
 
 /-! ## 1. Shifted `LinkPlacement` & Computable Relocated Sub-Atom Checker -/
@@ -119,61 +126,98 @@ private theorem singleRelocRealizesWord_shift {atom subAtom : CodeAtom} {pl : Li
   simp only [shiftAtomPl_resolveTarget r.addend ht, hpc, huw, shiftAtomPl_veneerAt_self]
   rfl
 
-@[expose] def subAtomWindowWordsOk (atom subAtom : CodeAtom) (startOff : Nat) : Nat → Nat → Bool
-  | 0, _ => true
-  | 1, subOff =>
-    let pOff := startOff + subOff
-    (relaxableAdrpAddAt atom pOff).isNone &&
-    (relaxableGotPairAt atom pOff).isNone &&
-    (relaxableTlsIePairAt atom pOff).isNone &&
-    relocSiteAt subAtom.relocs subOff == shiftRelocOpt startOff (relocSiteAt atom.relocs pOff) &&
-    (match relocSiteAt atom.relocs pOff with
-     | none => true
-     | some r => targetNotId subAtom.id r.target)
-  | k' + 2, subOff =>
-    let pOff := startOff + subOff
-    match relaxableAdrpAddAt subAtom subOff, relaxableAdrpAddAt atom pOff with
-    | some (rdS, rS), some (rdP, rP) =>
-      rdS == rdP && rS == { rP with offset := rP.offset - startOff } &&
-      targetNotId subAtom.id rP.target &&
-      subAtomWindowWordsOk atom subAtom startOff k' (subOff + 8)
-    | none, none =>
-      match relaxableGotPairAt subAtom subOff, relaxableGotPairAt atom pOff with
-      | some (rdS, rS), some (rdP, rP) =>
-        rdS == rdP && rS == { rP with offset := rP.offset - startOff } &&
-        targetNotId subAtom.id rP.target &&
-        subAtomWindowWordsOk atom subAtom startOff k' (subOff + 8)
-      | none, none =>
-        match relaxableTlsIePairAt subAtom subOff, relaxableTlsIePairAt atom pOff with
-        | some (rdS, rS), some (rdP, rP) =>
-          rdS == rdP && rS == { rP with offset := rP.offset - startOff } &&
-          targetNotId subAtom.id rP.target &&
-          subAtomWindowWordsOk atom subAtom startOff k' (subOff + 8)
-        | none, none =>
-          relocSiteAt subAtom.relocs subOff == shiftRelocOpt startOff (relocSiteAt atom.relocs pOff) &&
-          (match relocSiteAt atom.relocs pOff with
-           | none => true
-           | some r => targetNotId subAtom.id r.target) &&
-          subAtomWindowWordsOk atom subAtom startOff (k' + 1) (subOff + 4)
-        | _, _ => false
-      | _, _ => false
-    | _, _ => false
-termination_by structural m => m
+@[expose] def findRelocAt (off : Nat) : List RelocSite → Option RelocSite
+  | [] => none
+  | r :: rs => if Nat.beq r.offset off then some r else findRelocAt off rs
 
-@[expose] def checkSubCodeAtom (atom subAtom : CodeAtom) (startOff : Nat) : Bool :=
-  let len := subAtom.bytes.length
-  Nat.max atom.align 4 % 4 == 0 &&
-  subAtom.align == 4 &&
-  startOff % 4 == 0 &&
-  len % 4 == 0 &&
-  decide (startOff + len ≤ atom.bytes.length) &&
-  subAtom.bytes == (atom.bytes.drop startOff).take len &&
-  subAtom.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ len)) &&
-  (!decide (4 ≤ startOff) ||
-    ((relaxableAdrpAddAt atom (startOff - 4)).isNone &&
-     (relaxableGotPairAt atom (startOff - 4)).isNone &&
-     (relaxableTlsIePairAt atom (startOff - 4)).isNone)) &&
-  subAtomWindowWordsOk atom subAtom startOff (len / 4) 0
+@[expose] def isRelaxablePairFirstKind : Arm64.Obj.RelocKind → Bool
+  | .adrpHi21 | .adrGotPage | .tlsieAdrGottprelPage21 => true
+  | _ => false
+
+@[expose] noncomputable def noRelaxablePairAtFast (relocs : List RelocSite) (off : Nat)
+    (getWords : Unit → BitVec 32 × BitVec 32) : Bool :=
+  match findRelocAt off relocs with
+  | none => true
+  | some r1 =>
+    if !isRelaxablePairFirstKind r1.kind then true
+    else
+      match findRelocAt (off + 4) relocs with
+      | none => true
+      | some r2 =>
+        let (w0, w1) := getWords ()
+        (fastRelaxableAdrpAddOpt (some r1) (some r2) w0 w1).isNone &&
+        (fastRelaxableGotPairOpt (some r1) (some r2) w0 w1).isNone &&
+        (fastRelaxableTlsIePairOpt (some r1) (some r2) w0 w1).isNone
+
+@[expose] def checkSubRelocsWf (subId : AtomId) (len : Nat) : List RelocSite → Bool
+  | [] => true
+  | r :: rs =>
+    Nat.beq (r.offset % 4) 0 &&
+    Nat.ble (r.offset + 4) len &&
+    targetNotId subId r.target &&
+    checkSubRelocsWf subId len rs
+
+@[expose] def extractWindowRelocs (startOff endOff : Nat) : List RelocSite → List RelocSite
+  | [] => []
+  | r :: rs =>
+    if Nat.ble startOff r.offset && Nat.blt r.offset endOff then
+      { r with offset := r.offset - startOff } :: extractWindowRelocs startOff endOff rs
+    else
+      extractWindowRelocs startOff endOff rs
+
+@[expose] def matchWindowRelocs (startOff endOff : Nat) :
+    List RelocSite → List RelocSite → Bool
+  | [], [] => true
+  | [], _ :: _ => false
+  | r :: rs, sub =>
+    if Nat.ble startOff r.offset && Nat.blt r.offset endOff then
+      match sub with
+      | [] => false
+      | s :: ss =>
+        Nat.beq s.offset (r.offset - startOff) &&
+        (s.kind == r.kind) &&
+        (s.target == r.target) &&
+        (s.addend == r.addend) &&
+        matchWindowRelocs startOff endOff rs ss
+    else
+      matchWindowRelocs startOff endOff rs sub
+
+@[expose] def relocsWindowAgree (startOff endOff : Nat)
+    (parentRelocs subRelocs : List RelocSite) : Bool :=
+  matchWindowRelocs startOff endOff parentRelocs subRelocs ||
+  let w := extractWindowRelocs startOff endOff parentRelocs
+  w.all (fun r => findRelocAt r.offset subRelocs == findRelocAt r.offset w) &&
+  subRelocs.all (fun r => findRelocAt r.offset subRelocs == findRelocAt r.offset w)
+
+@[expose] noncomputable def checkSubBytesAndEnd (atom subAtom : CodeAtom) (len endOff : Nat)
+    (tail0 : List (BitVec 8)) : Bool :=
+  match fastMatchBytes subAtom.bytes tail0 with
+  | none => false
+  | some rest =>
+    if Nat.beq len 0 then true
+    else
+      noRelaxablePairAtFast atom.relocs (endOff - 4) fun () =>
+        (headWord4 (fastDropBytes (len - 4) subAtom.bytes), headWord4 rest)
+
+@[expose] noncomputable def checkSubCodeAtom (atom subAtom : CodeAtom) (startOff : Nat) : Bool :=
+  withNat (fastLenBytes subAtom.bytes) fun len =>
+  if !(Nat.beq (Nat.max atom.align 4 % 4) 0 &&
+       Nat.beq subAtom.align 4 &&
+       Nat.beq (startOff % 4) 0 &&
+       Nat.beq (len % 4) 0) then false
+  else
+    withNat (startOff + len) fun endOff =>
+    if !checkSubRelocsWf subAtom.id len subAtom.relocs then false
+    else if !relocsWindowAgree startOff endOff atom.relocs subAtom.relocs then false
+    else if Nat.beq startOff 0 then
+      checkSubBytesAndEnd atom subAtom len endOff atom.bytes
+    else
+      match fastDropBytes (startOff - 4) atom.bytes with
+      | b0 :: b1 :: b2 :: b3 :: tail0 =>
+        if !noRelaxablePairAtFast atom.relocs (startOff - 4) (fun () =>
+            (headWord4 [b0, b1, b2, b3], headWord4 tail0)) then false
+        else checkSubBytesAndEnd atom subAtom len endOff tail0
+      | _ => false
 
 private theorem getD_take {α : Type} {xs : List α} {n i : Nat} (d : α) (hi : i < n) :
     (xs.take n).getD i d = xs.getD i d := by
@@ -184,6 +228,319 @@ private theorem word32OfBytesLE_take (bs : List (BitVec 8)) {n off : Nat} (h : o
   unfold word32OfBytesLE
   rw [getD_take 0#8 (by omega), getD_take 0#8 (by omega),
       getD_take 0#8 (by omega), getD_take 0#8 (by omega)]
+
+private theorem headWord4_cons4 (b0 b1 b2 b3 : BitVec 8) (tail : List (BitVec 8)) :
+    headWord4 [b0, b1, b2, b3] = headWord4 (b0 :: b1 :: b2 :: b3 :: tail) := rfl
+
+private theorem findRelocAt_eq (off : Nat) : ∀ rs : List RelocSite,
+    findRelocAt off rs = relocSiteAt rs off
+  | [] => rfl
+  | r :: rs => by
+    unfold findRelocAt relocSiteAt List.find?
+    have hbeq : Nat.beq r.offset off = (r.offset == off) := rfl
+    rw [hbeq]
+    cases r.offset == off with
+    | true => rfl
+    | false => exact findRelocAt_eq off rs
+
+private theorem fastRelaxableAdrpAddOpt_eq_at (atom : CodeAtom) (off : Nat)
+    {r1Opt r2Opt : Option RelocSite}
+    (hr1 : r1Opt = relocSiteAt atom.relocs off)
+    (hr2 : r2Opt = relocSiteAt atom.relocs (off + 4)) :
+    fastRelaxableAdrpAddOpt r1Opt r2Opt
+      (word32OfBytesLE atom.bytes off) (word32OfBytesLE atom.bytes (off + 4)) =
+    relaxableAdrpAddAt atom off := by
+  subst hr1; subst hr2
+  unfold fastRelaxableAdrpAddOpt relaxableAdrpAddAt
+  cases relocSiteAt atom.relocs off with
+  | none => rfl
+  | some r1 =>
+    dsimp only
+    by_cases hk : (r1.kind != .adrpHi21) = true
+    · simp [hk]
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      cases relocSiteAt atom.relocs (off + 4) <;> rfl
+
+private theorem fastRelaxableGotPairOpt_eq_at (atom : CodeAtom) (off : Nat)
+    {r1Opt r2Opt : Option RelocSite}
+    (hr1 : r1Opt = relocSiteAt atom.relocs off)
+    (hr2 : r2Opt = relocSiteAt atom.relocs (off + 4)) :
+    fastRelaxableGotPairOpt r1Opt r2Opt
+      (word32OfBytesLE atom.bytes off) (word32OfBytesLE atom.bytes (off + 4)) =
+    relaxableGotPairAt atom off := by
+  subst hr1; subst hr2
+  unfold fastRelaxableGotPairOpt relaxableGotPairAt
+  cases relocSiteAt atom.relocs off with
+  | none => rfl
+  | some r1 =>
+    dsimp only
+    by_cases hk : (r1.kind != .adrGotPage || r1.addend != 0) = true
+    · simp [hk]
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      cases relocSiteAt atom.relocs (off + 4) <;> rfl
+
+private theorem fastRelaxableTlsIePairOpt_eq_at (atom : CodeAtom) (off : Nat)
+    {r1Opt r2Opt : Option RelocSite}
+    (hr1 : r1Opt = relocSiteAt atom.relocs off)
+    (hr2 : r2Opt = relocSiteAt atom.relocs (off + 4)) :
+    fastRelaxableTlsIePairOpt r1Opt r2Opt
+      (word32OfBytesLE atom.bytes off) (word32OfBytesLE atom.bytes (off + 4)) =
+    relaxableTlsIePairAt atom off := by
+  subst hr1; subst hr2
+  unfold fastRelaxableTlsIePairOpt relaxableTlsIePairAt
+  cases relocSiteAt atom.relocs off with
+  | none => rfl
+  | some r1 =>
+    dsimp only
+    by_cases hk : (r1.kind != .tlsieAdrGottprelPage21 || r1.addend != 0) = true
+    · simp [hk]
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      cases relocSiteAt atom.relocs (off + 4) <;> rfl
+
+private theorem noRelaxablePairAtFast_sound {atom : CodeAtom} {off : Nat}
+    {getWords : Unit → BitVec 32 × BitVec 32}
+    (hw : getWords () = (word32OfBytesLE atom.bytes off, word32OfBytesLE atom.bytes (off + 4)))
+    (h : noRelaxablePairAtFast atom.relocs off getWords = true) :
+    relaxableAdrpAddAt atom off = none ∧
+    relaxableGotPairAt atom off = none ∧
+    relaxableTlsIePairAt atom off = none := by
+  unfold noRelaxablePairAtFast at h
+  rw [findRelocAt_eq, findRelocAt_eq] at h
+  cases hr1 : relocSiteAt atom.relocs off with
+  | none =>
+    exact ⟨by unfold relaxableAdrpAddAt; rw [hr1],
+           by unfold relaxableGotPairAt; rw [hr1],
+           by unfold relaxableTlsIePairAt; rw [hr1]⟩
+  | some r1 =>
+    rw [hr1] at h; dsimp only at h
+    by_cases hk : isRelaxablePairFirstKind r1.kind = true
+    · simp only [hk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+      cases hr2 : relocSiteAt atom.relocs (off + 4) with
+      | none =>
+        exact ⟨by unfold relaxableAdrpAddAt; simp [hr1, hr2],
+               by unfold relaxableGotPairAt; simp [hr1, hr2],
+               by unfold relaxableTlsIePairAt; simp [hr1, hr2]⟩
+      | some r2 =>
+        rw [hr2, hw] at h
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+        rw [fastRelaxableAdrpAddOpt_eq_at atom off hr1.symm hr2.symm,
+            fastRelaxableGotPairOpt_eq_at atom off hr1.symm hr2.symm,
+            fastRelaxableTlsIePairOpt_eq_at atom off hr1.symm hr2.symm] at h
+        exact ⟨h.1.1, h.1.2, h.2⟩
+    · cases r1k : r1.kind <;> simp [isRelaxablePairFirstKind, r1k] at hk <;>
+        exact ⟨by unfold relaxableAdrpAddAt; simp [hr1, r1k],
+               by unfold relaxableGotPairAt; simp [hr1, r1k],
+               by unfold relaxableTlsIePairAt; simp [hr1, r1k]⟩
+
+private theorem checkSubRelocsWf_sound (subId : AtomId) (len : Nat) :
+    ∀ rs : List RelocSite,
+      checkSubRelocsWf subId len rs = true →
+      rs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ len)) = true ∧
+      ∀ r ∈ rs, targetNotId subId r.target = true
+  | [], _ => ⟨rfl, fun _ h => nomatch h⟩
+  | r :: rs, h => by
+    unfold checkSubRelocsWf at h
+    simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq] at h
+    rcases h with ⟨⟨⟨hmod, hle⟩, htgt⟩, hrest⟩
+    rcases checkSubRelocsWf_sound subId len rs hrest with ⟨hall, htgt_rest⟩
+    refine ⟨?_, ?_⟩
+    · simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+      exact ⟨⟨hmod, hle⟩, hall⟩
+    · intro x hx
+      cases hx with
+      | head => exact htgt
+      | tail _ hmem => exact htgt_rest x hmem
+
+private theorem matchWindowRelocs_sound (startOff endOff : Nat) :
+    ∀ (rs sub : List RelocSite),
+      matchWindowRelocs startOff endOff rs sub = true →
+      sub = extractWindowRelocs startOff endOff rs
+  | [], [], _ => rfl
+  | [], _ :: _, h => by cases h
+  | r :: rs, sub, h => by
+    unfold matchWindowRelocs at h
+    unfold extractWindowRelocs
+    by_cases hin : (Nat.ble startOff r.offset && Nat.blt r.offset endOff) = true
+    · simp only [hin, ↓reduceIte] at h ⊢
+      cases sub with
+      | nil => cases h
+      | cons s ss =>
+        simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at h
+        rcases h with ⟨⟨⟨⟨hoff, hkind⟩, htgt⟩, hadd⟩, hrest⟩
+        have hs : s = { r with offset := r.offset - startOff } := by
+          cases s; cases r; dsimp only at hoff hkind htgt hadd; subst hoff hkind htgt hadd; rfl
+        rw [hs, matchWindowRelocs_sound startOff endOff rs ss hrest]
+    · simp only [hin, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      exact matchWindowRelocs_sound startOff endOff rs sub h
+
+private theorem relocSiteAt_extractWindowRelocs (startOff endOff : Nat) :
+    ∀ (rs : List RelocSite) (subOff : Nat),
+      startOff + subOff < endOff →
+      relocSiteAt (extractWindowRelocs startOff endOff rs) subOff =
+        shiftRelocOpt startOff (relocSiteAt rs (startOff + subOff))
+  | [], _, _ => rfl
+  | r :: rs, subOff, hlt => by
+    unfold extractWindowRelocs
+    by_cases hin : (Nat.ble startOff r.offset && Nat.blt r.offset endOff) = true
+    · simp only [hin, ↓reduceIte]
+      simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at hin
+      unfold relocSiteAt List.find?
+      have hiff : (r.offset - startOff == subOff) = (r.offset == startOff + subOff) := by
+        cases h1 : (r.offset - startOff == subOff) <;> cases h2 : (r.offset == startOff + subOff)
+        · rfl
+        · simp only [beq_iff_eq, beq_eq_false_iff_ne] at h1 h2; omega
+        · simp only [beq_iff_eq, beq_eq_false_iff_ne] at h1 h2; omega
+        · rfl
+      dsimp only
+      rw [hiff]
+      cases h2 : (r.offset == startOff + subOff) with
+      | true => rfl
+      | false => exact relocSiteAt_extractWindowRelocs startOff endOff rs subOff hlt
+    · simp only [hin, Bool.false_eq_true, ↓reduceIte]
+      have hne : (r.offset == startOff + subOff) = false := by
+        rw [beq_eq_false_iff_ne]
+        intro heq
+        apply hin
+        simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq]
+        omega
+      have hfind : relocSiteAt (r :: rs) (startOff + subOff) = relocSiteAt rs (startOff + subOff) := by
+        simp [relocSiteAt, List.find?, hne]
+      rw [hfind]
+      exact relocSiteAt_extractWindowRelocs startOff endOff rs subOff hlt
+
+private theorem relocSiteAt_eq_some_iff_offset {rs : List RelocSite} {off : Nat} {r : RelocSite}
+    (h : relocSiteAt rs off = some r) : r ∈ rs ∧ r.offset = off := by
+  refine ⟨List.mem_of_find?_eq_some h, ?_⟩
+  have hp := List.find?_some h
+  exact beq_iff_eq.mp hp
+
+private theorem relocsWindowAgree_sound {startOff len : Nat} {parentRelocs subRelocs : List RelocSite}
+    (h : relocsWindowAgree startOff (startOff + len) parentRelocs subRelocs = true) :
+    ∀ subOff, subOff < len →
+      relocSiteAt subRelocs subOff =
+        shiftRelocOpt startOff (relocSiteAt parentRelocs (startOff + subOff)) := by
+  unfold relocsWindowAgree at h
+  rw [Bool.or_eq_true] at h
+  intro subOff hlt
+  rw [← relocSiteAt_extractWindowRelocs startOff (startOff + len) parentRelocs subOff (by omega)]
+  cases h with
+  | inl hm =>
+    rw [matchWindowRelocs_sound startOff (startOff + len) parentRelocs subRelocs hm]
+  | inr hfb =>
+    simp only [Bool.and_eq_true, List.all_eq_true, beq_iff_eq, findRelocAt_eq] at hfb
+    rcases hfb with ⟨hw, hsub⟩
+    cases h1 : relocSiteAt (extractWindowRelocs startOff (startOff + len) parentRelocs) subOff with
+    | some r =>
+      rcases relocSiteAt_eq_some_iff_offset h1 with ⟨hmem, hoff⟩
+      have heq := hw r hmem
+      rw [hoff, h1] at heq
+      exact heq
+    | none =>
+      cases h2 : relocSiteAt subRelocs subOff with
+      | none => rfl
+      | some r =>
+        rcases relocSiteAt_eq_some_iff_offset h2 with ⟨hmem, hoff⟩
+        have heq := hsub r hmem
+        rw [hoff, h1, h2] at heq
+        cases heq
+
+private theorem word32OfBytesLE_subAtom {atom subAtom : CodeAtom} {startOff len subOff : Nat}
+    (hbytes : subAtom.bytes = (atom.bytes.drop startOff).take len)
+    (h : subOff + 4 ≤ len) :
+    word32OfBytesLE subAtom.bytes subOff = word32OfBytesLE atom.bytes (startOff + subOff) := by
+  rw [hbytes, word32OfBytesLE_take _ h, ← headWord4_drop, List.drop_drop, headWord4_drop]
+
+private theorem relaxableTlsIePairAt_mem {atom : CodeAtom} {off : Nat} {rd : BitVec 32}
+    {r1 : RelocSite} (h : relaxableTlsIePairAt atom off = some (rd, r1)) : r1 ∈ atom.relocs := by
+  unfold relaxableTlsIePairAt at h
+  cases hrel : relocSiteAt atom.relocs off with
+  | none => simp [hrel] at h
+  | some r =>
+    simp only [hrel] at h
+    by_cases hk : (r.kind != .tlsieAdrGottprelPage21 || r.addend != 0)
+    · simp [hk] at h
+    · simp only [hk] at h
+      cases hrel2 : relocSiteAt atom.relocs (off + 4) with
+      | none => simp [hrel2] at h
+      | some r2 =>
+        simp only [hrel2] at h
+        split at h <;> simp at h
+        exact h.2.2 ▸ List.mem_of_find?_eq_some hrel
+
+private theorem relaxableAdrpAddAt_subAtom {atom subAtom : CodeAtom} {startOff len subOff : Nat}
+    (hbytes : subAtom.bytes = (atom.bytes.drop startOff).take len)
+    (hrel : ∀ o, o < len → relocSiteAt subAtom.relocs o = shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + o)))
+    (h : subOff + 8 ≤ len) :
+    relaxableAdrpAddAt subAtom subOff =
+      (relaxableAdrpAddAt atom (startOff + subOff)).map
+        (fun p => (p.1, { p.2 with offset := p.2.offset - startOff })) := by
+  unfold relaxableAdrpAddAt
+  rw [hrel subOff (by omega), hrel (subOff + 4) (by omega),
+      word32OfBytesLE_subAtom hbytes (by omega),
+      word32OfBytesLE_subAtom hbytes (by omega),
+      show startOff + (subOff + 4) = startOff + subOff + 4 by omega]
+  cases relocSiteAt atom.relocs (startOff + subOff) with
+  | none => rfl
+  | some r1 =>
+    dsimp only [shiftRelocOpt]
+    by_cases hk : (r1.kind != .adrpHi21) = true
+    · simp [hk]
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      cases relocSiteAt atom.relocs (startOff + subOff + 4) with
+      | none => rfl
+      | some r2 =>
+        dsimp only [shiftRelocOpt]
+        split <;> rfl
+
+private theorem relaxableGotPairAt_subAtom {atom subAtom : CodeAtom} {startOff len subOff : Nat}
+    (hbytes : subAtom.bytes = (atom.bytes.drop startOff).take len)
+    (hrel : ∀ o, o < len → relocSiteAt subAtom.relocs o = shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + o)))
+    (h : subOff + 8 ≤ len) :
+    relaxableGotPairAt subAtom subOff =
+      (relaxableGotPairAt atom (startOff + subOff)).map
+        (fun p => (p.1, { p.2 with offset := p.2.offset - startOff })) := by
+  unfold relaxableGotPairAt
+  rw [hrel subOff (by omega), hrel (subOff + 4) (by omega),
+      word32OfBytesLE_subAtom hbytes (by omega),
+      word32OfBytesLE_subAtom hbytes (by omega),
+      show startOff + (subOff + 4) = startOff + subOff + 4 by omega]
+  cases relocSiteAt atom.relocs (startOff + subOff) with
+  | none => rfl
+  | some r1 =>
+    dsimp only [shiftRelocOpt]
+    by_cases hk : (r1.kind != .adrGotPage || r1.addend != 0) = true
+    · simp [hk]
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      cases relocSiteAt atom.relocs (startOff + subOff + 4) with
+      | none => rfl
+      | some r2 =>
+        dsimp only [shiftRelocOpt]
+        split <;> rfl
+
+private theorem relaxableTlsIePairAt_subAtom {atom subAtom : CodeAtom} {startOff len subOff : Nat}
+    (hbytes : subAtom.bytes = (atom.bytes.drop startOff).take len)
+    (hrel : ∀ o, o < len → relocSiteAt subAtom.relocs o = shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + o)))
+    (h : subOff + 8 ≤ len) :
+    relaxableTlsIePairAt subAtom subOff =
+      (relaxableTlsIePairAt atom (startOff + subOff)).map
+        (fun p => (p.1, { p.2 with offset := p.2.offset - startOff })) := by
+  unfold relaxableTlsIePairAt
+  rw [hrel subOff (by omega), hrel (subOff + 4) (by omega),
+      word32OfBytesLE_subAtom hbytes (by omega),
+      word32OfBytesLE_subAtom hbytes (by omega),
+      show startOff + (subOff + 4) = startOff + subOff + 4 by omega]
+  cases relocSiteAt atom.relocs (startOff + subOff) with
+  | none => rfl
+  | some r1 =>
+    dsimp only [shiftRelocOpt]
+    by_cases hk : (r1.kind != .tlsieAdrGottprelPage21 || r1.addend != 0) = true
+    · simp [hk]
+    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
+      cases relocSiteAt atom.relocs (startOff + subOff + 4) with
+      | none => rfl
+      | some r2 =>
+        dsimp only [shiftRelocOpt]
+        split <;> rfl
 
 private theorem drop_words_prefix {atom : CodeAtom} {pl : LinkPlacement} {base : BitVec 64}
     {slice : List (BitVec 8)} {startOff : Nat}
@@ -280,10 +637,18 @@ private theorem window_word_ok {atom subAtom : CodeAtom} {pl : LinkPlacement}
     rwa [singleRelocRealizesWord_shift htgt]
 
 private theorem take_words_window {atom subAtom : CodeAtom} {pl : LinkPlacement}
-    {slice : List (BitVec 8)} {startOff : Nat} :
+    {slice : List (BitVec 8)} {startOff : Nat}
+    (hbytes : subAtom.bytes = (atom.bytes.drop startOff).take subAtom.bytes.length)
+    (hrel : ∀ o, o < subAtom.bytes.length →
+      relocSiteAt subAtom.relocs o = shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + o)))
+    (htgt_all : ∀ r ∈ subAtom.relocs, targetNotId subAtom.id r.target = true)
+    (hno_end : 4 ≤ subAtom.bytes.length →
+      relaxableAdrpAddAt atom (startOff + subAtom.bytes.length - 4) = none ∧
+      relaxableGotPairAt atom (startOff + subAtom.bytes.length - 4) = none ∧
+      relaxableTlsIePairAt atom (startOff + subAtom.bytes.length - 4) = none) :
     ∀ (m rem subOff : Nat),
       m ≤ rem →
-      subAtomWindowWordsOk atom subAtom startOff m subOff = true →
+      subOff + 4 * m = subAtom.bytes.length →
       codeAtomRealizesWords atom pl (pl.atomAddr atom.id) rem (startOff + subOff)
         (atom.bytes.drop (startOff + subOff)) (slice.drop (startOff + subOff)) = true →
       codeAtomRealizesWords subAtom (shiftAtomPl pl atom.id subAtom.id startOff)
@@ -291,81 +656,52 @@ private theorem take_words_window {atom subAtom : CodeAtom} {pl : LinkPlacement}
         ((atom.bytes.drop (startOff + subOff)).take (4 * m))
         ((slice.drop (startOff + subOff)).take (4 * m)) = true
   | 0, _, _, _, _, _ => rfl
-  | 1, rem, subOff, hle, hwin, hp => by
-    unfold subAtomWindowWordsOk at hwin
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hwin
-    rcases hwin with ⟨⟨⟨⟨ha_none, hg_none⟩, ht_none⟩, hrel⟩, htgt⟩
+  | 1, rem, subOff, hle, hlen_eq, hp => by
+    have hrel_o : (relocSiteAt subAtom.relocs subOff ==
+        shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + subOff))) = true :=
+      beq_iff_eq.mpr (hrel subOff (by omega))
+    have htgt_o : (match relocSiteAt atom.relocs (startOff + subOff) with
+        | none => true | some r => targetNotId subAtom.id r.target) = true := by
+      cases hr : relocSiteAt atom.relocs (startOff + subOff) with
+      | none => rfl
+      | some r =>
+        have hrS := hrel subOff (by omega)
+        rw [hr] at hrS; dsimp only [shiftRelocOpt, relocSiteAt] at hrS
+        exact htgt_all { r with offset := r.offset - startOff } (List.mem_of_find?_eq_some hrS)
     unfold codeAtomRealizesWords; dsimp only
     rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega)]
     match rem with
     | 0 => omega
-    | 1 => unfold codeAtomRealizesWords at hp; dsimp only at hp; exact window_word_ok hrel htgt hp
+    | 1 =>
+      unfold codeAtomRealizesWords at hp; dsimp only at hp
+      exact window_word_ok hrel_o htgt_o hp
     | r' + 2 =>
+      rcases hno_end (by omega) with ⟨ha_none, hg_none, ht_none⟩
+      have hend_eq : startOff + subAtom.bytes.length - 4 = startOff + subOff := by omega
+      rw [hend_eq] at ha_none hg_none ht_none
       unfold codeAtomRealizesWords at hp; dsimp only at hp
       rw [ha_none, hg_none, ht_none] at hp; dsimp only at hp; rw [Bool.and_eq_true] at hp
-      exact window_word_ok hrel htgt hp.1
-  | k' + 2, rem, subOff, hle, hwin, hp => by
+      exact window_word_ok hrel_o htgt_o hp.1
+  | k' + 2, rem, subOff, hle, hlen_eq, hp => by
     match rem with
     | 0 => omega
     | 1 => omega
     | r' + 2 =>
-      unfold subAtomWindowWordsOk at hwin; unfold codeAtomRealizesWords at hp ⊢
-      dsimp only at hwin hp ⊢
+      unfold codeAtomRealizesWords at hp ⊢; dsimp only at hp ⊢
       rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega)]
       have hpc : (pl.atomAddr atom.id + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 subOff =
           pl.atomAddr atom.id + BitVec.ofNat 64 (startOff + subOff) := by
         rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-      cases haS : relaxableAdrpAddAt subAtom subOff <;>
-        cases haP : relaxableAdrpAddAt atom (startOff + subOff) <;>
-        simp only [haS, haP] at hwin hp ⊢
-      · cases hgS : relaxableGotPairAt subAtom subOff <;>
-          cases hgP : relaxableGotPairAt atom (startOff + subOff) <;>
-          simp only [hgS, hgP] at hwin hp ⊢
-        · cases htS : relaxableTlsIePairAt subAtom subOff <;>
-            cases htP : relaxableTlsIePairAt atom (startOff + subOff) <;>
-            simp only [htS, htP] at hwin hp ⊢
-          · simp only [Bool.and_eq_true] at hwin hp ⊢
-            rcases hwin with ⟨⟨hrel, htgt⟩, hwin_next⟩
-            refine ⟨window_word_ok hrel htgt hp.1, ?_⟩
-            rw [List.drop_take, List.drop_take, List.drop_drop, List.drop_drop]
-            rw [List.drop_drop, List.drop_drop] at hp
-            have hm4 : 4 * (k' + 2) - 4 = 4 * (k' + 1) := by omega
-            have hoff4 : startOff + subOff + 4 = startOff + (subOff + 4) := by omega
-            rw [hm4, hoff4]; rw [hoff4] at hp
-            exact take_words_window (k' + 1) (r' + 1) (subOff + 4) (by omega) hwin_next hp.2
-          · contradiction
-          · contradiction
-          · rename_i pS pP; rcases pS with ⟨rdS, rS⟩; rcases pP with ⟨rdP, rP⟩
-            simp only [Bool.and_eq_true, beq_iff_eq] at hwin hp ⊢
-            rcases hwin with ⟨⟨⟨hrd, hrS⟩, htgt⟩, hwin_next⟩; subst hrd; subst hrS
-            rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega),
-                shiftAtomPl_targetBase htgt, hpc]
-            refine ⟨hp.1, ?_⟩
-            rw [List.drop_take, List.drop_take, List.drop_drop, List.drop_drop]
-            rw [List.drop_drop, List.drop_drop] at hp
-            have hm8 : 4 * (k' + 2) - 8 = 4 * k' := by omega
-            have hoff8 : startOff + subOff + 8 = startOff + (subOff + 8) := by omega
-            rw [hm8, hoff8]; rw [hoff8] at hp
-            exact take_words_window k' r' (subOff + 8) (by omega) hwin_next hp.2
-        · contradiction
-        · contradiction
-        · rename_i pS pP; rcases pS with ⟨rdS, rS⟩; rcases pP with ⟨rdP, rP⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hwin hp ⊢
-          rcases hwin with ⟨⟨⟨hrd, hrS⟩, htgt⟩, hwin_next⟩; subst hrd; subst hrS
-          rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega),
-              shiftAtomPl_targetBase htgt, hpc]
-          refine ⟨hp.1, ?_⟩
-          rw [List.drop_take, List.drop_take, List.drop_drop, List.drop_drop]
-          rw [List.drop_drop, List.drop_drop] at hp
-          have hm8 : 4 * (k' + 2) - 8 = 4 * k' := by omega
-          have hoff8 : startOff + subOff + 8 = startOff + (subOff + 8) := by omega
-          rw [hm8, hoff8]; rw [hoff8] at hp
-          exact take_words_window k' r' (subOff + 8) (by omega) hwin_next hp.2
-      · contradiction
-      · contradiction
-      · rename_i pS pP; rcases pS with ⟨rdS, rS⟩; rcases pP with ⟨rdP, rP⟩
-        simp only [Bool.and_eq_true, beq_iff_eq] at hwin hp ⊢
-        rcases hwin with ⟨⟨⟨hrd, hrS⟩, htgt⟩, hwin_next⟩; subst hrd; subst hrS
+      have ha_eq := relaxableAdrpAddAt_subAtom hbytes hrel (subOff := subOff) (by omega)
+      have hg_eq := relaxableGotPairAt_subAtom hbytes hrel (subOff := subOff) (by omega)
+      have ht_eq := relaxableTlsIePairAt_subAtom hbytes hrel (subOff := subOff) (by omega)
+      cases haP : relaxableAdrpAddAt atom (startOff + subOff) with
+      | some pP =>
+        rcases pP with ⟨rdP, rP⟩
+        rw [haP] at ha_eq hp; simp only [Option.map_some] at ha_eq; rw [ha_eq]; dsimp only at hp ⊢
+        have htgt : targetNotId subAtom.id rP.target = true :=
+          htgt_all { rP with offset := rP.offset - startOff } (relaxableAdrpAddAt_mem ha_eq)
+        rw [Bool.and_eq_true] at hp ⊢
         rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega),
             shiftAtomPl_resolveTarget rP.addend htgt, hpc]
         refine ⟨hp.1, ?_⟩
@@ -374,7 +710,205 @@ private theorem take_words_window {atom subAtom : CodeAtom} {pl : LinkPlacement}
         have hm8 : 4 * (k' + 2) - 8 = 4 * k' := by omega
         have hoff8 : startOff + subOff + 8 = startOff + (subOff + 8) := by omega
         rw [hm8, hoff8]; rw [hoff8] at hp
-        exact take_words_window k' r' (subOff + 8) (by omega) hwin_next hp.2
+        exact take_words_window hbytes hrel htgt_all hno_end k' r' (subOff + 8) (by omega) (by omega) hp.2
+      | none =>
+        rw [haP] at ha_eq hp; simp only [Option.map_none] at ha_eq; rw [ha_eq]; dsimp only at hp ⊢
+        cases hgP : relaxableGotPairAt atom (startOff + subOff) with
+        | some pP =>
+          rcases pP with ⟨rdP, rP⟩
+          rw [hgP] at hg_eq hp; simp only [Option.map_some] at hg_eq; rw [hg_eq]; dsimp only at hp ⊢
+          have htgt : targetNotId subAtom.id rP.target = true :=
+            htgt_all { rP with offset := rP.offset - startOff } (relaxableGotPairAt_mem hg_eq)
+          rw [Bool.and_eq_true] at hp ⊢
+          rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega),
+              shiftAtomPl_targetBase htgt, hpc]
+          refine ⟨hp.1, ?_⟩
+          rw [List.drop_take, List.drop_take, List.drop_drop, List.drop_drop]
+          rw [List.drop_drop, List.drop_drop] at hp
+          have hm8 : 4 * (k' + 2) - 8 = 4 * k' := by omega
+          have hoff8 : startOff + subOff + 8 = startOff + (subOff + 8) := by omega
+          rw [hm8, hoff8]; rw [hoff8] at hp
+          exact take_words_window hbytes hrel htgt_all hno_end k' r' (subOff + 8) (by omega) (by omega) hp.2
+        | none =>
+          rw [hgP] at hg_eq hp; simp only [Option.map_none] at hg_eq; rw [hg_eq]; dsimp only at hp ⊢
+          cases htP : relaxableTlsIePairAt atom (startOff + subOff) with
+          | some pP =>
+            rcases pP with ⟨rdP, rP⟩
+            rw [htP] at ht_eq hp; simp only [Option.map_some] at ht_eq; rw [ht_eq]; dsimp only at hp ⊢
+            have htgt : targetNotId subAtom.id rP.target = true :=
+              htgt_all { rP with offset := rP.offset - startOff } (relaxableTlsIePairAt_mem ht_eq)
+            rw [Bool.and_eq_true] at hp ⊢
+            rw [word32OfBytesLE_take _ (by omega), word32OfBytesLE_take _ (by omega),
+                shiftAtomPl_targetBase htgt, hpc]
+            refine ⟨hp.1, ?_⟩
+            rw [List.drop_take, List.drop_take, List.drop_drop, List.drop_drop]
+            rw [List.drop_drop, List.drop_drop] at hp
+            have hm8 : 4 * (k' + 2) - 8 = 4 * k' := by omega
+            have hoff8 : startOff + subOff + 8 = startOff + (subOff + 8) := by omega
+            rw [hm8, hoff8]; rw [hoff8] at hp
+            exact take_words_window hbytes hrel htgt_all hno_end k' r' (subOff + 8) (by omega) (by omega) hp.2
+          | none =>
+            rw [htP] at ht_eq hp; simp only [Option.map_none] at ht_eq; rw [ht_eq]; dsimp only at hp ⊢
+            have hrel_o : (relocSiteAt subAtom.relocs subOff ==
+                shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + subOff))) = true :=
+              beq_iff_eq.mpr (hrel subOff (by omega))
+            have htgt_o : (match relocSiteAt atom.relocs (startOff + subOff) with
+                | none => true | some r => targetNotId subAtom.id r.target) = true := by
+              cases hr : relocSiteAt atom.relocs (startOff + subOff) with
+              | none => rfl
+              | some r =>
+                have hrS := hrel subOff (by omega)
+                rw [hr] at hrS; dsimp only [shiftRelocOpt, relocSiteAt] at hrS
+                exact htgt_all { r with offset := r.offset - startOff } (List.mem_of_find?_eq_some hrS)
+            rw [Bool.and_eq_true] at hp ⊢
+            refine ⟨window_word_ok hrel_o htgt_o hp.1, ?_⟩
+            rw [List.drop_take, List.drop_take, List.drop_drop, List.drop_drop]
+            rw [List.drop_drop, List.drop_drop] at hp
+            have hm4 : 4 * (k' + 2) - 4 = 4 * (k' + 1) := by omega
+            have hoff4 : startOff + subOff + 4 = startOff + (subOff + 4) := by omega
+            rw [hm4, hoff4]; rw [hoff4] at hp
+            exact take_words_window hbytes hrel htgt_all hno_end (k' + 1) (r' + 1) (subOff + 4) (by omega) (by omega) hp.2
+
+private theorem checkSubBytesAndEnd_sound {atom subAtom : CodeAtom} {startOff : Nat}
+    {tail0 : List (BitVec 8)}
+    (htail0 : tail0 = atom.bytes.drop startOff)
+    (h : checkSubBytesAndEnd atom subAtom subAtom.bytes.length (startOff + subAtom.bytes.length) tail0 = true) :
+    (∃ rest, tail0 = subAtom.bytes ++ rest) ∧
+    subAtom.bytes = (atom.bytes.drop startOff).take subAtom.bytes.length ∧
+    (4 ≤ subAtom.bytes.length →
+      relaxableAdrpAddAt atom (startOff + subAtom.bytes.length - 4) = none ∧
+      relaxableGotPairAt atom (startOff + subAtom.bytes.length - 4) = none ∧
+      relaxableTlsIePairAt atom (startOff + subAtom.bytes.length - 4) = none) := by
+  unfold checkSubBytesAndEnd at h
+  cases hm : fastMatchBytes subAtom.bytes tail0 with
+  | none => rw [hm] at h; cases h
+  | some rest =>
+    rw [hm] at h; dsimp only at h
+    have happ := fastMatchBytes_sound subAtom.bytes hm
+    have hbytes_eq : subAtom.bytes = (atom.bytes.drop startOff).take subAtom.bytes.length := by
+      rw [← htail0, happ]; simp
+    refine ⟨⟨rest, happ⟩, hbytes_eq, ?_⟩
+    intro h4
+    have hne0 : Nat.beq subAtom.bytes.length 0 = false := by
+      cases hl : subAtom.bytes.length with
+      | zero => omega
+      | succ _ => rfl
+    simp only [hne0, Bool.false_eq_true, ↓reduceIte] at h
+    apply noRelaxablePairAtFast_sound _ h
+    have hw0 : headWord4 (fastDropBytes (subAtom.bytes.length - 4) subAtom.bytes) =
+        word32OfBytesLE atom.bytes (startOff + subAtom.bytes.length - 4) := by
+      rw [fastDropBytes_eq_drop, headWord4_drop,
+          word32OfBytesLE_subAtom hbytes_eq (by omega)]
+      congr 1; omega
+    have hrest : rest = atom.bytes.drop (startOff + subAtom.bytes.length - 4 + 4) := by
+      have hdrop := congrArg (List.drop subAtom.bytes.length) happ
+      rw [List.drop_left, htail0, List.drop_drop] at hdrop
+      rw [show startOff + subAtom.bytes.length - 4 + 4 = startOff + subAtom.bytes.length by omega]
+      exact hdrop.symm
+    have hw1 : headWord4 rest =
+        word32OfBytesLE atom.bytes (startOff + subAtom.bytes.length - 4 + 4) := by
+      rw [hrest, headWord4_drop]
+    exact Prod.ext hw0 hw1
+
+private theorem checkSubCodeAtom_sound {atom subAtom : CodeAtom} {startOff : Nat}
+    (hok : checkSubCodeAtom atom subAtom startOff = true) :
+    Nat.max atom.align 4 % 4 = 0 ∧
+    subAtom.align = 4 ∧
+    startOff % 4 = 0 ∧
+    subAtom.bytes.length % 4 = 0 ∧
+    startOff + subAtom.bytes.length ≤ atom.bytes.length ∧
+    subAtom.bytes = (atom.bytes.drop startOff).take subAtom.bytes.length ∧
+    subAtom.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ subAtom.bytes.length)) = true ∧
+    (∀ r ∈ subAtom.relocs, targetNotId subAtom.id r.target = true) ∧
+    (∀ o, o < subAtom.bytes.length →
+      relocSiteAt subAtom.relocs o = shiftRelocOpt startOff (relocSiteAt atom.relocs (startOff + o))) ∧
+    ((!decide (4 ≤ startOff) ||
+      ((relaxableAdrpAddAt atom (startOff - 4)).isNone &&
+       (relaxableGotPairAt atom (startOff - 4)).isNone &&
+       (relaxableTlsIePairAt atom (startOff - 4)).isNone)) = true) ∧
+    (4 ≤ subAtom.bytes.length →
+      relaxableAdrpAddAt atom (startOff + subAtom.bytes.length - 4) = none ∧
+      relaxableGotPairAt atom (startOff + subAtom.bytes.length - 4) = none ∧
+      relaxableTlsIePairAt atom (startOff + subAtom.bytes.length - 4) = none) := by
+  unfold checkSubCodeAtom at hok
+  simp only [withNat_eq, fastLenBytes_eq_length] at hok
+  split at hok
+  · cases hok
+  · rename_i halign
+    simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or, Bool.not_eq_false,
+      Nat.beq_eq] at halign
+    rcases halign with ⟨⟨⟨hal_par, hal_sub⟩, hst4⟩, hlen4⟩
+    split at hok
+    · cases hok
+    · rename_i hwf_n
+      have hwf : checkSubRelocsWf subAtom.id subAtom.bytes.length subAtom.relocs = true := by
+        cases h : checkSubRelocsWf subAtom.id subAtom.bytes.length subAtom.relocs <;> simp_all
+      rcases checkSubRelocsWf_sound subAtom.id subAtom.bytes.length subAtom.relocs hwf with
+        ⟨hrel_all, htgt_all⟩
+      split at hok
+      · cases hok
+      · rename_i hag_n
+        have hag : relocsWindowAgree startOff (startOff + subAtom.bytes.length) atom.relocs subAtom.relocs = true := by
+          cases h : relocsWindowAgree startOff (startOff + subAtom.bytes.length) atom.relocs subAtom.relocs <;> simp_all
+        have hrel_agree := relocsWindowAgree_sound hag
+        split at hok
+        · rename_i hst0
+          have hstart0 : startOff = 0 := Nat.beq_eq.mp hst0
+          subst hstart0
+          rcases checkSubBytesAndEnd_sound (startOff := 0) rfl hok with ⟨⟨rest, happ⟩, hbytes_eq, hno_end⟩
+          have hsub_bnd : 0 + subAtom.bytes.length ≤ atom.bytes.length := by
+            simp only [List.drop_zero] at happ
+            rw [happ, List.length_append]; omega
+          exact ⟨hal_par, hal_sub, hst4, hlen4, hsub_bnd, hbytes_eq,
+                 hrel_all, htgt_all, hrel_agree, rfl, hno_end⟩
+        · rename_i hst_ne0
+          have hst_ge4 : 4 ≤ startOff := by
+            have hne : startOff ≠ 0 := fun h0 => hst_ne0 (by subst h0; rfl)
+            omega
+          cases hdrop4 : fastDropBytes (startOff - 4) atom.bytes with
+          | nil => rw [hdrop4] at hok; cases hok
+          | cons b0 r1 =>
+            cases r1 with
+            | nil => rw [hdrop4] at hok; cases hok
+            | cons b1 r2 =>
+              cases r2 with
+              | nil => rw [hdrop4] at hok; cases hok
+              | cons b2 r3 =>
+                cases r3 with
+                | nil => rw [hdrop4] at hok; cases hok
+                | cons b3 tail0 =>
+                  rw [hdrop4] at hok; dsimp only at hok
+                  have hdrop4' : atom.bytes.drop (startOff - 4) = b0 :: b1 :: b2 :: b3 :: tail0 := by
+                    rwa [← fastDropBytes_eq_drop]
+                  have htail0 : tail0 = atom.bytes.drop startOff := by
+                    have h := congrArg (List.drop 4) hdrop4'
+                    rw [List.drop_drop, show startOff - 4 + 4 = startOff by omega] at h
+                    exact h.symm
+                  split at hok
+                  · cases hok
+                  · rename_i hns_n
+                    have hns : noRelaxablePairAtFast atom.relocs (startOff - 4)
+                        (fun () => (headWord4 [b0, b1, b2, b3], headWord4 tail0)) = true := by
+                      cases h : noRelaxablePairAtFast atom.relocs (startOff - 4)
+                          (fun () => (headWord4 [b0, b1, b2, b3], headWord4 tail0)) <;> simp_all
+                    have hstart_none := noRelaxablePairAtFast_sound (atom := atom) (off := startOff - 4) (by
+                      have hw0 : headWord4 [b0, b1, b2, b3] = word32OfBytesLE atom.bytes (startOff - 4) := by
+                        rw [headWord4_cons4 _ _ _ _ tail0, ← hdrop4', headWord4_drop]
+                      have hw1 : headWord4 tail0 = word32OfBytesLE atom.bytes (startOff - 4 + 4) := by
+                        rw [htail0, headWord4_drop, show startOff - 4 + 4 = startOff by omega]
+                      exact Prod.ext hw0 hw1) hns
+                    have hno_start : (!decide (4 ≤ startOff) ||
+                        ((relaxableAdrpAddAt atom (startOff - 4)).isNone &&
+                         (relaxableGotPairAt atom (startOff - 4)).isNone &&
+                         (relaxableTlsIePairAt atom (startOff - 4)).isNone)) = true := by
+                      rcases hstart_none with ⟨ha, hg, ht⟩; simp [ha, hg, ht]
+                    rcases checkSubBytesAndEnd_sound htail0 hok with ⟨⟨rest, happ⟩, hbytes_eq, hno_end⟩
+                    have hdrop_len : (atom.bytes.drop (startOff - 4)).length = 4 + subAtom.bytes.length + rest.length := by
+                      rw [hdrop4', happ]; simp; omega
+                    have hsub_bnd : startOff + subAtom.bytes.length ≤ atom.bytes.length := by
+                      rw [List.length_drop] at hdrop_len; omega
+                    exact ⟨hal_par, hal_sub, hst4, hlen4, hsub_bnd, hbytes_eq,
+                           hrel_all, htgt_all, hrel_agree, hno_start, hno_end⟩
 
 /-! ## 2. `CodeAtomLoaded` & `RODataAtomLoaded` Sub-Atom Lifting -/
 
@@ -382,15 +916,9 @@ theorem codeAtomLoaded_subAtom {atom subAtom : CodeAtom} {pl : LinkPlacement} {s
     (hok : checkSubCodeAtom atom subAtom startOff = true) :
     CodeAtomLoaded atom pl ⊢
       CodeAtomLoaded subAtom (shiftAtomPl pl atom.id subAtom.id startOff) := by
-  have hno_strad : (!decide (4 ≤ startOff) ||
-      ((relaxableAdrpAddAt atom (startOff - 4)).isNone &&
-       (relaxableGotPairAt atom (startOff - 4)).isNone &&
-       (relaxableTlsIePairAt atom (startOff - 4)).isNone)) = true := by
-    unfold checkSubCodeAtom at hok; simp only [Bool.and_eq_true] at hok; exact hok.1.2
-  unfold checkSubCodeAtom at hok
-  simp only [Bool.and_eq_true, beq_iff_eq] at hok
-  rcases hok with ⟨⟨⟨⟨⟨⟨⟨⟨hal_par, hal_sub⟩, hst4⟩, hlen4⟩, hsub_bnd_b⟩, hbytes_eq⟩, hrel_all⟩, _⟩, hwin⟩
-  have hsub_bnd : startOff + subAtom.bytes.length ≤ atom.bytes.length := of_decide_eq_true hsub_bnd_b
+  rcases checkSubCodeAtom_sound hok with
+    ⟨hal_par, hal_sub, hst4, hlen4, hsub_bnd, hbytes_eq, hrel_all, htgt_all,
+     hrel_agree, hno_strad, hno_end⟩
   unfold CodeAtomLoaded; apply sepExists_elim; intro slice
   apply pure_sepConj_elim_left; intro hreal
   have hreal' := hreal; unfold codeAtomRealizesSlice at hreal'
@@ -422,7 +950,8 @@ theorem codeAtomLoaded_subAtom {atom subAtom : CodeAtom} {pl : LinkPlacement} {s
       (by simpa using hwords)
     have h4len : 4 * (len / 4) = len := by omega
     have hwin' := take_words_window (subAtom := subAtom) (slice := slice) (startOff := startOff)
-      (len / 4) (atom.bytes.length / 4 - startOff / 4) 0 (by omega) hwin
+      hbytes_eq hrel_agree htgt_all hno_end
+      (len / 4) (atom.bytes.length / 4 - startOff / 4) 0 (by omega) (by omega)
       (by simpa using hdrop)
     simp only [Nat.add_zero, h4len] at hwin'
     rw [← hbytes_eq] at hwin'

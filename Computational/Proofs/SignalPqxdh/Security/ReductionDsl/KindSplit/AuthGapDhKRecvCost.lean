@@ -736,15 +736,21 @@ private theorem a1gRecvArm_send_bounds (S : Setup) (b : QueryBudget) (opk : Bool
     simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
       auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
       auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
+    generalize (a1gHaltGuard2E F.K_on _ _).cost = ch at hHaltC ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp (fgM5RecvSendShadowLegC S F opk))).cost = cl at hC ⊢
+    clear * - hHaltC hC
     omega
   · dsimp only [a1gRecvArm_send, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.1
   · dsimp only [a1gRecvArm_send, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.1.le.trans (Nat.zero_le 2)
-  · dsimp only [a1gRecvArm_send, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by omega)
+  · dsimp only [a1gRecvArm_send, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by clear * - hMdhLe; omega)
   · dsimp only [a1gRecvArm_send, Comp.size]
     rw [hLiftS]
     simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
       auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
       auxRawAvlE, fgAuxMkE, Expr.size, Expr.v0, Expr.v1, Expr.v2] at hHaltS ⊢
+    generalize (a1gHaltGuard2E F.K_on _ _).size = sh at hHaltS ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp (fgM5RecvSendShadowLegC S F opk))).size = sl at hS ⊢
+    clear * - hHaltS hS
     omega
 
 private theorem a1gRecvArm_recv_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
@@ -794,15 +800,21 @@ private theorem a1gRecvArm_recv_bounds (S : Setup) (b : QueryBudget) (opk : Bool
     simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
       auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
       auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
+    generalize (a1gHaltGuard2E F.K_on _ _).cost = ch at hHaltC ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp (fgM5RecvShadowB S F opk))).cost = cl at hC ⊢
+    clear * - hHaltC hC hSendLe
     omega
   · dsimp only [a1gRecvArm_recv, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.1
   · dsimp only [a1gRecvArm_recv, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.1.le.trans (Nat.zero_le 2)
-  · dsimp only [a1gRecvArm_recv, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by omega)
+  · dsimp only [a1gRecvArm_recv, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by clear * - hMdhLe hSendLe hMsessLe; omega)
   · dsimp only [a1gRecvArm_recv, Comp.size]
     rw [hLiftS]
     simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
       auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
       auxRawAvlE, fgAuxMkE, Expr.size, Expr.v0, Expr.v1, Expr.v2] at hHaltS ⊢
+    generalize (a1gHaltGuard2E F.K_on _ _).size = sh at hHaltS ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp (fgM5RecvShadowB S F opk))).size = sl at hS ⊢
+    clear * - hHaltS hS hSendBits
     omega
 
 /-! ## Finish bounds (`fgExtractM5RecvK`) -/
@@ -853,9 +865,7 @@ private theorem fgExtractM5RecvK_ddh_le (S : Setup) (F : AuthKindFuels) :
   simp only [queries_queryDdh_chal, fgExtractM5RecvK, initSendRecDh1CandK, findMap2C, logScan2C,
     respCand2C, bindV, letV, caseOptV, findMV, mapMV, foldMV, Comp.letC,
     Comp.queryPrimC, gdhChalW, Comp.queries]
-  repeat' first
-    | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-    | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
+  repeat' simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
   omega
 
 private theorem fgExtractM5RecvK_prim_le (S : Setup) (F : AuthKindFuels) :
@@ -865,9 +875,7 @@ private theorem fgExtractM5RecvK_prim_le (S : Setup) (F : AuthKindFuels) :
   simp only [queries_queryDdh_prim, fgExtractM5RecvK, initSendRecDh1CandK, findMap2C, logScan2C,
     respCand2C, bindV, letV, caseOptV, findMV, mapMV, foldMV, Comp.letC,
     Comp.queryPrimC, gdhPrimW, Comp.queries]
-  repeat' first
-    | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-    | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
+  repeat' simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
   omega
 
 theorem a1g2RecvKindFinish_sig_eq (S : Setup) (b : QueryBudget) :

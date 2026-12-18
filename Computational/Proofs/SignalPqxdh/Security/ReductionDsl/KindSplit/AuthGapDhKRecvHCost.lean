@@ -578,10 +578,13 @@ theorem a1gRecvArm_sendH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
       auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
       auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
+    generalize (a1gHaltGuard2E F.K_on _ _).cost = ch at hHaltC ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp (fgM5RecvSendShadowLegCH S F opk))).cost = cl at hC ⊢
+    clear * - hHaltC hC
     omega
   · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.1
   · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.1
-  · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by omega)
+  · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by clear * - hMdhLe; omega)
 
 theorem a1gRecvArm_recvH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     let F := AuthKindFuels.ofBudget S b
@@ -620,10 +623,13 @@ theorem a1gRecvArm_recvH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
       auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
       auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
+    generalize (a1gHaltGuard2E F.K_on _ _).cost = ch at hHaltC ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp (fgM5RecvShadowBH S F opk))).cost = cl at hC ⊢
+    clear * - hHaltC hC hSendLe
     omega
   · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.1
   · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.1
-  · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by omega)
+  · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by clear * - hMdhLe hSendLe hMsessLe; omega)
 
 /-! ## Non-session arm prim projection & whole-handle bounds -/
 

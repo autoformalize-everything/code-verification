@@ -178,9 +178,21 @@ private theorem dot_size_256 (a0 a1 a2 s0 s1 s2 : Poly16) :
     (neonDot3Poly16 a0 a1 a2 s0 s1 s2).size = 256 := by
   simp [neonDot3Poly16, polyAdd16]
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private theorem thatBodyBytes_eq :
-    FromSeedThatSub.thatBodyBytes = (generateKeypairAtom.bytes.drop 0x6620).take 0x44c := by
-  decide +kernel
+    FromSeedThatSub.thatBodyBytes = (generateKeypairAtom.bytes.drop 0x6620).take 0x44c :=
+  fast_slice_eq rfl rfl
 
 private theorem thatBodyRel_ok :
     generateKeypairAtom.relocs.all (fun r => decide (r.offset < 0x6620 ∨ 0x6620 + 0x44c ≤ r.offset)) = true := by

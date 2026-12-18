@@ -646,6 +646,45 @@ private theorem simulateQ_implEDFPaperBucketMode_noWin
       exact @ih u (E + 1) rem' (fun t' ht' => hNoInj t' (by omega)) (by simpa using hmx u)
         es' winEp hB' hWin' res hmem
 
+private theorem simulateQ_stateT_congr
+    {ι : Type} {tspec : OracleSpec.{0, 0} ι} {ι₂ : Type} {spec₂ : OracleSpec.{0, 0} ι₂}
+    {σ : Type}
+    (impl₁ impl₂ : QueryImpl (unifSpec + spec₂) (StateT σ (TComp tspec)))
+    (Inv : ℕ → σ → Prop) (B : ℕ)
+    (hInl : ∀ n s, (impl₁ (.inl n)).run s = (impl₂ (.inl n)).run s ∧
+      ∀ p ∈ support ((impl₂ (.inl n)).run s), p.2 = s)
+    (hInr : ∀ E t s, Inv E s → E + 1 ≤ B →
+      (impl₁ (.inr t)).run s = (impl₂ (.inr t)).run s ∧
+      ∀ p ∈ support ((impl₂ (.inr t)).run s), Inv (E + 1) p.2)
+    {E rem : ℕ} (hB : E + rem ≤ B)
+    {α : Type} (A : OracleComp (unifSpec + spec₂) α)
+    (hq : A.IsQueryBoundP (fun x => x.isRight = true) rem)
+    (s : σ) (hInv : Inv E s) :
+    (simulateQ impl₁ A).run s = (simulateQ impl₂ A).run s := by
+  induction A using OracleComp.inductionOn generalizing E rem s with
+  | pure _ => rfl
+  | query_bind qy mx ih =>
+    rw [isQueryBoundP_query_bind_iff] at hq
+    rcases hq with ⟨hq0, hmx⟩
+    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind]
+    simp only [OracleQuery.input_query, OracleQuery.cont_query]
+    rcases qy with n | t
+    · simp only [Sum.isRight_inl, Bool.false_eq_true, ↓reduceIte] at hmx
+      obtain ⟨hEq, hSt⟩ := hInl n s
+      change (impl₁ (.inl n)).run s >>= _ = (impl₂ (.inl n)).run s >>= _
+      rw [hEq]
+      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, s'⟩ hp => ?_
+      rw [hSt (u, s') hp]
+      exact ih u hB (hmx u) s hInv
+    · simp only [Sum.isRight_inr, ↓reduceIte] at hmx
+      obtain ⟨rem', rfl⟩ : ∃ rem', rem = rem' + 1 :=
+        ⟨rem - 1, by have := hq0.resolve_left (by simp); omega⟩
+      obtain ⟨hEq, hSt⟩ := hInr E t s hInv (by omega)
+      change (impl₁ (.inr t)).run s >>= _ = (impl₂ (.inr t)).run s >>= _
+      rw [hEq]
+      refine OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, s'⟩ hp => ?_
+      exact @ih u (E + 1) rem' (by omega) (by simpa using hmx u) s' (hSt (u, s') hp)
+
 private theorem simulateQ_implEDFPaperBucketMode_qep_congr
     {ι : Type} {tspec : OracleSpec.{0, 0} ι}
     {Γ T Sig SS RS M CCoins E_ct HS Γv Sv SSv RSv : Type}
@@ -671,52 +710,33 @@ private theorem simulateQ_implEDFPaperBucketMode_qep_congr
     (hBound : EpochBound E es.g) :
     (simulateQ (implEDFPaperBucketMode hk₁ Δ qep₁ maxSkip cfg gMain isHonest) A).run (es, winEp) =
       (simulateQ (implEDFPaperBucketMode hk₂ Δ qep₂ maxSkip cfg gMain isHonest) A).run (es, winEp) := by
-  induction A using OracleComp.inductionOn generalizing E rem es winEp with
-  | pure _ => rfl
-  | query_bind qy mx ih =>
-    rw [isQueryBoundP_query_bind_iff] at hq
-    rcases hq with ⟨hq0, hmx⟩
-    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind]
-    simp only [OracleQuery.input_query, OracleQuery.cont_query]
-    rcases qy with n | t_df
-    · simp only [Sum.isRight_inl, Bool.false_eq_true, ↓reduceIte] at hmx
-      change ((implEDFPaperBucketMode hk₁ Δ qep₁ maxSkip cfg gMain isHonest (.inl n)).run
-          (es, winEp) >>= _) =
-        ((implEDFPaperBucketMode hk₂ Δ qep₂ maxSkip cfg gMain isHonest (.inl n)).run
-          (es, winEp) >>= _)
-      rw [withWinEpDFMode_inl_run, withWinEpDFMode_inl_run, bind_map_left, bind_map_left]
-      exact bind_congr fun u => ih u hq₁ hq₂ hStartSend hStartRecv (hmx u) es winEp hBound
-    · simp only [Sum.isRight_inr, ↓reduceIte] at hmx
-      obtain ⟨rem', rfl⟩ : ∃ rem', rem = rem' + 1 :=
-        ⟨rem - 1, by have := hq0.resolve_left (by simp); omega⟩
-      have hRawEq := implEDFPaperBucketRaw_qep_congr hk₁ hk₂ Δ qep₁ qep₂ maxSkip E cfg es t_df
-        hBound (by omega) (by omega)
+  refine simulateQ_stateT_congr
+    (implEDFPaperBucketMode hk₁ Δ qep₁ maxSkip cfg gMain isHonest)
+    (implEDFPaperBucketMode hk₂ Δ qep₂ maxSkip cfg gMain isHonest)
+    (fun E' s => EpochBound E' s.1.g) (E + rem)
+    (fun n ⟨es0, winEp0⟩ => by
+      refine ⟨?_, fun ⟨u, s'⟩ hp => ?_⟩
+      · rw [withWinEpDFMode_inl_run, withWinEpDFMode_inl_run]
+      · rw [withWinEpDFMode_inl_run, support_map, Set.mem_image] at hp
+        obtain ⟨_, _, hEq⟩ := hp
+        exact (Prod.mk.inj hEq).2.symm)
+    (fun E' t_df ⟨es0, winEp0⟩ hB hle => by
+      have hRawEq := implEDFPaperBucketRaw_qep_congr hk₁ hk₂ Δ qep₁ qep₂ maxSkip E' cfg es0 t_df
+        hB (by omega) (by omega)
         (fun ctx P t0 γ σ r ht0 => hStartSend ctx P t0 γ σ r (by omega))
         (fun ctx P t0 γ σ Tn ht0 => hStartRecv ctx P t0 γ σ Tn (by omega))
         hFsSend hFsRecv hCommit hReveal
-      have hStepEq := withWinEpDFMode_congr_of_raw_eq gMain isHonest (fun vp => vp.tcur)
+      refine ⟨withWinEpDFMode_congr_of_raw_eq gMain isHonest (fun (vp : VP Γv T Sv SSv RSv) => vp.tcur)
         (implEDFPaperBucketRaw hk₁ Δ qep₁ maxSkip cfg)
         (implEDFPaperBucketRaw hk₂ Δ qep₂ maxSkip cfg)
-        (.inr t_df) es winEp hRawEq
-      change ((withWinEpDFMode gMain isHonest (fun vp => vp.tcur)
-          (implEDFPaperBucketRaw hk₁ Δ qep₁ maxSkip cfg) (.inr t_df)).run (es, winEp) >>= _) =
-        ((withWinEpDFMode gMain isHonest (fun vp => vp.tcur)
-          (implEDFPaperBucketRaw hk₂ Δ qep₂ maxSkip cfg) (.inr t_df)).run (es, winEp) >>= _)
-      rw [hStepEq]
-      refine OracleComp.bind_congr_of_forall_mem_support
-        ((withWinEpDFMode gMain isHonest (fun vp => vp.tcur)
-          (implEDFPaperBucketRaw hk₂ Δ qep₂ maxSkip cfg) (.inr t_df)).run (es, winEp))
-        fun ⟨u, es', winEp'⟩ hstep => ?_
+        (.inr t_df) es0 winEp0 hRawEq, fun ⟨u, es', winEp'⟩ hstep => ?_⟩
       obtain ⟨hraw, _⟩ := @mem_support_withWinEpDFMode_inr _ tspec
         (PartyState Γ T Sig SS RS) M CCoins T E_ct (VP Γv T Sv SSv RSv) HS
         gMain isHonest (fun vp => vp.tcur)
-        (implEDFPaperBucketRaw hk₂ Δ qep₂ maxSkip cfg) t_df es es' winEp winEp' u hstep
-      obtain ⟨hB', _⟩ := implEDFPaperBucketRaw_epochBound_and_noWin hk₂ hCom₂ Δ qep₂ maxSkip
-        E cfg es t_df hBound (u, es') hraw
-      exact @ih u (E + 1) rem' (by omega) (by omega)
-        (fun ctx P t0 γ σ r ht0 => hStartSend ctx P t0 γ σ r (by omega))
-        (fun ctx P t0 γ σ Tn ht0 => hStartRecv ctx P t0 γ σ Tn (by omega))
-        (by simpa using hmx u) es' winEp' hB'
+        (implEDFPaperBucketRaw hk₂ Δ qep₂ maxSkip cfg) t_df es0 es' winEp0 winEp' u hstep
+      exact (implEDFPaperBucketRaw_epochBound_and_noWin hk₂ hCom₂ Δ qep₂ maxSkip
+        E' cfg es0 t_df hB (u, es') hraw).1)
+    le_rfl A hq (es, winEp) hBound
 
 private theorem inStage2Bucket_one_eq_false_of_lt_healEpoch
     (tL : Option ℕ) (par : Bool) (t' : ℕ)

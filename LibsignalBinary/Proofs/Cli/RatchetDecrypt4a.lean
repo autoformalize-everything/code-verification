@@ -91,7 +91,7 @@ open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (checkSubCodeAtom shi
 open LibsignalBinary.Proofs.Cli.SmallClonePool1 (SMALL_POOL_ENTRY_PHYS SMALL_POOL_ENTRY_SLOTS)
 open LibsignalBinary.Proofs.Cli.RatchetDefs (SessionStructureCloneBounded
   amortizedSessionClonePhysCost amortizedSessionCloneSlotsCost decryptSignalAtom
-  evalTryDecryptWithState mallocPhysCost_le_linear mallocSlotsCost_le_const tryDecryptWithStateAtom)
+  evalTryDecryptWithState tryDecryptWithStateAtom)
 open LibsignalBinary.Proofs.Cli.RatchetClone0 (ite_true_of memcpy_in_rd ptsToU64_pair_eq
   pure_eq_emp reaches_contradict_false)
 open LibsignalBinary.Proofs.Cli.RatchetDrop1 (dealloc_no_refund_in_hrm_ctx
@@ -170,6 +170,7 @@ local macro "merge_seg" base:term:max ns:term:max : tactic =>
       { offset := 0x138, kind := .call26, target := .sym "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" false, addend := 0 },
       { offset := 0x1a4, kind := .call26, target := .sym "memcpy" false, addend := 0 }
     ] }
+#derive_code_word_tree decWin0000Atom
 
 @[expose] def decWin0690Atom : CodeAtom :=
   { id := { unit := "__ratchet_dec_sub", idx := 0x0690 }, align := 4,
@@ -622,6 +623,22 @@ attribute [local irreducible] RustVecU8Own RustVecVecU8Own SessionStructureOwn O
   SignalMessageOwn ProtocolAddressOwn CliAddressOwn CliAddressRef DirOwn CoinsState
   SignalProtocolErrorAnyOwn PollReadyVecResultOwn DecSignalPost
 
+private theorem nat_rem_try_err {a b c d e rem : Nat} (h : max a (max 384 (max b (max c (d + e)))) ≤ rem) : max 384 (max c d) ≤ rem := by omega
+private theorem nat_rem_store_tail {a b c d e rem : Nat} (h : max a (max 384 (max b (max c (d + e)))) ≤ rem) : max b (max c (d + e)) ≤ rem := by omega
+private theorem nat_le_after_sub_max_l {t u v pa pa1 : Nat} (hpa : t + max u v ≤ pa) (h1 : pa - t ≤ pa1) : u ≤ pa1 := by omega
+private theorem nat_le_after_sub_max_r {t u v pa pa1 : Nat} (hpa : t + max u v ≤ pa) (h1 : pa - t ≤ pa1) : v ≤ pa1 := by omega
+private theorem nat_orig_after_sub_max_l {orig t u v pa pa1 pa2 : Nat} (ho : orig ≤ pa - (t + max u v)) (h1 : pa - t ≤ pa1) (h2 : pa1 - u ≤ pa2) : orig ≤ pa2 := by omega
+private theorem nat_orig_after_sub_max_r {orig t u v pa pa1 : Nat} (ho : orig ≤ pa - (t + max u v)) (h1 : pa - t ≤ pa1) : orig ≤ pa1 - v := by omega
+private theorem nat_rem16_of_loaded {x a b c d e rem : Nat} (h : max x (max a (max 384 (max b (max c (d + e))))) ≤ rem) : 16 ≤ rem := by omega
+private theorem nat_rem_fail_of_loaded {x a b c d e rem : Nat} (h : max x (max a (max 384 (max b (max c (d + e))))) ≤ rem) : d ≤ rem := by omega
+private theorem nat_m17_le_loaded {s c0 t u0 m17 v pa : Nat} (hpa : s + c0 + t + max (u0 + m17) v ≤ pa) : m17 ≤ pa := by omega
+private theorem nat_orig_m17_loaded {orig s c0 t u0 m17 v pa pa' : Nat} (ho : orig ≤ pa - (s + c0 + t + max (u0 + m17) v)) (h' : pa - m17 ≤ pa') : orig ≤ pa' := by omega
+private theorem nat_clone_le_loaded {s c0 c1 t u v pa : Nat} (hpa : s + c0 + t + max u v ≤ pa) (hc : c1 ≤ c0) : s + c1 ≤ pa := by omega
+private theorem nat_vm_le_loaded {s c0 c1 t u v pa : Nat} (hpa : s + c0 + t + max u v ≤ pa) (hc : c1 ≤ c0) : u ≤ pa - s - c1 := by omega
+private theorem nat_orig_vm_loaded {orig s c0 c1 t u v pa pa' : Nat} (ho : orig ≤ pa - (s + c0 + t + max u v)) (hc : c1 ≤ c0) (h' : pa - s - c1 - u ≤ pa') : orig ≤ pa' := by omega
+private theorem nat_try_le_loaded {s c0 c1 t u v pa : Nat} (hpa : s + c0 + t + max u v ≤ pa) (hc : c1 ≤ c0) : t + max u v ≤ pa - s - c1 := by omega
+private theorem nat_orig_try_loaded {orig s c0 c1 t u v pa : Nat} (ho : orig ≤ pa - (s + c0 + t + max u v)) (hc : c1 ≤ c0) : orig ≤ pa - s - c1 - (t + max u v) := by omega
+
 private theorem dec_restore_remote_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl}
     {sretPtr smPtr remotePtr localPtr sessPtr idPtr np' : BitVec 64}
@@ -726,9 +743,9 @@ private theorem dec_try_and_tail_from_0690 {onExit : ProcessOutcome → Prop} {p
   have _ := hspF_al; have _ := hs4d0_ne; have _ := hs4d0_al; have _ := hs4d0_48
   have _ := hscc0_ne; have _ := hscc0_al; have _ := hsm_ne; have _ := hsm_al; have _ := hsm_addrs
   have _ := hrem_ne; have _ := hrem_al; have _ := hloc_ne; have _ := hloc_al
-  have _ : tryDecryptStackNeed m pops ≤ rem := by omega
-  have _ : tryDecryptPhysCost pops sm.ciphertext.length ≤ pa := by omega
-  have _ : tryDecryptSlotsCost pops sm.ciphertext.length ≤ sa := by omega
+  have _ : tryDecryptStackNeed m pops ≤ rem := Nat.le_trans (Nat.le_max_left _ _) hrem
+  have _ : tryDecryptPhysCost pops sm.ciphertext.length ≤ pa := Nat.le_trans (Nat.le_add_right _ _) hpa
+  have _ : tryDecryptSlotsCost pops sm.ciphertext.length ≤ sa := Nat.le_trans (Nat.le_add_right _ _) hsa
   refine reaches_pers_extract hproto.maxLogOff ?_; dsimp only [MaxLogOffCtx]
   split_seg (spF + 0x320#64) [0x1b0, 48, 0xd0]
   sep_rw [cliAddressOwn_as_protocolAddr m.Block remotePtr dqR rName rDev]; sym_open_inv as ⟨rDev32, hrDev32⟩
@@ -775,9 +792,11 @@ private theorem dec_try_and_tail_from_0690 {onExit : ProcessOutcome → Prop} {p
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
             CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
-          hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48 (by omega) (by omega) hw0 hl40 rfl rfl (simdV10To15Eq_upd hs1)
+          hpl hctx hs.runtimeCtx hm hsp0 hf_le (nat_rem_try_err hrem) hsret_al hsret_48
+          (nat_le_after_sub_max_l hpa hpa1) (nat_le_after_sub_max_l hsa hsa1) hw0 hl40 rfl rfl (simdV10To15Eq_upd hs1)
           fun pa2 sa2 hpa2 hsa2 => Entails.trans (by sep_perm)
-            (decSignalPost_err (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess) (np' := np') (tp' := tp') (pa := pa2) (sa := sa2) hsub_err (by omega) (by omega)))
+            (decSignalPost_err (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess) (np' := np') (tp' := tp') (pa := pa2) (sa := sa2) hsub_err
+              (nat_orig_after_sub_max_l hpa_orig hpa1 hpa2) (nat_orig_after_sub_max_l hsa_orig hsa1 hsa2)))
     · exfalso; apply hw0.1; have heq : w0 + 2#64 = 0#64 := bne_eq_false_iff_eq.mp hne2; dsimp only [resultOkNeg2Word]; bv_omega
   | ok val =>
     rcases val with ⟨pt, sd'', remoteIk⟩
@@ -806,8 +825,10 @@ private theorem dec_try_and_tail_from_0690 {onExit : ProcessOutcome → Prop} {p
         (Frame := (CliAddressRef m.Block remotePtr dqR rName rDev -∗ CliAddressOwn m.Block remotePtr dqR rName rDev) ∗
           SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗ CliAddressOwn m.Block localPtr dqL lName lDev ∗
           CoinsState pl dqTape np' tp' ∗ CliHwStorageInv pl)
-        hpl hctx hm hsp0 hf_le (by omega) hsret_al hsret_48 hrem_ne hrem_al hid_80 hrName_le
-        hdvr_id hch_peers hch_sess (hser_all pt sd'' _ htd) hrik_ne hrik_dec hrik_63 hset (by omega) (by omega) (by omega) (by omega)
+        hpl hctx hm hsp0 hf_le (nat_rem_store_tail hrem) hsret_al hsret_48 hrem_ne hrem_al hid_80 hrName_le
+        hdvr_id hch_peers hch_sess (hser_all pt sd'' _ htd) hrik_ne hrik_dec hrik_63 hset
+        (nat_le_after_sub_max_r hpa hpa1) (nat_le_after_sub_max_r hsa hsa1)
+        (nat_orig_after_sub_max_r hpa_orig hpa1) (nat_orig_after_sub_max_r hsa_orig hsa1)
         rfl rfl rfl (simdV10To15Eq_upd hs1)
         (by cases hpeer : evalPeerIdentity entries chIdPeers rName with
             | none =>
@@ -1090,7 +1111,7 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
         fsEntries dqFs entries ∗ m.Heap pa sa ∗ (if loadedRes.isPanic then abortEnv else emp))
-      hpl hctx hspF_al hf_bnd (by omega) hsm_ne hpv_lt hpv_24 hpv_ne hpv_al hpv_bnd hl336 hsp hx20 hx21 hx23 hx25 hx27 hsimd
+      hpl hctx hspF_al hf_bnd (nat_rem16_of_loaded hrem) hsm_ne hpv_lt hpv_24 hpv_ne hpv_al hpv_bnd hl336 hsp hx20 hx21 hx23 hx25 hx27 hsimd
       fun isNone rOut hopt q_sp q_23 hsO => ?_)
   let msgVer32 := sm.messageVersion.zeroExtend 32
   cases isNone with
@@ -1110,11 +1131,11 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
             CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
-          hpl hctx hproto.maxLogOff hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48
-          (have := mallocPhysCost_le_linear 17; by omega) (have := mallocSlotsCost_le_const 17; by omega) q_sp hsO
+          hpl hctx hproto.maxLogOff hs.runtimeCtx hm hsp0 hf_le (nat_rem_fail_of_loaded hrem) hsret_al hsret_48
+          (nat_m17_le_loaded hpa) (nat_m17_le_loaded hsa) q_sp hsO
           fun pa' sa' hpa' hsa' => Entails.trans (by sep_perm)
             (decSignalPost_err (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess) (np' := nextPtr) (tp' := tape) (pa := pa') (sa := sa') rfl
-              (have := mallocPhysCost_le_linear 17; by omega) (have := mallocSlotsCost_le_const 17; by omega)))
+              (nat_orig_m17_loaded hpa_orig hpa') (nat_orig_m17_loaded hsa_orig hsa')))
   | false =>
     cases curr with
     | none =>
@@ -1149,7 +1170,8 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
             fsEntries dqFs entries ∗ (if loadedRes.isPanic then abortEnv else emp))
           (DecExitPost rb0 rem (DecSignalPost m sretPtr smPtr remotePtr localPtr sessPtr idPtr
             dqSm dqR dqL dqFs dqTape entries sm smAddrs rName rDev lName lDev paOrig saOrig loadedRes))
-          hspF_al hf_bnd (by omega) hcl_bnd (by omega) (by omega) q_sp q_23 hsO fun rbCl hcl_sp _ hcl_simd => ?_)
+          hspF_al hf_bnd (Nat.le_trans (Nat.le_max_left _ _) hrem) hcl_bnd
+          (nat_clone_le_loaded hpa hcl_pa) (nat_clone_le_loaded hsa hcl_sa) q_sp q_23 hsO fun rbCl hcl_sp _ hcl_simd => ?_)
       intro sessVer
       merge_seg spF [8, 0x50]; merge_seg (spF + 0x60#64) [8, 0x10]
       merge_seg (spF + 0x80#64) [8, 0x10]; merge_seg (spF + 0xa8#64) [16, 8]
@@ -1175,13 +1197,13 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
               DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
               DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
               CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
-            hpl hctx hs.runtimeCtx hm hsp0 hf_le (by omega) hsret_al hsret_48
-            (have := mallocPhysCost_le_linear 17; by dsimp only [paCl]; omega)
-            (have := mallocSlotsCost_le_const 17; by dsimp only [saCl]; omega) hcl_sp hcl_simd
+            hpl hctx hs.runtimeCtx hm hsp0 hf_le (nat_rem_try_err (Nat.le_trans (Nat.le_max_right _ _) hrem)) hsret_al hsret_48
+            (nat_vm_le_loaded hpa hcl_pa)
+            (nat_vm_le_loaded hsa hcl_sa) hcl_sp hcl_simd
             fun pa' sa' hpa' hsa' => Entails.trans (by sep_perm)
               (decSignalPost_err (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess) (np' := nextPtr) (tp' := tape) (pa := pa') (sa := sa') rfl
-                (have := mallocPhysCost_le_linear 17; by dsimp only [paCl] at hpa'; omega)
-                (have := mallocSlotsCost_le_const 17; by dsimp only [saCl] at hsa'; omega)))
+                (nat_orig_vm_loaded hpa_orig hcl_pa hpa')
+                (nat_orig_vm_loaded hsa_orig hcl_sa hsa')))
       | true =>
         have hld_eq : loadedRes = ratchetDecAfterTryEval sops entries rName rDev chIdOwn chIdPeers chSess
             (evalTryDecryptWithState F K pops sd sm rName rDev lName lDev tape) := by
@@ -1197,11 +1219,11 @@ theorem dec_loaded_some_from_013c {onExit : ProcessOutcome → Prop} {pl : LinkP
             (dqSm := dqSm) (dqR := dqR) (dqL := dqL) (dqFs := dqFs) (dqTape := dqTape) (entries := entries)
             (sm := sm) (smAddrs := smAddrs) (rName := rName) (rDev := rDev) (lName := lName) (lDev := lDev)
             (chIdOwn := chIdOwn) (chIdPeers := chIdPeers) (chSess := chSess) (tape := tape) (sd := sd)
-            hpl hctx hm hsp0 hf_le (by omega) hsret_al hsret_48 hsm_ne hsm_al hsm_addrs hrem_ne hrem_al
+            hpl hctx hm hsp0 hf_le (Nat.le_trans (Nat.le_max_right _ _) hrem) hsret_al hsret_48 hsm_ne hsm_al hsm_addrs hrem_ne hrem_al
             hloc_ne hloc_al hid_80 hrName_le hdvr_id hch_peers hch_sess hser_all htry_bnd htd_pred hset hrik_all
             (fun hp => hpanic_fs (by change loadedRes.isPanic = true; rw [hld_eq, ratchetDecAfterTryEval_isPanic]; exact hp))
-            (by dsimp only [paCl]; omega) (by dsimp only [saCl]; omega)
-            (by dsimp only [paCl]; omega) (by dsimp only [saCl]; omega) hcl_sp hcl_simd)
+            (nat_try_le_loaded hpa hcl_pa) (nat_try_le_loaded hsa hcl_sa)
+            (nat_orig_try_loaded hpa_orig hcl_pa) (nat_orig_try_loaded hsa_orig hcl_sa) hcl_sp hcl_simd)
 
 end
 

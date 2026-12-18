@@ -1396,7 +1396,7 @@ variable {ℓ : ℕ} {ι κ : Type} {T : OracleSpec ι} {C : Crypto} {Dh : DHFun
 omit [SampleableType Pt] in
 private theorem compilePureAuxComp_castCkaC_fig8 {Δ u}
     (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I₁ Δ u) :
-    compilePureAuxComp
+    (compilePureAuxComp
         (M := PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT
             (idsOf defaultIdKey defaultIdKey) lam B0) (fSortCKA ℓ Pt)
           (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0) sM qM)
@@ -1407,7 +1407,10 @@ private theorem compilePureAuxComp_castCkaC_fig8 {Δ u}
           (fsIS₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).initSender)
           (fsIR₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).initReceiver)
           (fsS₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).send)
-          (fsR₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).receive) c) =
+          (fsR₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).receive) c) :
+        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₂
+          (Computational.Proofs.ReductionDsl.MacroLift.mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Δ)
+          (mapTy (fSortCKA ℓ Pt) u)) =
       compilePureAuxComp
         (M := PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
           (fSortCKA ℓ Pt) (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM) c :=
@@ -1424,6 +1427,64 @@ private theorem compilePureAuxComp_castCkaC_fig8 {Δ u}
     (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0)
     (ckaOpMacro_idOf_eq (ℓ := ℓ) C Dh encPt encT (idsOf defaultIdKey defaultIdKey)
       (idsOf idA idB) lam B0) sM qM c
+
+private theorem compilePureAuxRed_congr_mk
+    {S₁ S₂ : Sig} {O₁ O₁' : Ops S₁} {O₂ : Ops S₂} {ι κ : Type} {T : OracleSpec ι}
+    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {G : OracleSpec κ}
+    {C₁ : GameCodec S₁ G} {C₂ : GameCodec S₂ G} {auxT : Ty S₂}
+    {fSort : S₁.Base → Ty S₂}
+    {opM₁ : ∀ o, Expr O₂ [mapTy fSort (O₁.dom o), auxT] (mapTy fSort (O₁.cod o))}
+    {opM₂ : ∀ o, Expr O₂ [mapTy fSort (O₁'.dom o), auxT] (mapTy fSort (O₁'.cod o))}
+    {sM : ∀ s, Comp O₂ I₂ [mapTy fSort (I₁.smp.sDom s), auxT] (mapTy fSort (I₁.smp.sTy s))}
+    {qM : ∀ g, Comp O₂ I₂ [mapTy fSort (I₁.dom g), auxT] (mapTy fSort (I₁.cod g))}
+    {rIn₁ aIn₁ aOut₁ out₁ : Ty S₁} {rIn₂ aIn₂ aOut₂ out₂ : Ty S₂}
+    (A : PureAuxAdapters fSort O₂ C₁ C₂ auxT rIn₁ aIn₁ aOut₁ out₁ rIn₂ aIn₂ aOut₂ out₂)
+    (σ : Ty S₁)
+    (i₁ : Comp O₁ I₁ [rIn₁] (.prod aIn₁ σ))
+    (h₁ : Comp O₁ I₁ [σ, C₁.Q] (.prod C₁.R σ))
+    (f₁ : Comp O₁ I₁ [σ, aOut₁] out₁)
+    (i₂ : Comp O₁' I₁ [rIn₁] (.prod aIn₁ σ))
+    (h₂ : Comp O₁' I₁ [σ, C₁.Q] (.prod C₁.R σ))
+    (f₂ : Comp O₁' I₁ [σ, aOut₁] out₁)
+    (hi : (compilePureAuxComp (PureAuxBundle.mk fSort opM₁ sM qM) i₁ :
+        Comp O₂ I₂ (Computational.Proofs.ReductionDsl.MacroLift.mapCtx fSort auxT [rIn₁])
+          (mapTy fSort (.prod aIn₁ σ))) =
+      compilePureAuxComp (PureAuxBundle.mk fSort opM₂ sM qM) i₂)
+    (hh : (compilePureAuxComp (PureAuxBundle.mk fSort opM₁ sM qM) h₁ :
+        Comp O₂ I₂ (Computational.Proofs.ReductionDsl.MacroLift.mapCtx fSort auxT [σ, C₁.Q])
+          (mapTy fSort (.prod C₁.R σ))) =
+      compilePureAuxComp (PureAuxBundle.mk fSort opM₂ sM qM) h₂)
+    (hf : (compilePureAuxComp (PureAuxBundle.mk fSort opM₁ sM qM) f₁ :
+        Comp O₂ I₂ (Computational.Proofs.ReductionDsl.MacroLift.mapCtx fSort auxT [σ, aOut₁])
+          (mapTy fSort out₁)) =
+      compilePureAuxComp (PureAuxBundle.mk fSort opM₂ sM qM) f₂) :
+    compilePureAuxRed (PureAuxBundle.mk fSort opM₁ sM qM) A ⟨σ, i₁, h₁, f₁⟩ =
+      compilePureAuxRed (PureAuxBundle.mk fSort opM₂ sM qM) A ⟨σ, i₂, h₂, f₂⟩ := by
+  dsimp only [compilePureAuxRed]
+  exact mkCostedReduction_eq (by rw [hi]) (by rw [hh]) (by rw [hf])
+
+omit [SampleableType Pt] in
+private theorem compilePureAuxRed_castFig8R :
+    compilePureAuxRed
+      (PureAuxBundle.mk (fSortCKA ℓ Pt)
+        (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0) sM qM)
+      ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
+         adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
+        PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
+          (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
+      (castFig8R idA idB R_id) =
+    compilePureAuxRed
+      (PureAuxBundle.mk (fSortCKA ℓ Pt)
+        (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM)
+      ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
+         adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
+        PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
+          (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id := by
+  rcases R_id with ⟨σ, i, h, f⟩
+  exact compilePureAuxRed_congr_mk _ σ _ _ _ i h f
+    (compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM i)
+    (compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM h)
+    (compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM f)
 
 omit [SampleableType Pt] in
 private theorem eval_compileAtomic_of_castCkaR (hCast : castFig8R idA idB R_id = R₀)
@@ -1447,27 +1508,9 @@ private theorem eval_compileAtomic_of_castCkaR (hCast : castFig8R idA idB R_id =
             (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id)
       .unit dfltR dfltOut).eval adv () := by
   subst hCast
-  have hC {Δ u} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I₁ Δ u) :=
-    compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM c
   unfold guardRed; split_ifs
-  · have hEq :
-        compilePureAuxRed
-          (PureAuxBundle.mk (fSortCKA ℓ Pt)
-            (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0) sM qM)
-          ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
-             adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
-            PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
-              (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
-          (castFig8R idA idB R_id) =
-        compilePureAuxRed
-          (PureAuxBundle.mk (fSortCKA ℓ Pt)
-            (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM)
-          ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
-             adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
-            PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
-              (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id := by
-      dsimp only [compilePureAuxRed]; rw [hC R_id.init, hC R_id.handle, hC R_id.finish]
-    rw [hEq, dynFig8SingleRed_compilePureAuxRed_eq]
+  · rw [compilePureAuxRed_castFig8R (B0 := B0) idA idB sM qM adAIn adQ adR adAOut adOut R_id,
+      dynFig8SingleRed_compilePureAuxRed_eq]
     apply dynPureAuxRed_eval_same <;> first
       | exact fig8SplitIn_eval ℓ Pt C Dh encPt encT (idsOf idA idB) lam | rfl
   · exact dynFig8SingleRed_of_ret_init rfl
@@ -1497,10 +1540,9 @@ private theorem isFig8SinglePair_of_compile (hCast : castFig8R idA idB R_id = R�
               (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id)
         .unit dfltR dfltOut) := by
   subst hCast
-  have hC {Δ u} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I₁ Δ u) :=
-    compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM c
   unfold guardRed; split_ifs
-  · dsimp only [compilePureAuxRed]; rw [hC R_id.init, hC R_id.handle, hC R_id.finish]
+  · rw [compilePureAuxRed_castFig8R (B0 := B0) idA idB sM qM adAIn adQ adR adAOut adOut R_id]
+    dsimp only [compilePureAuxRed]
     exact Or.inl ⟨_, _, _, _, rfl, rfl⟩
   · dsimp only [dummyRed, Expr.wkClosed]; exact Or.inr ⟨_, _, hh, hf, rfl, rfl⟩
 end ShallowAtomic

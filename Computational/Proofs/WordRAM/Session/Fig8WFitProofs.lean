@@ -851,6 +851,26 @@ theorem gen_cGs_ite_setWin_wfit [BitCodec Pt] {n q k : ℕ} {Γ'}
   · exact hg
   · exact gen_cGsSetWin_wfit _ _ _ hg
 
+private theorem cGsMk_eval_1 {Γ'} (ρ : Env Γ')
+    (stE : Expr O' Γ' (.prod (GenVpT ℓ Pt γvT svT ssvT rsvT) (GenVpT ℓ Pt γvT svT ssvT rsvT)))
+    (bE wE epE idxE tlE trE chE compE maE lkE crE) :
+    ((cGsMk stE bE wE epE idxE tlE trE chE compE maE lkE crE).eval ρ).1 = stE.eval ρ := rfl
+
+private theorem cGsMk_eval_ep {Γ'} (ρ : Env Γ')
+    (stE : Expr O' Γ' (.prod (GenVpT ℓ Pt γvT svT ssvT rsvT) (GenVpT ℓ Pt γvT svT ssvT rsvT)))
+    (bE wE epE idxE tlE trE chE compE maE lkE crE) :
+    ((cGsMk stE bE wE epE idxE tlE trE chE compE maE lkE crE).eval ρ).2.2.2.1 = epE.eval ρ := rfl
+
+private theorem cGsMk_eval_idx {Γ'} (ρ : Env Γ')
+    (stE : Expr O' Γ' (.prod (GenVpT ℓ Pt γvT svT ssvT rsvT) (GenVpT ℓ Pt γvT svT ssvT rsvT)))
+    (bE wE epE idxE tlE trE chE compE maE lkE crE) :
+    ((cGsMk stE bE wE epE idxE tlE trE chE compE maE lkE crE).eval ρ).2.2.2.2.1 = idxE.eval ρ := rfl
+
+private theorem cGsMk_eval_tr {Γ'} (ρ : Env Γ')
+    (stE : Expr O' Γ' (.prod (GenVpT ℓ Pt γvT svT ssvT rsvT) (GenVpT ℓ Pt γvT svT ssvT rsvT)))
+    (bE wE epE idxE tlE trE chE compE maE lkE crE) :
+    ((cGsMk stE bE wE epE idxE tlE trE chE compE maE lkE crE).eval ρ).2.2.2.2.2.2.1 = trE.eval ρ := rfl
+
 theorem gen_cGsSetStP_wfit [BitCodec Pt] {n q k : ℕ} {Γ'}
     (sE : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (pE : Expr O' Γ' .bool)
     (stE : Expr O' Γ' (GenVpT ℓ Pt γvT svT ssvT rsvT)) (ρ : Env Γ')
@@ -859,9 +879,8 @@ theorem gen_cGsSetStP_wfit [BitCodec Pt] {n q k : ℕ} {Γ'}
     GenGsWFit locSS locRS VpExtra n q k ((cGsSetStP sE pE stE).eval ρ) := by
   obtain ⟨hA, hB, hepA, hepB, hidxA, hidxB, htr⟩ := hs
   unfold cGsSetStP GenGsWFit
-  dsimp only [cGsMk, cGsEpoch, cGsIdx, cGsTrans]; dsimp_ev
-  rw [pSet_eval]; dsimp only [cGsSt]; dsimp_ev
-  cases pE.eval ρ
+  rw [letE_eval, pair_eval, pair_eval, cGsMk_eval_1, cGsMk_eval_ep, cGsMk_eval_idx, cGsMk_eval_tr, pSet_eval]
+  cases hp : pE.eval ρ
   · exact ⟨hst, hB, hepA, hepB, hidxA, hidxB, htr⟩
   · exact ⟨hA, hst, hepA, hepB, hidxA, hidxB, htr⟩
 
@@ -884,6 +903,15 @@ theorem gen_cDeleteE_fields (L : ℕ) {Γ'}
   dsimp only [cDeleteE, cGsMk, cGsTrans] at hr; dsimp_ev at hr
   refine List.mem_of_mem_take (foldr_sublist _ (fun a acc x hx => mem_if_cons_or hx) _ hr)
 
+private theorem cGsSt_eval {Γ'} (e : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (ρ : Env Γ') :
+    (cGsSt e).eval ρ = (e.eval ρ).1 := rfl
+private theorem cGsEpoch_eval {Γ'} (e : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (ρ : Env Γ') :
+    (cGsEpoch e).eval ρ = (e.eval ρ).2.2.2.1 := rfl
+private theorem cGsIdx_eval {Γ'} (e : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (ρ : Env Γ') :
+    (cGsIdx e).eval ρ = (e.eval ρ).2.2.2.2.1 := rfl
+private theorem cGsTrans_eval {Γ'} (e : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (ρ : Env Γ') :
+    (cGsTrans e).eval ρ = (e.eval ρ).2.2.2.2.2.2.1 := rfl
+
 theorem gen_cAcceptE_wfit [BitCodec Pt] {L n q k : ℕ} {Γ'}
     (sE : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (pE : Expr O' Γ' .bool)
     (newE : Expr O' Γ' (GenVpT ℓ Pt γvT svT ssvT rsvT))
@@ -893,19 +921,29 @@ theorem gen_cAcceptE_wfit [BitCodec Pt] {L n q k : ℕ} {Γ'}
     (hpos_ep : (posE.eval ρ).2.1 ≤ q - k) :
     GenGsWFit locSS locRS VpExtra n q k ((cAcceptE L sE pE newE posE).eval ρ) := by
   obtain ⟨hA, hB, hepA, hepB, hidxA, hidxB, htr⟩ := hs
-  dsimp only [cGsTy, Ty.denote] at hepA hepB hpos_ep
   unfold cAcceptE; rw [letE_eval, pair_eval, pair_eval, pair_eval]
   generalize hdel : (cDeleteE L sE posE).eval ρ = del
   have ⟨hd_st, hd_ep, hd_idx, hd_tr⟩ := hdel ▸ gen_cDeleteE_fields L sE posE ρ
   unfold GenGsWFit
-  dsimp only [cGsMk, cGsIdx, cGsTrans, cGsTy, Ty.denote]; dsimp_ev
-  rw [pSet_eval, pSet_eval]; dsimp only [cGsSt, cGsEpoch]; dsimp_ev
-  rw [hd_st, hd_ep, hd_idx]
+  rw [cGsMk_eval_1, cGsMk_eval_ep, cGsMk_eval_idx, cGsMk_eval_tr, pSet_eval, pSet_eval]
+  let Tacc : Ty (CkaSig ℓ Pt) := .prod (GenGsT ℓ Pt γvT svT ssvT rsvT)
+    (.prod .bool (.prod (GenVpT ℓ Pt γvT svT ssvT rsvT) (.prod .bool (.prod .nat .nat))))
+  set ρ₁ : Env (Tacc :: Γ') := .cons (del, pE.eval ρ, newE.eval ρ, posE.eval ρ) ρ
+  have hst0 : (cGsSt (O' := O') (.fst .v0)).eval ρ₁ = del.1 := rfl
+  have hep0 : (cGsEpoch (O' := O') (.fst .v0)).eval ρ₁ = del.2.2.2.1 := rfl
+  have hidx0 : (cGsIdx (O' := O') (.fst .v0)).eval ρ₁ = del.2.2.2.2.1 := rfl
+  have htr0 : (cGsTrans (O' := O') (.fst .v0)).eval ρ₁ = del.2.2.2.2.2.2.1 := rfl
+  have hp0 : (Expr.fst (.snd .v0) : Expr O' (Tacc :: Γ') .bool).eval ρ₁ = pE.eval ρ := rfl
+  have hnew0 : (Expr.fst (.snd (.snd .v0)) : Expr O' (Tacc :: Γ') (GenVpT ℓ Pt γvT svT ssvT rsvT)).eval ρ₁ = newE.eval ρ := rfl
+  have hget : (pGet (cGsEpoch (O' := O') (.fst .v0)) (.fst (.snd .v0))).eval ρ₁ =
+      if pE.eval ρ then del.2.2.2.1.2 else del.2.2.2.1.1 := by
+    rw [pGet_eval_ite, hep0, hp0]
+  rw [hst0, hep0, hidx0, htr0, hp0, hnew0, hd_st, hd_ep, hd_idx]
   cases hp : pE.eval ρ
   · refine ⟨hnew, hB, maxN_eval_le _ _ _ ?_ hpos_ep, hepB, hidxA, hidxB, fun r hr => htr r (hd_tr r hr)⟩
-    rw [pGet_eval_ite]; dsimp only [cGsEpoch, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]; rw [hd_ep]; exact hepA
+    rw [hget, hd_ep, hp]; exact hepA
   · refine ⟨hA, hnew, hepA, maxN_eval_le _ _ _ ?_ hpos_ep, hidxA, hidxB, fun r hr => htr r (hd_tr r hr)⟩
-    rw [pGet_eval_ite]; dsimp only [cGsEpoch, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]; rw [hd_ep]; exact hepB
+    rw [hget, hd_ep, hp]; exact hepB
 
 theorem gen_cAfterCorrE_wfit [BitCodec Pt] {L n q k : ℕ} {Γ'}
     (sE : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (pE : Expr O' Γ' .bool) (ρ : Env Γ')
@@ -913,14 +951,11 @@ theorem gen_cAfterCorrE_wfit [BitCodec Pt] {L n q k : ℕ} {Γ'}
     GenGsWFit locSS locRS VpExtra n q k ((cAfterCorrE L sE pE).eval ρ) := by
   unfold cAfterCorrE; rw [letE_eval, pair_eval]
   refine GenGsWFit.of_fields_eq ?_ ?_ ?_ (fun _ hr => ?_) hs
-  · simp only [cGsMk, cGsSt, Expr.eval, Expr.v0, Env.get_cons_zero]
-    exact (gen_cLeakE_fields _ _ _).1
-  · simp only [cGsMk, cGsEpoch, Expr.eval, Expr.v0, Env.get_cons_zero]
-    exact (gen_cLeakE_fields _ _ _).2.1
-  · simp only [cGsMk, cGsIdx, Expr.eval, Expr.v0, Env.get_cons_zero]
-    exact (gen_cLeakE_fields _ _ _).2.2.1
-  · simp only [cGsMk, cGsTrans, Expr.eval, Expr.v0, Env.get_cons_zero] at hr
-    rwa [(gen_cLeakE_fields _ _ _).2.2.2] at hr
+  · rw [cGsMk_eval_1, cGsSt_eval]; exact (gen_cLeakE_fields _ _ _).1.trans (cGsMk_eval_1 _ _ _ _ _ _ _ _ _ _ _ _ _)
+  · rw [cGsMk_eval_ep, cGsEpoch_eval]; exact (gen_cLeakE_fields _ _ _).2.1.trans (cGsMk_eval_ep _ _ _ _ _ _ _ _ _ _ _ _ _)
+  · rw [cGsMk_eval_idx, cGsIdx_eval]; exact (gen_cLeakE_fields _ _ _).2.2.1.trans (cGsMk_eval_idx _ _ _ _ _ _ _ _ _ _ _ _ _)
+  · rw [cGsMk_eval_tr, cGsTrans_eval, (gen_cLeakE_fields _ _ _).2.2.2, cGsMk_eval_tr] at hr
+    exact hr
 
 theorem gen_cEpMgmtE_step [BitCodec Pt] {Γ'} (Δ qep n q k : ℕ) (hk : k < q)
     (sE : Expr O' Γ' (GenGsT ℓ Pt γvT svT ssvT rsvT)) (pE uE : Expr O' Γ' .bool)
@@ -1004,6 +1039,8 @@ theorem gen_cRecordE_wfit [BitCodec Pt] (L Δ n q k : ℕ) {Γ'}
       (List.mem_cons.mp hr).elim (fun h => h ▸ hrec) (htr r)⟩
 
 end GenPureDefs
+
+attribute [local irreducible] cAcceptE cAfterCorrE cRecordE cEpMgmtE cCorrAllowedE cDeleteE
 
 section GenEngineSteps
 
@@ -1416,7 +1453,7 @@ theorem gen_commitEC_wfit
   dsimp_ev at hnew_eq
   have hs1 := gen_cAcceptE_wfit (L := L) sE pE newE posE ρ hs hnew hpos_ep
   refine allWFPathsB_ret ⟨by ewf hh', by ewf hes, fun s_acc hs_acc => ?_⟩
-  dsimp_ev at hs_acc
+  rw [pair_eval, some_eval] at hs_acc
   injection hs_acc with hs_acc; rw [← hs_acc]
   exact gen_cGsSetStP_wfit _ _ _ _ (by ewf hs1) (by ewf hcm new' hnew_eq)
 
@@ -2558,7 +2595,6 @@ theorem fsFsSendC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
         fun kv hkv => lt_of_lt_of_le (hsk_e kv hkv) (by omega),
         by clear * - hlen_e; bound_solve⟩
     · dsimp only [Ty.denote] at hEq; dsimp_ev at hEq
-      repeat (first | erw [Env.get_cons_zero] at hEq | erw [Env.get_cons_succ] at hEq)
       injection hEq with hEq; obtain ⟨rfl, rfl⟩ := Prod.mk.inj hEq
       exact ⟨fun _ h => (opt_none_ne_some h).elim, hct60, htr, hch⟩
   · dsimp_ev at hssv_some
@@ -2567,7 +2603,6 @@ theorem fsFsSendC_genWFit [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
       ss (hdrE.eval ρ) (mE.eval ρ) hhdr60 (le_m1_lt_two_pow_60 (by omega) hm hq32)
     refine allWFPathsB_ret ⟨by ewf hh.mono (Nat.le_succ m), fun ssv' ct' hEq => ?_⟩
     dsimp only [Ty.denote] at hEq; dsimp_ev at hEq
-    repeat (first | erw [Env.get_cons_zero] at hEq | erw [Env.get_cons_succ] at hEq)
     injection hEq with hEq; obtain ⟨rfl, rfl⟩ := Prod.mk.inj hEq
     exact ⟨fun ss' hss' => by injection hss' with hss'; rw [← hss', hlast]; omega, hct60, htr, hch⟩
 
@@ -2902,7 +2937,7 @@ local notation "A_ops" => ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam
 theorem slotOtccaImpl_queries_zero (nf : Bool) (qSim : ℕ) (g : ReductionDsl.OTCCATag) :
     (slotOtccaImpl ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) nf qSim g).queries
       (fun _ => 1) (fun _ => 0) ≤ (fun _ => 0) g := by
-  cases g <;> (dsimp only [slotOtccaImpl, Comp.queries]; try erw [comp_renameM_queries]; try erw [liftNoQuerySlotComp_queries])
+  cases g <;> (dsimp only [slotOtccaImpl, Comp.queries]; erw [comp_renameM_queries]; erw [liftNoQuerySlotComp_queries])
 
 theorem liftSlotHybStep_queries_zero {qTy rTy : Ty (ReductionDsl.atomicSig ℓ Pt)} (nf : Bool) (qSim : ℕ)
     (c : Comp (ReductionDsl.atomicFsOps ℓ Pt C encT) (ReductionDsl.slotOtccaTargetIface ℓ Pt)
@@ -3032,7 +3067,7 @@ theorem dslRouterImpl_inr_wfit [BitCodec Pt] {w n q m : ℕ} (hm32 : m + 1 < 2 ^
       (dsimp only [dslRouterImpl, StateT.run_mk]
        erw [routerQueryMacro_eval_same C Dh encPt encT idOf lam stage la sIdx qR]
        dsimp only [toFsTag, fsaeadHeaderIface]
-       try rw [lpubOfV_lpubV]; try rw [lpubOfV_lpubV]; try rw [lctOfV_lctV]
+       try rw [lpubOfV_lpubV]; try rw [lpubOfV_lpubV]
        simp only [map_bind, bind_map_left, map_pure]
        refine (AllWFPathsB.query_inr (W := FsG Pt ℓ) (sharedWF_fs Pt ℓ w n q) _).bind (k₂ := some 0) fun y hy =>
          AllWFPathsB.pure ?_
@@ -3712,12 +3747,36 @@ theorem modeCfgEC_msg_choice {Pt : Type} [DecidableEq Pt] {ℓ B0 : ℕ}
       ((modeCfgEC _ mo).challMsgE eE bE xE yE).eval ρ₁ = yE.eval ρ₁ := by
   dsimp only [modeCfgEC]; rw [ite_eval]; split_ifs <;> [exact Or.inr rfl; exact Or.inl rfl]
 
+private theorem eval_bind_ret_eq {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
+    {I' : Iface S' spec} {Γ' : List (Ty S')} {a b : Ty S'}
+    (e : Expr O' Γ' a) (k : Comp O' I' (a :: Γ') b) (ρ : Env Γ') {v : a.denote}
+    (he : e.eval ρ = v) :
+    (Comp.bind (.ret e) k).eval ρ = k.eval (.cons v ρ) := by
+  rw [eval_bind_ret, he]
+
+private theorem eval_caseSum_inl {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
+    {I' : Iface S' spec} {Γ' : List (Ty S')} {a b c : Ty S'}
+    (e : Expr O' Γ' (.sum a b)) (l : Comp O' I' (a :: Γ') c) (r : Comp O' I' (b :: Γ') c)
+    (ρ : Env Γ') {x : a.denote} (he : e.eval ρ = .inl x) :
+    (Comp.caseSum e l r).eval ρ = l.eval (.cons x ρ) := by
+  change (match e.eval ρ with | .inl v => l.eval (.cons v ρ) | .inr v => r.eval (.cons v ρ)) = _
+  rw [he]
+
+private theorem eval_caseSum_inr {S' : Sig} {O' : Ops S'} {ι : Type} {spec : OracleSpec ι}
+    {I' : Iface S' spec} {Γ' : List (Ty S')} {a b c : Ty S'}
+    (e : Expr O' Γ' (.sum a b)) (l : Comp O' I' (a :: Γ') c) (r : Comp O' I' (b :: Γ') c)
+    (ρ : Env Γ') {y : b.denote} (he : e.eval ρ = .inr y) :
+    (Comp.caseSum e l r).eval ρ = r.eval (.cons y ρ) := by
+  change (match e.eval ρ with | .inl v => l.eval (.cons v ρ) | .inr v => r.eval (.cons v ρ)) = _
+  rw [he]
+
 /-- Shared bucket-auth 5-case handle step macro used by `redCKAAuth`, `redPRNGAuth` (main & forged),
 and `redFSAuth`. -/
 local macro "bucketAuth_dispatch " useQ:term ", " q:term ", " hb:term ", " hHk:term ", " qep_c:term ", "
     hk:term ", " hqIn:term ", " hInv:term ", " hInv0:term ", " tL:term ", " stT:term ", " proj:term : tactic =>
   `(tactic| (
-    · dsimp only [ckaSMCodec, prngSMCodec, eval_caseSum_gb]; dsimp_ev; rw [eval_bind_ret]
+    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl,
+          eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl, eval_bind_ret]
       refine gen_bucketAuth_tr_wfit $hb $hHk $qep_c $hk (stT := $stT) $proj ?_ ?_ ?_ ?_ ?_ ?_
       · exact $hInv
       · exact ⟨rfl, rfl⟩
@@ -3726,21 +3785,23 @@ local macro "bucketAuth_dispatch " useQ:term ", " q:term ", " hb:term ", " hHk:t
       · exact fun _ _ => ⟨rfl, rfl⟩
       · refine fun _ _ _ _ => ⟨rfl, fun h1 h2 h3 h4 h5 h6 => ?_⟩
         refine gen_epMgmt_record_wfit (fig8QIn_tr_msg_len $hqIn) $hInv h1 h2 h3 h4 h5 h6 ?_ ?_ ?_ ?_ <;> rfl
-    · dsimp only [ckaSMCodec, prngSMCodec, eval_caseSum_gb]; dsimp_ev
+    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl,
+          eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ rfl]
       exact allWFPathsB_ret ⟨sharedWF_f8_dflt _ _ _ _ _, $hInv0⟩
-    · dsimp only [ckaSMCodec, prngSMCodec, eval_caseSum_gb]; dsimp_ev; rw [eval_bind]
+    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inl _ _ _ _ rfl,
+          eval_caseSum_inr _ _ _ _ rfl, eval_bind]
       apply allWFPathsG_bind (useQ := $useQ) (c₁ := 2) (c₂ := 0)
       · refine gen_deliverEC_wfit $hb $hHk ($q + 1) (bucketAuthCfgEC 1 $tL) $hk $hqIn _ _ _ ?_ trivial ?_
         · rfl
         · exact $hInv
       · rintro ⟨_, _⟩ ⟨hout, _, hes'⟩; exact allWFPathsB_ret ⟨hout, hes'⟩
-    · dsimp only [ckaSMCodec, prngSMCodec, eval_caseSum_gb]; dsimp_ev; rw [eval_bind]
+    · rw [eval_caseSum_inl _ _ _ _ rfl, eval_caseSum_inr _ _ _ _ rfl, eval_bind]
       apply allWFPathsG_bind (useQ := $useQ) (c₁ := 2) (c₂ := 0)
       · refine gen_injectEC_wfit $hb $hHk ($q + 1) 3 $qep_c (bucketAuthCfgEC 1 $tL) $hk $hqIn _ _ _ ?_ trivial ?_
         · rfl
         · exact $hInv
       · rintro ⟨_, _⟩ ⟨hout, _, hes'⟩; exact allWFPathsB_ret ⟨hout, hes'⟩
-    · dsimp only [ckaSMCodec, prngSMCodec, eval_caseSum_gb]; dsimp_ev
+    · rw [eval_caseSum_inr _ _ _ _ rfl]
       refine gen_bucketAuth_cr_wfit $hHk $hk _ (stT := $stT) $proj ?_ ?_ ?_ ?_ ?_
       · exact $hInv
       · exact ⟨rfl, rfl⟩
@@ -3831,7 +3892,8 @@ theorem fig8RedsInst_redCKAAuth_dslRedWFit (tL : Option ℕ) :
     have hHk := (hooksCKABucketC_localWFit (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
       (idOf := idOf) (lam := lam) (B0 := B0q) 1 tL).toGenHooksCWFit hb
     dsimp only [CostedReduction.impl]; refine allWFPathsB_handlerImpl_inr _ _ ?_
-    dsimp only [redCKAAuthBucketProg]; rw [eval_bind_ret]; dsimp only [pair_eval]; dsimp_ev
+    dsimp only [redCKAAuthBucketProg]
+    rw [eval_bind_ret_eq (v := (es0, winEp0, (CkaSmCd ℓ Pt).qenc t)) _ _ _ rfl]
     rcases t with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨_, _⟩) | ⟨_, _⟩) | _
     bucketAuth_dispatch false, q, hb, hHk, qep_c, hk, hqIn, hInv, hInv0, tL, ckaBucketEsTy, Prod.fst
 
@@ -3848,7 +3910,8 @@ theorem fig8RedsInst_redPRNGAuth_dslRedWFit (tL : Option ℕ) (t_hyb : ℕ) :
   · intro k hk t hqIn ⟨⟨es0, winEp0⟩, fm⟩ hInv
     have hInv0 := GenGsWFit.mono (Nat.le_succ k) hInv
     dsimp only [CostedReduction.impl]; refine allWFPathsB_handlerImpl_inr _ _ ?_
-    dsimp only [redPRNGAuthBucketHybridProg]; rw [eval_bind_ret]; dsimp only [pair_eval]; dsimp_ev
+    dsimp only [redPRNGAuthBucketHybridProg]
+    rw [eval_bind_ret_eq (v := (es0, winEp0, fm, (PrngSmCd ℓ Pt).qenc t)) _ _ _ rfl]
     cases fm
     · have hHk := (hooksPRNGBucketAuthMainC_localWFit (C := C) (Dh := Dh) (encPt := encPt) (encT := encT)
         (idOf := idOf) (lam := lam) (B0 := B0q) (q + 1) 1 qep_c tL t_hyb).toGenHooksCWFit hb
@@ -3882,7 +3945,7 @@ theorem fig8RedsInst_redFSAuth_dslRedWFit (stage la : Bool) (j : ℕ) (tL : Opti
   · intro k hk tQ hqIn st hInv
     dsimp only [R, redFSAuthMultiBucketProg] at st hInv ⊢
     have hInv0 := GenGsWFit.mono (Nat.le_succ k) hInv
-    rw [eval_bind_ret]; dsimp only [pair_eval]; dsimp_ev
+    rw [eval_bind_ret_eq (v := (st.1, st.2, (PrngSmCd ℓ Pt).qenc tQ)) _ _ _ rfl]
     rcases tQ with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨_, _⟩) | ⟨_, _⟩) | _
     bucketAuth_dispatch true, q, hb, hHk, qep_c, hk, hqIn, hInv, hInv0, tL, fsMultiBucketRedEsTy, Prod.fst
 

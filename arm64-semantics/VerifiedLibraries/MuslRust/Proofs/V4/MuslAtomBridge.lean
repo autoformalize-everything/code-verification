@@ -1566,108 +1566,49 @@ public theorem arm64WpSyscall_frame (lm : LeakModel) (cfg : Arm64CallCfg)
     (R : SepProp) (nr : BitVec 64) (args : List Val) (k : Val → SepProp) :
     (R ∗ arm64V4Arch.wpSyscall lm cfg onExit nr args k) ⊢
       arm64V4Arch.wpSyscall lm cfg onExit nr args (fun r => R ∗ k r) := by
-  simp only [arm64V4Arch, arm64WpSyscall]
-  cases hwl : arm64SyscallContract.whitelist nr with
-  | none => dsimp only; exact sepConj_elim_right _ _
+  dsimp only [arm64V4Arch, arm64WpSyscall]
+  cases arm64SyscallContract.whitelist nr with
+  | none =>
+      dsimp only
+      ipm enter as [_, pure hF]
+      exact False.elim hF
   | some sc =>
       dsimp only
-      refine sepForall_intro fun pc => sepForall_intro fun rb =>
-        sepForall_intro fun dq => sepForall_intro fun tr =>
-        sepImp_intro (sepImp_intro ?_)
-      have hInst :
-          (∀ₛ (pc' : BitVec 64) (rb' : MachineRegs) (dq' : Dfrac) (tr' : List (AsmCore.Effect RegWidth)),
-            ⌜pc'.toNat % 4 = 0 ∧ arm64SyscallRegsMatch nr args rb'⌝ -∗
-            (arm64SyscallSite pc' rb' dq' cfg.tlsBase ∗ arm64SyscallLeakRes lm tr') -∗
-            if sc.isExiting then ExecAtEff onExit pc'
-            else ∀ₛ onExit' : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop,
-              ⌜∀ o tr0, onExit o tr0 → onExit' o tr0⌝ -∗
-              WpAtEff onExit' pc' (fun pc'' =>
-                ⌜pc'' = pc' + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq' cfg.tlsBase ∗
-                ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                  arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb' with x0 := r } ∗ k (.int .w64 r))) ⊢
-          (⌜pc.toNat % 4 = 0 ∧ arm64SyscallRegsMatch nr args rb⌝ -∗
-            (arm64SyscallSite pc rb dq cfg.tlsBase ∗ arm64SyscallLeakRes lm tr) -∗
-            if sc.isExiting then ExecAtEff onExit pc
-            else ∀ₛ onExit' : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop,
-              ⌜∀ o tr0, onExit o tr0 → onExit' o tr0⌝ -∗
-              WpAtEff onExit' pc (fun pc'' =>
-                ⌜pc'' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq cfg.tlsBase ∗
-                ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                  arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb with x0 := r } ∗ k (.int .w64 r))) :=
-        Entails.trans (sepForall_elim _ pc)
-          (Entails.trans (sepForall_elim _ rb)
-            (Entails.trans (sepForall_elim _ dq) (sepForall_elim _ tr)))
-      have hEval :
-          (((R ∗ (∀ₛ (pc' : BitVec 64) (rb' : MachineRegs) (dq' : Dfrac) (tr' : List (AsmCore.Effect RegWidth)),
-                ⌜pc'.toNat % 4 = 0 ∧ arm64SyscallRegsMatch nr args rb'⌝ -∗
-                (arm64SyscallSite pc' rb' dq' cfg.tlsBase ∗ arm64SyscallLeakRes lm tr') -∗
-                if sc.isExiting then ExecAtEff onExit pc'
-                else ∀ₛ onExit' : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop,
-                  ⌜∀ o tr0, onExit o tr0 → onExit' o tr0⌝ -∗
-                  WpAtEff onExit' pc' (fun pc'' =>
-                    ⌜pc'' = pc' + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq' cfg.tlsBase ∗
-                    ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                      arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb' with x0 := r } ∗ k (.int .w64 r)))) ∗
-            ⌜pc.toNat % 4 = 0 ∧ arm64SyscallRegsMatch nr args rb⌝) ∗
-            (arm64SyscallSite pc rb dq cfg.tlsBase ∗ arm64SyscallLeakRes lm tr)) ⊢
-          (R ∗ if sc.isExiting then ExecAtEff onExit pc
-            else ∀ₛ onExit' : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop,
-              ⌜∀ o tr0, onExit o tr0 → onExit' o tr0⌝ -∗
-              WpAtEff onExit' pc (fun pc'' =>
-                ⌜pc'' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq cfg.tlsBase ∗
-                ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                  arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb with x0 := r } ∗ k (.int .w64 r))) := by
-        refine Entails.trans
-          (Q := R ∗
-            (((∀ₛ (pc' : BitVec 64) (rb' : MachineRegs) (dq' : Dfrac) (tr' : List (AsmCore.Effect RegWidth)),
-                ⌜pc'.toNat % 4 = 0 ∧ arm64SyscallRegsMatch nr args rb'⌝ -∗
-                (arm64SyscallSite pc' rb' dq' cfg.tlsBase ∗ arm64SyscallLeakRes lm tr') -∗
-                if sc.isExiting then ExecAtEff onExit pc'
-                else ∀ₛ onExit' : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop,
-                  ⌜∀ o tr0, onExit o tr0 → onExit' o tr0⌝ -∗
-                  WpAtEff onExit' pc' (fun pc'' =>
-                    ⌜pc'' = pc' + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq' cfg.tlsBase ∗
-                    ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                      arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb' with x0 := r } ∗ k (.int .w64 r))) ∗
-              ⌜pc.toNat % 4 = 0 ∧ arm64SyscallRegsMatch nr args rb⌝) ∗
-            (arm64SyscallSite pc rb dq cfg.tlsBase ∗ arm64SyscallLeakRes lm tr)))
-          (by sep_perm)
-          (sepConj_mono_right R (Entails.trans (sepConj_mono_left _
-            (Entails.trans (sepConj_mono_left _ hInst) (sepImp_mp _ _))) (sepImp_mp _ _)))
-      refine Entails.trans hEval ?_
       cases sc.isExiting with
-      | true => exact sepConj_elim_right _ _
+      | true =>
+          simp only [↓reduceIte]
+          ipm enter as [hR, hW]
+          ipm intro pc, rb, dq, tr, hPure, hSite
+          ipm have hRes from hyp hW with [val pc, val rb, val dq, val tr, hyp hPure, hyp hSite]
+          ipm goal exact hRes
       | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          refine sepForall_intro fun onExit' => sepImp_intro ?_
-          refine Entails.trans
-            (Q := (WpAtEff onExit' pc (fun pc'' =>
-              ⌜pc'' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq cfg.tlsBase ∗
-              ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb with x0 := r } ∗ k (.int .w64 r)) ∗ R))
-            ?_ ?_
-          · refine Entails.trans
-              (Q := ((∀ₛ onExit'' : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop,
-                ⌜∀ o tr0, onExit o tr0 → onExit'' o tr0⌝ -∗
-                WpAtEff onExit'' pc (fun pc'' =>
-                  ⌜pc'' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq cfg.tlsBase ∗
-                  ∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                    arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb with x0 := r } ∗ k (.int .w64 r))) ∗
-                ⌜∀ o tr0, onExit o tr0 → onExit' o tr0⌝) ∗ R)
-              (by sep_perm) ?_
-            exact sepConj_mono_left R (Entails.trans (sepConj_mono_left _ (sepForall_elim _ onExit')) (sepImp_mp _ _))
-          · refine Entails.trans (wpAtEff_frame R) (wpAtEff_mono fun pc'' => ?_)
-            refine Entails.trans
-              (Q := ⌜pc'' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ tpidrOwn dq cfg.tlsBase ∗
-                ((∃ₛ r : BitVec 64, ∃ₛ tr'' : List (AsmCore.Effect RegWidth),
-                  arm64SyscallLeakRes lm tr'' ∗ regsOwn { rb with x0 := r } ∗ k (.int .w64 r)) ∗ R))
-              (by sep_perm) (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-            simp only [sepExists_sepConj_left]
-            apply sepExists_elim; intro r
-            apply sepExists_elim; intro tr''
-            refine Entails.trans ?_ (sepExists_intro _ r)
-            refine Entails.trans ?_ (sepExists_intro _ tr'')
-            sep_perm
+          ipm enter as [hR, hW]
+          ipm intro pc, rb, dq, tr, hPure, hSite, onExit', hSub
+          ipm have hWp from hyp hW with
+            [val pc, val rb, val dq, val tr, hyp hPure, hyp hSite, val onExit', hyp hSub]
+          ipm have hF consuming [hWp, hR] by AtomSep.Effects.wpAtEff_frame R
+          have hPostMono : ∀ pc' : BitVec 64,
+              ((⌜pc' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ AtomSep.tpidrOwn dq cfg.tlsBase ∗
+                ∃ₛ r : BitVec 64, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+                  arm64SyscallLeakRes lm tr' ∗ AtomSep.regsOwn { rb with x0 := r } ∗
+                  k (.int .w64 r)) ∗ R) ⊢
+              (⌜pc' = pc + 4#64⌝ ∗ arm64DitInv lm ∗ AtomSep.tpidrOwn dq cfg.tlsBase ∗
+                ∃ₛ r : BitVec 64, ∃ₛ tr' : List (AsmCore.Effect RegWidth),
+                  arm64SyscallLeakRes lm tr' ∗ AtomSep.regsOwn { rb with x0 := r } ∗
+                  (R ∗ k (.int .w64 r))) := by
+            intro pc'
+            ipm enter as [[pure hPc, [hDit, [hTp, ⟨r, ⟨tr', [hLk, [hRegs, hK]]⟩⟩]]], hR0]
+            ipm goal split
+            · ipm goal pure; exact hPc
+            · ipm goal split left [hDit]
+              · ipm goal exact hDit
+              · ipm goal split left [hTp]
+                · ipm goal exact hTp
+                · ipm goal exists r, tr'
+                  ipm frame!
+          ipm have hF2 consuming hF by AtomSep.Effects.wpAtEff_mono hPostMono
+          ipm goal exact hF2
 
 /-! ## 3. Call, Indirect-Call, Tail-Call, and ADRP+ADD Step Soundness -/
 

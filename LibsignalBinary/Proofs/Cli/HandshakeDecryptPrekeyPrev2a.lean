@@ -202,6 +202,7 @@ attribute [local simp]
       { offset := 0x270, kind := .call26, target := .atom rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtomId 0, addend := 0 },
       { offset := 0x288, kind := .call26, target := .atom rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtomId 0, addend := 0 },
       { offset := 0x2a0, kind := .call26, target := .atom rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtomId 0, addend := 0 }] }
+#derive_code_word_tree mdpPrevMergeCoreAtom
 
 @[expose] def mdpPrevVerAtom : CodeAtom :=
   { id := { unit := "__mdp_prev", idx := 0x2468 }, align := 4

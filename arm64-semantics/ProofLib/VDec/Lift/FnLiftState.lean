@@ -50,32 +50,300 @@ inductive RegTree (α : Type) where
   let t4 := RegTree.node t3 t3
   RegTree.node t4 t4
 
-/-- Structural-recursion lookup indexed by `idx : Nat` (lowest 5 bits). -/
+/-- Recursive fallback lookup indexed by `idx : Nat` (used only for trees deeper than 5). -/
+@[expose] def RegTree.getRec {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 1) 0 with
+      | true => l.getRec (Nat.shiftRight idx 1)
+      | false => r.getRec (Nat.shiftRight idx 1)
+
+/-- Non-recursive 5-level unrolled lookup (depth 0..4 via `Nat.land idx {1,2,4,8,16}` + `match`,
+    zero `RegTree.rec`, zero `ite`, zero division/modulo on standard 32-entry depth-5 trees). -/
+@[expose] def RegTree.get0 {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | t, idx => t.getRec (Nat.shiftRight idx 5)
+
+@[expose] def RegTree.get1 {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 16) 0 with
+      | true => l.get0 idx
+      | false => r.get0 idx
+
+@[expose] def RegTree.get2 {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 8) 0 with
+      | true => l.get1 idx
+      | false => r.get1 idx
+
+@[expose] def RegTree.get3 {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 4) 0 with
+      | true => l.get2 idx
+      | false => r.get2 idx
+
+@[expose] def RegTree.get4 {α : Type} : RegTree α → Nat → α
+  | .leaf v, _ => v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 2) 0 with
+      | true => l.get3 idx
+      | false => r.get3 idx
+
+/-- Fast lookup indexed by `idx : Nat` (lowest 5 bits unrolled without recursion). -/
 @[expose] def RegTree.get {α : Type} : RegTree α → Nat → α
   | .leaf v, _ => v
   | .node l r, idx =>
-      if idx % 2 == 0 then l.get (idx / 2) else r.get (idx / 2)
+      match Nat.beq (Nat.land idx 1) 0 with
+      | true => l.get4 idx
+      | false => r.get4 idx
 
-/-- Structural-recursion update indexed by `idx : Nat` (lowest 5 bits). -/
+/-- Recursive fallback update indexed by `idx : Nat` (used only for trees deeper than 5). -/
+@[expose] def RegTree.setRec {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 1) 0 with
+      | true => .node (l.setRec v (Nat.shiftRight idx 1)) r
+      | false => .node l (r.setRec v (Nat.shiftRight idx 1))
+
+@[expose] def RegTree.set0 {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | t, idx => t.setRec v (Nat.shiftRight idx 5)
+
+@[expose] def RegTree.set1 {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 16) 0 with
+      | true => .node (l.set0 v idx) r
+      | false => .node l (r.set0 v idx)
+
+@[expose] def RegTree.set2 {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 8) 0 with
+      | true => .node (l.set1 v idx) r
+      | false => .node l (r.set1 v idx)
+
+@[expose] def RegTree.set3 {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 4) 0 with
+      | true => .node (l.set2 v idx) r
+      | false => .node l (r.set2 v idx)
+
+@[expose] def RegTree.set4 {α : Type} (v : α) : RegTree α → Nat → RegTree α
+  | .leaf _, _ => .leaf v
+  | .node l r, idx =>
+      match Nat.beq (Nat.land idx 2) 0 with
+      | true => .node (l.set3 v idx) r
+      | false => .node l (r.set3 v idx)
+
+/-- Fast update indexed by `idx : Nat` (lowest 5 bits unrolled without recursion). -/
 @[expose] def RegTree.set {α : Type} (v : α) : RegTree α → Nat → RegTree α
   | .leaf _, _ => .leaf v
   | .node l r, idx =>
-      if idx % 2 == 0 then .node (l.set v (idx / 2)) r
-      else .node l (r.set v (idx / 2))
+      match Nat.beq (Nat.land idx 1) 0 with
+      | true => .node (l.set4 v idx) r
+      | false => .node l (r.set4 v idx)
+
+private theorem nat_land_pow2_beq_zero (idx k : Nat) :
+    Nat.beq (Nat.land idx (2 ^ k)) 0 = Nat.beq (Nat.land (Nat.shiftRight idx k) 1) 0 := by
+  have h1 : (Nat.land idx (2 ^ k) = 0) ↔ ((idx >>> k) &&& 1 = 0) := by
+    have htest1 : Nat.land idx (2 ^ k) = 0 ↔ idx.testBit k = false := by
+      constructor
+      · intro h
+        have := congrArg (fun n => n.testBit k) h
+        simp at this
+        exact this
+      · intro h
+        apply Nat.eq_of_testBit_eq; intro i
+        change (idx &&& 2 ^ k).testBit i = (0 : Nat).testBit i
+        rw [Nat.testBit_and, Nat.testBit_two_pow, Nat.zero_testBit]
+        by_cases hik : k = i
+        · subst hik; simp [h]
+        · simp [hik]
+    have htest2 : ((idx >>> k) &&& 1 = 0) ↔ idx.testBit k = false := by
+      constructor
+      · intro h
+        have := congrArg (fun n => n.testBit 0) h
+        simp at this
+        exact this
+      · intro h
+        apply Nat.eq_of_testBit_eq; intro i
+        simp only [Nat.testBit_and, Nat.zero_testBit]
+        cases i with
+        | zero => simp [h]
+        | succ m =>
+            have h1z : (1 : Nat).testBit (m + 1) = false := Nat.testBit_lt_two_pow (by
+              have : 2 ≤ 2 ^ (m + 1) := Nat.le_trans (by decide : 2 ≤ 2 ^ 1) (Nat.pow_le_pow_right (by omega) (by omega))
+              omega)
+            simp [h1z]
+    exact htest1.trans htest2.symm
+  cases hb : Nat.beq (Nat.land idx (2 ^ k)) 0 with
+  | true =>
+      have h0 : Nat.land (Nat.shiftRight idx k) 1 = 0 := h1.mp (Nat.eq_of_beq_eq_true hb)
+      rw [h0]; rfl
+  | false =>
+      have hne : Nat.land (Nat.shiftRight idx k) 1 ≠ 0 := fun h => Nat.ne_of_beq_eq_false hb (h1.mpr h)
+      cases hb2 : Nat.beq (Nat.land (Nat.shiftRight idx k) 1) 0 with
+      | false => rfl
+      | true => exact absurd (Nat.eq_of_beq_eq_true hb2) hne
+
+private theorem nat_shiftRight_one (n : Nat) : Nat.shiftRight n 1 = n / 2 := by
+  change n >>> 1 = n / 2; simp [Nat.shiftRight_eq_div_pow]
+
+private theorem nat_land_one_eq_mod2 (n : Nat) : Nat.land n 1 = n % 2 := by
+  change n &&& 1 = n % 2; exact Nat.and_one_is_mod n
+
+private theorem RegTree.get0_eq_rec {α : Type} (t : RegTree α) (idx : Nat) :
+    t.get0 idx = t.getRec (Nat.shiftRight idx 5) := by
+  cases t <;> rfl
+
+private theorem RegTree.get1_eq_rec {α : Type} (t : RegTree α) (idx : Nat) :
+    t.get1 idx = t.getRec (Nat.shiftRight idx 4) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.get1 RegTree.getRec; dsimp only []
+      rw [show (16 : Nat) = 2 ^ 4 from rfl, nat_land_pow2_beq_zero idx 4]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 4) 1 = Nat.shiftRight idx 5 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 4) 1) 0 <;> simp only [RegTree.get0_eq_rec, hsh]
+
+private theorem RegTree.get2_eq_rec {α : Type} (t : RegTree α) (idx : Nat) :
+    t.get2 idx = t.getRec (Nat.shiftRight idx 3) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.get2 RegTree.getRec; dsimp only []
+      rw [show (8 : Nat) = 2 ^ 3 from rfl, nat_land_pow2_beq_zero idx 3]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 3) 1 = Nat.shiftRight idx 4 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 3) 1) 0 <;> simp only [RegTree.get1_eq_rec, hsh]
+
+private theorem RegTree.get3_eq_rec {α : Type} (t : RegTree α) (idx : Nat) :
+    t.get3 idx = t.getRec (Nat.shiftRight idx 2) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.get3 RegTree.getRec; dsimp only []
+      rw [show (4 : Nat) = 2 ^ 2 from rfl, nat_land_pow2_beq_zero idx 2]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 2) 1 = Nat.shiftRight idx 3 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 2) 1) 0 <;> simp only [RegTree.get2_eq_rec, hsh]
+
+private theorem RegTree.get4_eq_rec {α : Type} (t : RegTree α) (idx : Nat) :
+    t.get4 idx = t.getRec (Nat.shiftRight idx 1) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.get4 RegTree.getRec; dsimp only []
+      rw [show (2 : Nat) = 2 ^ 1 from rfl, nat_land_pow2_beq_zero idx 1]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 1) 1 = Nat.shiftRight idx 2 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 1) 1) 0 <;> simp only [RegTree.get3_eq_rec, hsh]
+
+theorem RegTree.get_eq_rec {α : Type} (t : RegTree α) (idx : Nat) :
+    t.get idx = t.getRec idx := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.get RegTree.getRec; dsimp only []
+      cases Nat.beq (Nat.land idx 1) 0 <;> simp only [RegTree.get4_eq_rec]
+
+theorem RegTree.get_node {α : Type} (l r : RegTree α) (idx : Nat) :
+    (RegTree.node l r).get idx =
+      if Nat.beq (idx % 2) 0 then l.get (idx / 2) else r.get (idx / 2) := by
+  rw [RegTree.get_eq_rec, RegTree.get_eq_rec, RegTree.get_eq_rec]
+  change (match Nat.beq (Nat.land idx 1) 0 with
+    | true => l.getRec (Nat.shiftRight idx 1)
+    | false => r.getRec (Nat.shiftRight idx 1)) = _
+  rw [nat_land_one_eq_mod2, nat_shiftRight_one]
+  cases Nat.beq (idx % 2) 0 <;> rfl
+
+private theorem RegTree.set0_eq_rec {α : Type} (v : α) (t : RegTree α) (idx : Nat) :
+    t.set0 v idx = t.setRec v (Nat.shiftRight idx 5) := by
+  cases t <;> rfl
+
+private theorem RegTree.set1_eq_rec {α : Type} (v : α) (t : RegTree α) (idx : Nat) :
+    t.set1 v idx = t.setRec v (Nat.shiftRight idx 4) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.set1 RegTree.setRec; dsimp only []
+      rw [show (16 : Nat) = 2 ^ 4 from rfl, nat_land_pow2_beq_zero idx 4]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 4) 1 = Nat.shiftRight idx 5 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 4) 1) 0 <;> simp only [RegTree.set0_eq_rec, hsh]
+
+private theorem RegTree.set2_eq_rec {α : Type} (v : α) (t : RegTree α) (idx : Nat) :
+    t.set2 v idx = t.setRec v (Nat.shiftRight idx 3) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.set2 RegTree.setRec; dsimp only []
+      rw [show (8 : Nat) = 2 ^ 3 from rfl, nat_land_pow2_beq_zero idx 3]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 3) 1 = Nat.shiftRight idx 4 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 3) 1) 0 <;> simp only [RegTree.set1_eq_rec, hsh]
+
+private theorem RegTree.set3_eq_rec {α : Type} (v : α) (t : RegTree α) (idx : Nat) :
+    t.set3 v idx = t.setRec v (Nat.shiftRight idx 2) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.set3 RegTree.setRec; dsimp only []
+      rw [show (4 : Nat) = 2 ^ 2 from rfl, nat_land_pow2_beq_zero idx 2]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 2) 1 = Nat.shiftRight idx 3 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 2) 1) 0 <;> simp only [RegTree.set2_eq_rec, hsh]
+
+private theorem RegTree.set4_eq_rec {α : Type} (v : α) (t : RegTree α) (idx : Nat) :
+    t.set4 v idx = t.setRec v (Nat.shiftRight idx 1) := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.set4 RegTree.setRec; dsimp only []
+      rw [show (2 : Nat) = 2 ^ 1 from rfl, nat_land_pow2_beq_zero idx 1]
+      have hsh : Nat.shiftRight (Nat.shiftRight idx 1) 1 = Nat.shiftRight idx 2 := by
+        simp [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+      cases Nat.beq (Nat.land (Nat.shiftRight idx 1) 1) 0 <;> simp only [RegTree.set3_eq_rec, hsh]
+
+theorem RegTree.set_eq_rec {α : Type} (v : α) (t : RegTree α) (idx : Nat) :
+    t.set v idx = t.setRec v idx := by
+  cases t with
+  | leaf _ => rfl
+  | node l r =>
+      unfold RegTree.set RegTree.setRec; dsimp only []
+      cases Nat.beq (Nat.land idx 1) 0 <;> simp only [RegTree.set4_eq_rec]
 
 theorem RegTree.get_mk32 {α : Type} (v : α) (idx : Nat) : (RegTree.mk32 v).get idx = v := by
-  unfold RegTree.mk32 RegTree.get
-  split <;> (unfold RegTree.get; split <;> (unfold RegTree.get; split <;> (unfold RegTree.get; split <;> (unfold RegTree.get; split <;> rfl))))
+  dsimp only [RegTree.mk32, RegTree.get, RegTree.get4, RegTree.get3, RegTree.get2, RegTree.get1, RegTree.get0]
+  cases Nat.beq (Nat.land idx 1) 0 <;> dsimp only [] <;>
+  cases Nat.beq (Nat.land idx 2) 0 <;> dsimp only [] <;>
+  cases Nat.beq (Nat.land idx 4) 0 <;> dsimp only [] <;>
+  cases Nat.beq (Nat.land idx 8) 0 <;> dsimp only [] <;>
+  cases Nat.beq (Nat.land idx 16) 0 <;> rfl
 
-theorem RegTree.get_set_same_aux {α : Type} :
-    ∀ (t : RegTree α) (v : α) (idx : Nat), (t.set v idx).get idx = v
+private theorem RegTree.getRec_setRec_same {α : Type} :
+    ∀ (t : RegTree α) (v : α) (idx : Nat), (t.setRec v idx).getRec idx = v
   | .leaf _, _, _ => rfl
   | .node l r, v, idx => by
-      unfold RegTree.set
-      by_cases h : (idx % 2 == 0) = true
-      · simp [h, RegTree.get, RegTree.get_set_same_aux l v (idx / 2)]
-      · have hf : (idx % 2 == 0) = false := Bool.eq_false_iff.mpr h
-        simp [hf, RegTree.get, RegTree.get_set_same_aux r v (idx / 2)]
+      unfold RegTree.setRec
+      cases h : Nat.beq (Nat.land idx 1) 0 with
+      | true =>
+          dsimp only []; unfold RegTree.getRec
+          rw [h]; exact RegTree.getRec_setRec_same l v (Nat.shiftRight idx 1)
+      | false =>
+          dsimp only []; unfold RegTree.getRec
+          rw [h]; exact RegTree.getRec_setRec_same r v (Nat.shiftRight idx 1)
+
+theorem RegTree.get_set_same_aux {α : Type} (t : RegTree α) (v : α) (idx : Nat) :
+    (t.set v idx).get idx = v := by
+  rw [RegTree.get_eq_rec, RegTree.set_eq_rec]
+  exact RegTree.getRec_setRec_same t v idx
 
 /-- Height predicate for `RegTree`: a tree of exact uniform depth `d` distinguishes all `i, j < 2 ^ d`. -/
 @[expose] def RegTree.HasDepth {α : Type} : Nat → RegTree α → Prop
@@ -86,42 +354,55 @@ theorem RegTree.get_set_same_aux {α : Type} :
 theorem RegTree.hasDepth_mk32 {α : Type} (v : α) : (RegTree.mk32 v).HasDepth 5 := by
   simp [RegTree.mk32, RegTree.HasDepth]
 
-theorem RegTree.hasDepth_set {α : Type} :
+private theorem RegTree.hasDepth_setRec {α : Type} :
     ∀ {d : Nat} {t : RegTree α} (v : α) (idx : Nat),
-      t.HasDepth d → (t.set v idx).HasDepth d
+      t.HasDepth d → (t.setRec v idx).HasDepth d
   | 0, .leaf _, _, _, _ => trivial
   | d + 1, .node l r, v, idx, ⟨hl, hr⟩ => by
-      unfold RegTree.set
-      by_cases h : (idx % 2 == 0) = true
-      · simp only [h, ↓reduceIte]; exact ⟨hasDepth_set v (idx / 2) hl, hr⟩
-      · have hf : (idx % 2 == 0) = false := Bool.eq_false_iff.mpr h
-        simp only [hf, Bool.false_eq_true, ↓reduceIte]; exact ⟨hl, hasDepth_set v (idx / 2) hr⟩
+      unfold RegTree.setRec
+      cases Nat.beq (Nat.land idx 1) 0 with
+      | true => exact ⟨hasDepth_setRec v (Nat.shiftRight idx 1) hl, hr⟩
+      | false => exact ⟨hl, hasDepth_setRec v (Nat.shiftRight idx 1) hr⟩
 
-theorem RegTree.get_set_ne {α : Type} :
+theorem RegTree.hasDepth_set {α : Type} {d : Nat} {t : RegTree α} (v : α) (idx : Nat)
+    (h : t.HasDepth d) : (t.set v idx).HasDepth d := by
+  rw [RegTree.set_eq_rec]
+  exact RegTree.hasDepth_setRec v idx h
+
+private theorem RegTree.getRec_setRec_ne {α : Type} :
     ∀ {d : Nat} {t : RegTree α} (v : α) {i j : Nat},
       t.HasDepth d → i < 2 ^ d → j < 2 ^ d → i ≠ j →
-      (t.set v i).get j = t.get j
+      (t.setRec v i).getRec j = t.getRec j
   | 0, .leaf _, _, i, j, _, hi, hj, hne => by omega
   | d + 1, .node l r, v, i, j, ⟨hl, hr⟩, hi, hj, hne => by
-      unfold RegTree.set
-      by_cases hi2 : (i % 2 == 0) = true
-      · simp only [hi2, ↓reduceIte, RegTree.get]
-        by_cases hj2 : (j % 2 == 0) = true
-        · simp only [hj2, ↓reduceIte]
-          have him : i % 2 = 0 := beq_iff_eq.mp hi2
-          have hjm : j % 2 = 0 := beq_iff_eq.mp hj2
-          exact get_set_ne v hl (by omega) (by omega) (by omega)
-        · have hjf : (j % 2 == 0) = false := Bool.eq_false_iff.mpr hj2
-          simp only [hjf, Bool.false_eq_true, ↓reduceIte]
-      · have hif : (i % 2 == 0) = false := Bool.eq_false_iff.mpr hi2
-        simp only [hif, Bool.false_eq_true, ↓reduceIte, RegTree.get]
-        by_cases hj2 : (j % 2 == 0) = true
-        · simp only [hj2, ↓reduceIte]
-        · have hjf : (j % 2 == 0) = false := Bool.eq_false_iff.mpr hj2
-          simp only [hjf, Bool.false_eq_true, ↓reduceIte]
-          have him : i % 2 ≠ 0 := fun h => hi2 (beq_iff_eq.mpr h)
-          have hjm : j % 2 ≠ 0 := fun h => hj2 (beq_iff_eq.mpr h)
-          exact get_set_ne v hr (by omega) (by omega) (by omega)
+      unfold RegTree.setRec
+      cases hi2 : Nat.beq (Nat.land i 1) 0 with
+      | true =>
+          dsimp only []; unfold RegTree.getRec
+          cases hj2 : Nat.beq (Nat.land j 1) 0 with
+          | true =>
+              dsimp only []
+              have him : i % 2 = 0 := by rw [← nat_land_one_eq_mod2]; exact Nat.eq_of_beq_eq_true hi2
+              have hjm : j % 2 = 0 := by rw [← nat_land_one_eq_mod2]; exact Nat.eq_of_beq_eq_true hj2
+              rw [nat_shiftRight_one, nat_shiftRight_one]
+              exact getRec_setRec_ne v hl (by omega) (by omega) (by omega)
+          | false => rfl
+      | false =>
+          dsimp only []; unfold RegTree.getRec
+          cases hj2 : Nat.beq (Nat.land j 1) 0 with
+          | true => rfl
+          | false =>
+              dsimp only []
+              have him : i % 2 ≠ 0 := by rw [← nat_land_one_eq_mod2]; exact Nat.ne_of_beq_eq_false hi2
+              have hjm : j % 2 ≠ 0 := by rw [← nat_land_one_eq_mod2]; exact Nat.ne_of_beq_eq_false hj2
+              rw [nat_shiftRight_one, nat_shiftRight_one]
+              exact getRec_setRec_ne v hr (by omega) (by omega) (by omega)
+
+theorem RegTree.get_set_ne {α : Type} {d : Nat} {t : RegTree α} (v : α) {i j : Nat}
+    (hd : t.HasDepth d) (hi : i < 2 ^ d) (hj : j < 2 ^ d) (hne : i ≠ j) :
+    (t.set v i).get j = t.get j := by
+  rw [RegTree.get_eq_rec, RegTree.get_eq_rec, RegTree.set_eq_rec]
+  exact RegTree.getRec_setRec_ne v hd hi hj hne
 
 /-- Convert a forward SSA id `id` (`< nextId`) to a De Bruijn index at `nextId`. -/
 @[expose, inline] def toDeBruijn (nextId id : Nat) : Nat :=
@@ -417,6 +698,134 @@ structure FnLiftState where
 deriving instance DecidableEq for FrameRegion, FrameLayout, CalleeReg, SimdCalleeReg, SymVal, Loc,
   FnBlockInHint, FnHints, FnLiftState
 end
+
+@[expose, inline] def CalleeReg.beq (a b : CalleeReg) : Bool :=
+  Nat.beq a.ctorIdx b.ctorIdx
+
+instance instBEqCalleeReg : BEq CalleeReg := ⟨CalleeReg.beq⟩
+
+instance instLawfulBEqCalleeReg : LawfulBEq CalleeReg where
+  rfl {a} := Nat.beq_refl a.ctorIdx
+  eq_of_beq {a b} h := by
+    have := Nat.eq_of_beq_eq_true h
+    cases a <;> cases b <;> first | rfl | cases this
+
+@[expose, inline] def SimdCalleeReg.beq (a b : SimdCalleeReg) : Bool :=
+  Nat.beq a.ctorIdx b.ctorIdx
+
+instance instBEqSimdCalleeReg : BEq SimdCalleeReg := ⟨SimdCalleeReg.beq⟩
+
+instance instLawfulBEqSimdCalleeReg : LawfulBEq SimdCalleeReg where
+  rfl {a} := Nat.beq_refl a.ctorIdx
+  eq_of_beq {a b} h := by
+    have := Nat.eq_of_beq_eq_true h
+    cases a <;> cases b <;> first | rfl | cases this
+
+@[expose] def targetRefBeq : TargetRef → TargetRef → Bool
+  | .atom id1 o1, .atom id2 o2 => (id1.unit == id2.unit) && Nat.beq id1.idx id2.idx && Nat.beq o1 o2
+  | .sym n1 w1, .sym n2 w2 => (n1 == n2) && boolBeq w1 w2
+  | _, _ => false
+
+private theorem targetRefBeq_refl (t : TargetRef) : targetRefBeq t t = true := by
+  cases t with
+  | atom id o => simp [targetRefBeq, Nat.beq_refl]
+  | sym n w => cases w <;> simp [targetRefBeq, boolBeq]
+
+private theorem eq_of_targetRefBeq {t1 t2 : TargetRef} (h : targetRefBeq t1 t2 = true) : t1 = t2 := by
+  cases t1 <;> cases t2 <;> simp only [targetRefBeq] at h
+  · simp only [Bool.and_eq_true] at h
+    rename_i id1 o1 id2 o2
+    cases id1; cases id2
+    simp only at h
+    rw [eq_of_beq h.1.1, Nat.eq_of_beq_eq_true h.1.2, Nat.eq_of_beq_eq_true h.2]
+  · cases h
+  · cases h
+  · simp only [Bool.and_eq_true] at h
+    rename_i n1 w1 n2 w2
+    have hw : w1 = w2 := by cases w1 <;> cases w2 <;> first | rfl | cases h.2
+    rw [eq_of_beq h.1, hw]
+
+@[expose] def SymVal.beq : SymVal → SymVal → Bool
+  | .ssa i1 t1, .ssa i2 t2 => Nat.beq i1 i2 && Ty.beq t1 t2
+  | .entrySp o1, .entrySp o2 => intBeq o1 o2
+  | .savedCallee r1, .savedCallee r2 => Nat.beq r1.ctorIdx r2.ctorIdx
+  | .savedD r1, .savedD r2 => Nat.beq r1.ctorIdx r2.ctorIdx
+  | .symPage s1 t1 a1, .symPage s2 t2 a2 => Nat.beq s1 s2 && targetRefBeq t1 t2 && intBeq a1 a2
+  | .gotPage s1 t1, .gotPage s2 t2 => Nat.beq s1 s2 && targetRefBeq t1 t2
+  | .codeAnchor a1, .codeAnchor a2 => Nat.beq a1 a2
+  | .codeTarget a1 o1 s1, .codeTarget a2 o2 s2 => Nat.beq a1 a2 && Nat.beq o1 o2 && Nat.beq s1 s2
+  | _, _ => false
+
+instance instBEqSymVal : BEq SymVal := ⟨SymVal.beq⟩
+
+private theorem intBeq_refl' (a : Int) : intBeq a a = true := by
+  cases a <;> exact Nat.beq_refl _
+
+private theorem eq_of_intBeq' {a b : Int} (h : intBeq a b = true) : a = b := by
+  cases a <;> cases b
+  · exact congrArg Int.ofNat (Nat.eq_of_beq_eq_true h)
+  · cases h
+  · cases h
+  · exact congrArg Int.negSucc (Nat.eq_of_beq_eq_true h)
+
+instance instLawfulBEqSymVal : LawfulBEq SymVal where
+  rfl {a} := by
+    cases a <;> simp [BEq.beq, SymVal.beq, Nat.beq_refl, intBeq_refl', targetRefBeq_refl,
+      show ∀ t : Ty, Ty.beq t t = true from fun t => beq_self_eq_true t]
+  eq_of_beq {a b} h := by
+    cases a <;> cases b <;> simp only [BEq.beq, SymVal.beq] at h
+    all_goals try cases h
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1, eq_of_beq (α := Ty) h.2]
+    · rw [eq_of_intBeq' h]
+    · rw [eq_of_beq (α := CalleeReg) h]
+    · rw [eq_of_beq (α := SimdCalleeReg) h]
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1.1, eq_of_targetRefBeq h.1.2, eq_of_intBeq' h.2]
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1, eq_of_targetRefBeq h.2]
+    · rw [Nat.eq_of_beq_eq_true h]
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1.1, Nat.eq_of_beq_eq_true h.1.2, Nat.eq_of_beq_eq_true h.2]
+
+@[expose] def Loc.beq : Loc → Loc → Bool
+  | .gpr i1, .gpr i2 => bvBeq i1 i2
+  | .slot i1, .slot i2 => Nat.beq i1 i2
+  | .vreg i1, .vreg i2 => bvBeq i1 i2
+  | .stackArg i1, .stackArg i2 => Nat.beq i1 i2
+  | _, _ => false
+
+instance instBEqLoc : BEq Loc := ⟨Loc.beq⟩
+
+instance instLawfulBEqLoc : LawfulBEq Loc where
+  rfl {a} := by cases a <;> exact Nat.beq_refl _
+  eq_of_beq {a b} h := by
+    cases a <;> cases b <;> simp only [BEq.beq, Loc.beq] at h
+    all_goals try cases h
+    · exact congrArg Loc.gpr (BitVec.eq_of_toFin_eq (Fin.ext (Nat.eq_of_beq_eq_true h)))
+    · exact congrArg Loc.slot (Nat.eq_of_beq_eq_true h)
+    · exact congrArg Loc.vreg (BitVec.eq_of_toFin_eq (Fin.ext (Nat.eq_of_beq_eq_true h)))
+    · exact congrArg Loc.stackArg (Nat.eq_of_beq_eq_true h)
+
+@[expose] def FrameRegion.beq : FrameRegion → FrameRegion → Bool
+  | .alloca i1 o1 s1, .alloca i2 o2 s2 => Nat.beq i1 i2 && Nat.beq o1 o2 && Nat.beq s1 s2
+  | .slot i1 o1 w1, .slot i2 o2 w2 => Nat.beq i1 i2 && Nat.beq o1 o2 && Nat.beq w1 w2
+  | .pad o1 s1, .pad o2 s2 => Nat.beq o1 o2 && Nat.beq s1 s2
+  | _, _ => false
+
+instance instBEqFrameRegion : BEq FrameRegion := ⟨FrameRegion.beq⟩
+
+instance instLawfulBEqFrameRegion : LawfulBEq FrameRegion where
+  rfl {a} := by cases a <;> simp [BEq.beq, FrameRegion.beq, Nat.beq_refl]
+  eq_of_beq {a b} h := by
+    cases a <;> cases b <;> simp only [BEq.beq, FrameRegion.beq] at h
+    all_goals try cases h
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1.1, Nat.eq_of_beq_eq_true h.1.2, Nat.eq_of_beq_eq_true h.2]
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1.1, Nat.eq_of_beq_eq_true h.1.2, Nat.eq_of_beq_eq_true h.2]
+    · simp only [Bool.and_eq_true] at h
+      rw [Nat.eq_of_beq_eq_true h.1, Nat.eq_of_beq_eq_true h.2]
 
 @[expose] def FnLiftState.pushOp (st : FnLiftState) (op : Op) : Nat × FnLiftState :=
   (st.nextId, { st with nextId := st.nextId + 1, revOps := op :: st.revOps })

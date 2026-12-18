@@ -619,21 +619,24 @@ theorem FgStepShape.lengths_mono {S : Setup} {q : KeyIndQuery S} {st st' : KeyIn
     (pqxdhKeyIndFgPreImpl1KeyOpk (curSessOpkSlot sOpkOrd q hst) (curOpkSlot opkOrd q hst)
       optUsk optVsk S P q).run hst
 
+private theorem stateT_run_mk {m : Type → Type} {σ α : Type} (f : σ → m (α × σ)) (s : σ) :
+    (StateT.mk f).run s = f s := rfl
+
 theorem pqxdhKeyIndFgPreImpl1KeyOrd_none_none_eq {S : Setup} (useDh1 : Bool)
     (uOrd spkOrd : Nat) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1KeyOrd useDh1 uOrd spkOrd none none S P = pqxdhKeyIndFgImpl1Key S P := by
   funext q; apply StateT.ext; intro hst
-  simpa [pqxdhKeyIndFgPreImpl1KeyOrd] using
-    congrArg (fun impl => (impl q).run hst)
-      (pqxdhKeyIndFgPreImpl1Key_none_none_eq (S := S) useDh1 _ _ P)
+  rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk]
+  exact congrArg (fun impl => (impl q).run hst)
+    (pqxdhKeyIndFgPreImpl1Key_none_none_eq (S := S) useDh1 _ _ P)
 
 theorem pqxdhKeyIndFgPreImpl1KeyOrdIk_none_eq {S : Setup} (sOrd pOrd spkOrd : Nat)
     (optEkSk : Option Bytes) (P : Primitives) :
     pqxdhKeyIndFgPreImpl1KeyOrdIk sOrd pOrd none optEkSk S P =
       pqxdhKeyIndFgPreImpl1KeyOrd false sOrd spkOrd optEkSk none S P := by
   funext q; apply StateT.ext; intro hst
-  simp only [pqxdhKeyIndFgPreImpl1KeyOrdIk, pqxdhKeyIndFgPreImpl1KeyOrd, StateT_run_mk,
-    Bool.false_eq_true, ↓reduceIte]
+  rw [pqxdhKeyIndFgPreImpl1KeyOrdIk, pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk, stateT_run_mk]
+  simp only [Bool.false_eq_true, ↓reduceIte]
   rw [congrArg (fun impl => (impl q).run hst)
       (pqxdhKeyIndFgPreImpl1KeyIk_none_eq (curSessSlot sOrd q hst) (curPrinSlot pOrd q hst) optEkSk P)]
   cases q <;> rfl
@@ -723,8 +726,10 @@ private theorem evalDist_preSample_spkOrd_1Key {S : Setup} {α : Type}
     (fun q s hFired => ⟨fun vSk => ?_, fun x hx => ?_⟩) (fun q s _ => ?_) oa hst obs
   · cases q with
     | genSPK u j => exact hAfter u j s (beq_eq_false_iff_ne.mpr (Nat.ne_of_gt hFired)) vSk
-    | _ => rfl
-  · dsimp only [pqxdhKeyIndFgPreImpl1KeyOrd, StateT_run_mk] at hx
+    | _ =>
+      rw [pqxdhKeyIndFgPreImpl1KeyOrd, pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk, stateT_run_mk]
+      rfl
+  · rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk] at hx
     exact Nat.lt_of_lt_of_le hFired
       (fgStepShape_of_preImpl1Key useDh1 _ _ optUsk none P q s x hx).lengths_mono.2.1
   · cases q with
@@ -750,7 +755,10 @@ private theorem evalDist_preSample_spkOrd_1Key {S : Setup} {α : Type}
             rw [(Prod.mk.inj hEq).2, ← beq_iff_eq.mp hLen]; simp
         · exact Or.inl (fun _ => rfl)
       · exact Or.inl (hAfter u j s (Bool.eq_false_iff.mpr hLen))
-    | _ => exact Or.inl (fun _ => rfl)
+    | _ =>
+      exact Or.inl (fun _ => by
+        rw [pqxdhKeyIndFgPreImpl1KeyOrd, pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk, stateT_run_mk]
+        rfl)
 
 private theorem evalDist_preSample_opkOrd_1Key {S : Setup} {α : Type}
     (sOpkOrd opkOrd : Nat) (optUsk : Option Bytes) (P : Primitives)
@@ -771,8 +779,8 @@ private theorem evalDist_preSample_opkOrd_1Key {S : Setup} {α : Type}
     intro u j o s hNe vSk
     have hSlot : (opkFlatIdx S u j o == S.N_opk_tot) = false :=
       beq_eq_false_iff_ne.mpr (Nat.ne_of_lt (opkSlotFlatIdx_lt S u.isLt j.isLt o.isLt))
-    unfold pqxdhKeyIndFgPreImpl1KeyOrdOpk curOpkSlot pqxdhKeyIndFgPreImpl1KeyOpk
-      pqxdhKeyIndFgPreImplOpk fgPreGenOPK liftFgBase
+    rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk, stateT_run_mk]
+    unfold curOpkSlot pqxdhKeyIndFgPreImpl1KeyOpk pqxdhKeyIndFgPreImplOpk fgPreGenOPK liftFgBase
     simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, pure_bind, hNe,
       Bool.false_eq_true, ↓reduceIte]
     cases s.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val)) <;> simp [hSlot]
@@ -782,8 +790,10 @@ private theorem evalDist_preSample_opkOrd_1Key {S : Setup} {α : Type}
     (fun q s hFired => ⟨fun vSk => ?_, fun x hx => ?_⟩) (fun q s _ => ?_) oa hst obs
   · cases q with
     | genOPK u j o => exact hAfter u j o s (beq_eq_false_iff_ne.mpr (Nat.ne_of_gt hFired)) vSk
-    | _ => rfl
-  · dsimp only [pqxdhKeyIndFgPreImpl1KeyOrdOpk, StateT_run_mk] at hx
+    | _ =>
+      rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk, stateT_run_mk]
+      rfl
+  · rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk] at hx
     exact Nat.lt_of_lt_of_le hFired
       (fgStepShape_of_preImpl1KeyOpk _ _ optUsk none P q s x hx).lengths_mono.2.2.2.1
   · cases q with
@@ -803,7 +813,10 @@ private theorem evalDist_preSample_opkOrd_1Key {S : Setup} {α : Type}
           rw [(Prod.mk.inj hx).2]; simp [beq_iff_eq.mp hLen]
         · exact Or.inl (fun _ => rfl)
       · exact Or.inl (hAfter u j o s (Bool.eq_false_iff.mpr hLen))
-    | _ => exact Or.inl (fun _ => rfl)
+    | _ =>
+      exact Or.inl (fun _ => by
+        rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk, stateT_run_mk]
+        rfl)
 
 private theorem fgPreInitiate_guard_before_c0 {S : Setup} (q : KeyIndQuery S) (tIdx : Nat)
     (P : Primitives) (guard : Bool) (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput)
@@ -1032,15 +1045,19 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_ord {S : Setup} (useDh1 : Bool)
       · rw [← pqxdhKeyIndFgPreImpl1KeyOrd_none_none_eq false tOrd spkOrd P]
         exact evalDist_preSample_sessGeneric_1Key tOrd spkOrd false none P
           (fun optU => pqxdhKeyIndFgPreImpl1KeyOrd false tOrd spkOrd optU none S P)
-          (fun _ _ _ => rfl) A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))
+          (fun _ _ _ => by rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk]; rfl)
+          A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2))
       · rw [← pqxdhKeyIndFgPreImpl1KeyOrd_none_none_eq true tOrd spkOrd P]
         exact evalDist_preSample_prinOrd_1Key tOrd P
           (pqxdhKeyIndFgPreImpl1KeyOrd true tOrd spkOrd none none S P)
           (fun uSk => pqxdhKeyIndFgPreImpl1KeyOrd true tOrd spkOrd (some uSk) none S P)
-          (fun _ _ opt => by cases opt <;> rfl)
-          (fun q _ _ hNe => by cases q with | initPrin u => exact absurd rfl (hNe u) | _ => rfl)
+          (fun _ _ opt => by
+            cases opt <;> (dsimp only; rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk]; rfl))
+          (fun q _ _ hNe => by
+            rw [pqxdhKeyIndFgPreImpl1KeyOrd, pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk, stateT_run_mk]
+            cases q with | initPrin u => exact absurd rfl (hNe u) | _ => rfl)
           (fun q s x hx => by
-            dsimp only [pqxdhKeyIndFgPreImpl1KeyOrd, StateT_run_mk] at hx
+            rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk] at hx
             exact (fgStepShape_of_preImpl1Key true _ _ none none P q s x hx).lengths_mono.1)
           A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2)))
 
@@ -1063,17 +1080,21 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_ord_dh2 {S : Setup}
       exact evalDist_preSample_prinOrd_1Key pOrd P
         (pqxdhKeyIndFgPreImpl1KeyOrdIk sOrd pOrd none (some ekSk) S P)
         (fun ikSk => pqxdhKeyIndFgPreImpl1KeyOrdIk sOrd pOrd (some ikSk) (some ekSk) S P)
-        (fun _ _ opt => by cases opt <;> rfl)
-        (fun q _ _ hNe => by cases q with | initPrin u => exact absurd rfl (hNe u) | _ => rfl)
+        (fun _ _ opt => by
+          cases opt <;> (dsimp only; rw [pqxdhKeyIndFgPreImpl1KeyOrdIk, stateT_run_mk]; rfl))
+        (fun q _ _ hNe => by
+          rw [pqxdhKeyIndFgPreImpl1KeyOrdIk, pqxdhKeyIndFgPreImpl1KeyOrdIk, stateT_run_mk, stateT_run_mk]
+          cases q with | initPrin u => exact absurd rfl (hNe u) | _ => rfl)
         (fun q s x hx => by
-          dsimp only [pqxdhKeyIndFgPreImpl1KeyOrdIk, StateT_run_mk] at hx
+          rw [pqxdhKeyIndFgPreImpl1KeyOrdIk, stateT_run_mk] at hx
           exact (fgStepShape_of_preImpl1KeyIk _ _ none (some ekSk) P q s x hx).lengths_mono.1)
         A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2)))
     (fun secb => by
       rw [← pqxdhKeyIndFgPreImpl1KeyOrd_none_none_eq false sOrd 0 P]
       exact evalDist_preSample_sessGeneric_1Key sOrd 0 false none P
         (fun optU => pqxdhKeyIndFgPreImpl1KeyOrd false sOrd 0 optU none S P)
-        (fun _ _ _ => rfl) A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2)))
+        (fun _ _ _ => by rw [pqxdhKeyIndFgPreImpl1KeyOrd, stateT_run_mk]; rfl)
+        A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2)))
 
 theorem evalDist_runKeyIndFgSim1Key_eq_preSample_ord_dh4 {S : Setup}
     (sOpkOrd opkOrd : Nat) (P : Primitives) (A : KeyIndAdversary S)
@@ -1095,14 +1116,15 @@ theorem evalDist_runKeyIndFgSim1Key_eq_preSample_ord_dh4 {S : Setup}
       have hNone : pqxdhKeyIndFgPreImpl1KeyOrdOpk sOpkOrd opkOrd none none S P =
           pqxdhKeyIndFgImpl1Key S P := by
         funext q; apply StateT.ext; intro s
-        dsimp only [pqxdhKeyIndFgPreImpl1KeyOrdOpk, StateT_run_mk]
+        rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk]
         rw [congrArg (fun impl => (impl q).run s) (pqxdhKeyIndFgPreImpl1KeyOpk_none_eq _ _ none P),
           congrArg (fun impl => (impl q).run s) (pqxdhKeyIndFgPreImpl1Key_none_none_eq false _ _ P)]
       rw [← hNone]
       exact evalDist_preSample_sessGeneric_1Key sOpkOrd 0 true none P
         (fun optU => pqxdhKeyIndFgPreImpl1KeyOrdOpk sOpkOrd opkOrd optU none S P)
         (fun optU q s => by
-          dsimp only [pqxdhKeyIndFgPreImpl1KeyOrdOpk, StateT_run_mk, ↓reduceIte]
+          rw [pqxdhKeyIndFgPreImpl1KeyOrdOpk, stateT_run_mk]
+          simp only [↓reduceIte]
           rw [congrArg (fun impl => (impl q).run s) (pqxdhKeyIndFgPreImpl1KeyOpk_none_eq _ _ optU P)]
           cases q <;> rfl)
         A.run (KeyIndFgCutoffState.empty S secb) (fun x => obs (secb, x.1, x.2)))

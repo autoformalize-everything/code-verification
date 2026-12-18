@@ -379,6 +379,7 @@ theorem ratchetSmallPool_withFrame {onExit : ProcessOutcome → Prop} {pl : Link
       { offset := 0x4ac, kind := .call26, target := .atom rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1mAtomId 0, addend := 0 },
       { offset := 0x4bc, kind := .adrpHi21, target := .sym "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER" false, addend := 0 }, { offset := 0x4c4, kind := .ldst64Lo12, target := .sym "_RNvCsgkHwHkA7nyL_3log20MAX_LOG_LEVEL_FILTER" false, addend := 0 }
     ] }
+#derive_code_word_tree decWin0200Atom
 
 set_option maxRecDepth 200000 in
 theorem decWin0200Atom_ok : checkSubCodeAtom decryptSignalAtom decWin0200Atom 0x0200 = true := by decide

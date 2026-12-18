@@ -108,68 +108,70 @@ theorem pqxdhKeyIndSecure_iff_abstract (S : Setup) :
     PqxdhKeyIndSecure S ↔ PqxdhKeyIndAbstractδ S :=
   pqxdhKeyIndSecureAt_iff_abstract keyIndAdviceBudget S
 
+private theorem ioBits_eq_ioBound {req : MachineReq} (res : AdmissibleBudget req) :
+    res.ioBits = req.ioBound res.n := rfl
+
+private theorem pqxdhAuthMachineReq_ioBound (S : Setup) (b : QueryBudget) :
+    (pqxdhAuthMachineReq S b).ioBound = fun n => max (n + 2 ^ 18) (2 ^ 20) := rfl
+
+private theorem pqxdhAuth_hIO (S : Setup) (b : QueryBudget)
+    (res : AdmissibleBudget (pqxdhAuthMachineReq S b)) :
+    res.ioBits = max (res.n + 2 ^ 18) (2 ^ 20) := by
+  rw [ioBits_eq_ioBound, pqxdhAuthMachineReq_ioBound]
+
+private theorem pqxdhAuth_body_eq (D_red : ℕ) (S : Setup) (sc : PqxdhScenario S)
+    (b : QueryBudget) (res : AdmissibleBudget (pqxdhAuthMachineReq S b))
+    (A : AuthAdversary S) :
+    (let ov := pqxdhAuthOverhead D_red S b res
+     sc.auth1KeyAdvantage A ≤ sc.auth1KeyInSecBound b res ov) =
+    (let nIO := max (res.n + 2 ^ 18) (2 ^ 20)
+     let T_H := pqxdhTimeH S b (b.q_ro + b.q_roRoot) res.steps nIO
+     let D_H := pqxdhDescH D_red res.advice
+     Auth1KeyAdvantage S sc.P A ≤
+       pqxdhAuthAdvantageBoundδ S b.q_roRoot sc.δ_kem
+         (InSecGapSig sc.P res.w T_H D_H (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b)
+           (gdhPrimQueryBudget S b))
+         (InSecKemShCr sc.P res.w (2 * T_H) D_H (primQueryBudget S b))
+         (InSecGapDh sc.P res.w T_H D_H (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv)
+           (gdhPrimQueryBudget S b))
+         (InSecPrfCk sc.P res.w T_H D_H (primQueryBudget S b))
+         (InSecPrfMsgKeys sc.P res.w T_H D_H (S.N_recv_tot + 1) (primQueryBudget S b))
+         (InSecAeadCpa sc.P res.w res.n (2 * T_H) D_H (primQueryBudget S b))
+         (InSecPrfHmac sc.P res.w T_H D_H (S.N_recv_tot + 1) (primQueryBudget S b))) := by
+  have hSteps : (pqxdhAuthOverhead D_red S b res).primSteps =
+      pqxdhTimeH S b (b.q_ro + b.q_roRoot) res.steps (max (res.n + 2 ^ 18) (2 ^ 20)) :=
+    congrArg (pqxdhTimeH S b (b.q_ro + b.q_roRoot) res.steps) (pqxdhAuth_hIO S b res)
+  have hAdv : (pqxdhAuthOverhead D_red S b res).primAdvice = pqxdhDescH D_red res.advice := rfl
+  change (sc.auth1KeyAdvantage A ≤ sc.auth1KeyInSecBound b res (pqxdhAuthOverhead D_red S b res)) = _
+  rw [PqxdhScenario.auth1KeyAdvantage, PqxdhScenario.auth1KeyInSecBound, hSteps, hAdv]
+
 /-- Exact logical equivalence between clean `PqxdhAuth1KeySecureAt` and legacy
 `PqxdhAuth1KeyAbstractδAt` (zero weakening, zero drift). -/
 theorem pqxdhAuth1KeySecureAt_iff_abstract (D_red : ℕ) (S : Setup) :
     PqxdhAuth1KeySecureAt D_red S ↔ PqxdhAuth1KeyAbstractδAt D_red S := by
   unfold PqxdhAuth1KeySecureAt PqxdhAuth1KeyAbstractδAt
-  dsimp only [PqxdhScenario.auth1KeyAdvantage, PqxdhScenario.auth1KeyInSecBound,
-    pqxdhAuthOverhead, AdmissibleBudget.ioBits, AdmissibleBudget.Realizes,
-    AdmissibleBudget.toGameBudget]
   constructor
-  · intro h hSetup P hWF hSpqr δ hKem b
-    have h' := (forall_admissibleBudget_wireMax_iff (pqxdhAuthMachineReq S b)
-      (fun w n T_A D_A =>
-        ∀ (A : BoundedAdv (AuthAdversary S) b),
-          WordRAMGameRealizes (authSpec S)
-              ⟨(pqxdhAuthMachineReq S b).bankCap, w, n, n, T_A, b.q_total, D_A⟩ A.1.run →
-            let T_H := pqxdhTimeH S b (b.q_ro + b.q_roRoot) T_A ((pqxdhAuthMachineReq S b).ioBound n)
-            let D_H := pqxdhDescH D_red D_A
-            Auth1KeyAdvantage S P A.1 ≤
-              pqxdhAuthAdvantageBoundδ S b.q_roRoot δ
-                (InSecGapSig P w T_H D_H (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b)
-                  (gdhPrimQueryBudget S b))
-                (InSecKemShCr P w (2 * T_H) D_H (primQueryBudget S b))
-                (InSecGapDh P w T_H D_H (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv)
-                  (gdhPrimQueryBudget S b))
-                (InSecPrfCk P w T_H D_H (primQueryBudget S b))
-                (InSecPrfMsgKeys P w T_H D_H (S.N_recv_tot + 1) (primQueryBudget S b))
-                (InSecAeadCpa P w n (2 * T_H) D_H (primQueryBudget S b))
-                (InSecPrfHmac P w T_H D_H (S.N_recv_tot + 1) (primQueryBudget S b)))).mp
-      (h ⟨P, δ, hSetup, hWF, hSpqr, hKem⟩ b)
-    intro w n T_A D_A hWin hMin hMax hWidth hFits A hRAM
+  · intro h hSetup P hWF hSpqr δ hKem b w n T_A D_A nIO hWin hMin hMax hWidth hFits A hRAM
     have hFits' : Fits w (1 * D_A + 0) := by rw [Nat.one_mul, Nat.add_zero]; exact hFits
-    have hRAM' : WordRAMGameRealizes (authSpec S)
-        ⟨(pqxdhAuthMachineReq S b).bankCap, w, n, n, T_A, b.q_total, D_A⟩ A.1.run := by
-      dsimp only [pqxdhAuthMachineReq]
+    let sc : PqxdhScenario S := ⟨P, δ, hSetup, hWF, hSpqr, hKem⟩
+    let res : AdmissibleBudget (pqxdhAuthMachineReq S b) :=
+      ⟨w, n, T_A, D_A, hWin, hMin, hWidth, hFits'⟩
+    have hRAM' : res.Realizes (authSpec S) res.n b.q_total A.1.run := by
+      dsimp only [AdmissibleBudget.Realizes, AdmissibleBudget.toGameBudget, res, pqxdhAuthMachineReq]
       rw [wordRAMGameRealizes_single_uniform_eq]
       exact hRAM
-    exact h' w n T_A D_A hWin hMin hMax hWidth hFits' A hRAM'
-  · intro h sc b
-    refine (forall_admissibleBudget_wireMax_iff (pqxdhAuthMachineReq S b)
-      (fun w n T_A D_A =>
-        ∀ (A : BoundedAdv (AuthAdversary S) b),
-          WordRAMGameRealizes (authSpec S)
-              ⟨(pqxdhAuthMachineReq S b).bankCap, w, n, n, T_A, b.q_total, D_A⟩ A.1.run →
-            let T_H := pqxdhTimeH S b (b.q_ro + b.q_roRoot) T_A ((pqxdhAuthMachineReq S b).ioBound n)
-            let D_H := pqxdhDescH D_red D_A
-            Auth1KeyAdvantage S sc.P A.1 ≤
-              pqxdhAuthAdvantageBoundδ S b.q_roRoot sc.δ_kem
-                (InSecGapSig sc.P w T_H D_H (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b)
-                  (gdhPrimQueryBudget S b))
-                (InSecKemShCr sc.P w (2 * T_H) D_H (primQueryBudget S b))
-                (InSecGapDh sc.P w T_H D_H (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv)
-                  (gdhPrimQueryBudget S b))
-                (InSecPrfCk sc.P w T_H D_H (primQueryBudget S b))
-                (InSecPrfMsgKeys sc.P w T_H D_H (S.N_recv_tot + 1) (primQueryBudget S b))
-                (InSecAeadCpa sc.P w n (2 * T_H) D_H (primQueryBudget S b))
-                (InSecPrfHmac sc.P w T_H D_H (S.N_recv_tot + 1) (primQueryBudget S b)))).mpr ?_
-    intro w n T_A D_A hWin hMin hMax hWidth hFits A hRAM
-    dsimp only [pqxdhAuthMachineReq] at hMin hWidth hFits hRAM ⊢
-    rw [Nat.one_mul, Nat.add_zero] at hFits
-    rw [wordRAMGameRealizes_single_uniform_eq] at hRAM
-    exact h sc.hSetup sc.P sc.hWF sc.hSpqr sc.δ_kem sc.hKem b w n T_A D_A
-      hWin hMin hMax hWidth hFits A hRAM
+    exact (pqxdhAuth_body_eq D_red S sc b res A.1).mp (h sc b res hMax A hRAM')
+  · intro h sc b res hMax A hRAM
+    have hFits : Fits res.w res.advice := by
+      have h' := res.hAdviceFits
+      dsimp only [pqxdhAuthMachineReq] at h'
+      rwa [Nat.one_mul, Nat.add_zero] at h'
+    have hRAM' : GameAdvRAMWithin (authSpec S) res.w res.n res.steps b.q_total res.advice A.1.run := by
+      dsimp only [AdmissibleBudget.Realizes, AdmissibleBudget.toGameBudget, pqxdhAuthMachineReq] at hRAM
+      rwa [wordRAMGameRealizes_single_uniform_eq] at hRAM
+    exact (pqxdhAuth_body_eq D_red S sc b res A.1).mpr
+      (h sc.hSetup sc.P sc.hWF sc.hSpqr sc.δ_kem sc.hKem b res.w res.n res.steps res.advice
+        res.hWindow res.hWireMin hMax res.hWidthOK hFits A hRAM')
 
 /-- Exact logical equivalence at `PqxdhAdvice.default.auth = authAdviceBudget = 2 ^ 30`. -/
 theorem pqxdhAuth1KeySecure_iff_abstract (S : Setup) :

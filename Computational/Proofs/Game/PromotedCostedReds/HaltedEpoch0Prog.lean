@@ -727,6 +727,26 @@ private theorem sendOrChall_step_mem {Key St Msg RCoins C0 : Type}
       · rcases h with ⟨⟨rfl, rfl⟩, rfl, rfl⟩
         exact Or.inr ⟨hok, Bool.eq_false_iff.mpr hwin, coins, bad, s1, hsam, hep, hg, ⟨rfl, rfl⟩, rfl, rfl⟩
 
+private theorem transmitRSessionTrackHalted_run_eq_sendTrackBody
+    {Key St Msg RCoins C0 : Type}
+    (F : ShaCompress) (K : MlKem) (sm : SMSchemeR Key St Msg (BitVec 512) RCoins C0)
+    (Δ qep : ℕ) (cfg : ConfigR St Msg C0) (P : Party) (m : Msg) (optR : Option (BitVec 512))
+    (st : GameState St Msg C0) (tr : KemFailTrackState F) (hw : List (C0 × Party)) :
+    ((transmitRSessionTrackHalted F K sm Δ qep cfg (P, m, optR)).run st).run (tr, hw) =
+      ((sendTrackBody F K sm Δ qep cfg P optR none (fun _ => m) false).run st).run (tr, hw) := by
+  simp only [transmitRSessionTrackHalted, sendTrackBody, StateT.run_bind, StateT.run_get, pure_bind]
+
+private theorem challRSessionTrackHalted_run_eq_sendTrackBody
+    {Key St Msg RCoins C0 : Type}
+    (F : ShaCompress) (K : MlKem) (sm : SMSchemeR Key St Msg (BitVec 512) RCoins C0)
+    (Δ qep : ℕ) (cfg : ConfigR St Msg C0) (P : Party) (m0 m1 : Msg) (optR : Option (BitVec 512))
+    (st : GameState St Msg C0) (tr : KemFailTrackState F) (hw : List (C0 × Party)) :
+    ((challRSessionTrackHalted F K sm Δ qep cfg (P, m0, m1, optR)).run st).run (tr, hw) =
+      ((sendTrackBody F K sm Δ qep cfg P optR
+        (some fun s₁ => !(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
+        (fun s₁ => (cfg.base.challMsg (s₁.epoch P)).getD (if st.b then m1 else m0)) true).run st).run (tr, hw) := by
+  simp only [challRSessionTrackHalted, sendTrackBody, StateT.run_bind, StateT.run_get, pure_bind]
+
 theorem oracleImplRSessionTrackHalted_step_mem
     {Key St Msg RCoins C0 : Type} [DecidableEq Msg] [DecidableEq C0] [SampleableType RCoins]
     (F : ShaCompress) (K : MlKem) (sm : SMSchemeR Key St Msg (BitVec 512) RCoins C0)
@@ -743,39 +763,47 @@ theorem oracleImplRSessionTrackHalted_step_mem
          (∃ Q j, out.2.1 = stepKemFailDeliver F K tr Q j ∧ out.2.2 = hw))) := by
   rcases out with ⟨⟨ans, st'⟩, ⟨tr', hw'⟩⟩
   rcases sq with (((⟨P, m, optR⟩ | ⟨P, m0, m1, optR⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | P
-  · rcases sendOrChall_step_mem F K sm Δ qep cfg P optR none (fun _ => m) false
+  · dsimp only [oracleImplRSessionTrackHalted, HAdd.hAdd, QueryImpl.add, Sum.elim] at hout
+    rw [transmitRSessionTrackHalted_run_eq_sendTrackBody] at hout
+    rcases sendOrChall_step_mem F K sm Δ qep cfg P optR none (fun _ => m) false
         st tr tr' hw hw' ans st' hout with
         h | ⟨hok, hwin, coins, bad, s1, hsam, hep, -, ⟨rfl, rfl⟩, htr, hhw⟩
     · exact Or.inl h
     · refine Or.inr ⟨?_, Or.inr (Or.inl ⟨P, coins, htr, hhw⟩)⟩
-      change _ ∈ support ((transmitR sm Δ qep cfg (P, m, optR)).run st)
+      dsimp only [oracleImplR, HAdd.hAdd, QueryImpl.add, Sum.elim]
       simp only [transmitR, transmitImpl, StateT.run_bind, StateT.run_get, hok, hwin, Bool.not_true,
         Bool.false_eq_true, ↓reduceIte, StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc,
         mem_support_bind_iff]
       exact ⟨(coins, bad), hsam, by simp [hep, StateT.run_set, SMSchemeR.sendPart]⟩
-  · rcases sendOrChall_step_mem F K sm Δ qep cfg P optR
+  · dsimp only [oracleImplRSessionTrackHalted, HAdd.hAdd, QueryImpl.add, Sum.elim] at hout
+    rw [challRSessionTrackHalted_run_eq_sendTrackBody] at hout
+    rcases sendOrChall_step_mem F K sm Δ qep cfg P optR
         (some fun s₁ => !(s₁.safeCh Δ P) || !(cfg.base.challAllowedIn (s₁.epoch P)))
         (fun s₁ => (cfg.base.challMsg (s₁.epoch P)).getD (if st.b then m1 else m0)) true
         st tr tr' hw hw' ans st' hout with
         h | ⟨hok, hwin, coins, bad, s1, hsam, hep, hsc, ⟨rfl, rfl⟩, htr, hhw⟩
     · exact Or.inl h
     · refine Or.inr ⟨?_, Or.inr (Or.inl ⟨P, coins, htr, hhw⟩)⟩
-      change _ ∈ support ((challR sm Δ qep cfg (P, m0, m1, optR)).run st)
+      dsimp only [oracleImplR, HAdd.hAdd, QueryImpl.add, Sum.elim]
       simp only [challR, challImpl, StateT.run_bind, StateT.run_get, hok, hwin, Bool.not_true,
         Bool.false_eq_true, ↓reduceIte, StateT.run_monadLift, monadLift_self, pure_bind, bind_assoc,
         mem_support_bind_iff]
       exact ⟨(coins, bad), hsam, by simp [hep, hsc _ rfl, StateT.run_set, SMSchemeR.sendPart]⟩
-  · change _ ∈ support (((deliverRSessionTrackHalted F K sm cfg (Q, w)).run st).run (tr, hw)) at hout
+  · dsimp only [oracleImplRSessionTrackHalted, HAdd.hAdd, QueryImpl.add, Sum.elim] at hout
     simp only [deliverRSessionTrackHalted, StateT.run_bind, StateT.run_lift, StateT.run_get,
       liftStateT_run_state, pure_bind, bind_assoc, mem_support_bind_iff] at hout
     obtain ⟨⟨res, s1⟩, hdl, hout⟩ := hout
     generalize hw.reverse.findIdx? (fun wp => wp.1 == w && wp.2 == Q.other) = j? at hout
     rcases res with _ | (_ | ⟨_, _, _⟩)
-    · simp at hout; rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inl ⟨rfl, rfl⟩⟩
-    · simp at hout; rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inl ⟨rfl, rfl⟩⟩
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inl ⟨rfl, rfl⟩⟩
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
+      rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inl ⟨rfl, rfl⟩⟩
     · rcases j? with _ | j
-      · simp at hout; rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inl ⟨rfl, rfl⟩⟩
-      · simp [StateT.run_modify, -bind_pure_comp] at hout
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
+        rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inl ⟨rfl, rfl⟩⟩
+      · simp only [StateT.run_bind, StateT.run_lift, StateT.run_modify, StateT.run_pure,
+          pure_bind, bind_assoc, support_pure, Set.mem_singleton_iff] at hout
         rcases hout with ⟨⟨rfl, rfl⟩, rfl, rfl⟩; exact Or.inr ⟨hdl, Or.inr (Or.inr ⟨Q, j, rfl, rfl⟩)⟩
   · simp only [oracleImplRSessionTrackHalted, HAdd.hAdd, QueryImpl.add, liftStateT_run_state,
       mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
@@ -914,17 +942,20 @@ theorem epoch0DistinguisherProgHalted_gRedBounded_succ (hqep : qep ≤ q + 10) :
   have hstep := epoch0OracleStepTrackC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q (2 + 1) qep
     (Γ := [stH, liftTy (Pt := Pt) smQT]) .v0 .v1
-  have := cost_epoch0HaltedFinishE_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+  have hfin := cost_epoch0HaltedFinishE_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) q
   have hb3 : bits (2 + 1) = 2 := by decide
-  have := bits_mono (show qep ≤ qep + 1 by omega)
+  have hbq := bits_mono (show qep ≤ qep + 1 by omega)
   conv at hstep => rhs; simp only [Expr.v0, Expr.v1, Expr.cost]
-  have := Nat.mul_le_mul_left q
-    (show max 1 ((stepTr q (2 + 1) qep (Γ := [stH, liftTy (Pt := Pt) smQT]) .v0 .v1).cost + 16) ≤
-      173600000 + 13440 * q + 64 * bits (qep + 1) by omega)
+  dsimp only [epoch0DistinguisherProgHaltedReal, CostedReduction.totalCost, coinOnlyIface,
+    e2eSessionCodec, Comp.cost]
+  generalize (initTr idA idB).cost = cInit at hinit ⊢
+  generalize (stepTr q (2 + 1) qep (Γ := [stH, liftTy (Pt := Pt) smQT]) .v0 .v1).cost = cStep at hstep ⊢
+  generalize (finTr q).cost = cFin at hfin ⊢
+  have hmul := Nat.mul_le_mul_left q
+    (show max 1 (cStep + 16) ≤ 173600000 + 13440 * q + 64 * bits (qep + 1) by omega)
   exact (show _ ≤ 3020000 + q * (173600000 + 13440 * q + 64 * bits (qep + 1)) + (5000 + 400 * q) by
-    dsimp only [epoch0DistinguisherProgHaltedReal, CostedReduction.totalCost, coinOnlyIface,
-      e2eSessionCodec, Comp.cost]; omega).trans
+    omega).trans
     (session_cost_le_ratchetCostBudget q (qep + 1) 3020000 (5000 + 400 * q) 173600000 13440 64
       (by omega) (by omega) (by omega) (by omega) (by omega))
 

@@ -108,6 +108,70 @@ private theorem apply_hback_regs {onExit : ProcessOutcome → Prop}
 
 /-! ## 1. `enc u` `len = 2` (`+0x6bc0..+0x6c2c`) & `len = 4` (`+0x6c38..+0x6c94`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winEncUL : List (BitVec 8) :=
+  lit_slice_bytes% kyberEncapsNeonAtom 0x6bc0 0xd4
+
+private theorem winEncUL_eq :
+    winEncUL = (kyberEncapsNeonAtom.bytes.drop 0x6bc0).take 0xd4 :=
+  fast_slice_eq rfl rfl
+
+private theorem winEncUL_len : winEncUL.length = 0xd4 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem encUL_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x6bc0 ≤ start := by decide)
+    (hbnd : start - 0x6bc0 + len ≤ 0xd4 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x6bc0) winEncUL)).isSome = true := by rfl) :
+    sub = (kyberEncapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := winEncUL) (start := start - 0x6bc0) (len := len) hlen hm
+  rw [winEncUL_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x6bc0 + (start - 0x6bc0) = start by omega] at hsub
+  exact hsub
+
+private theorem encUL_word32_eq {off : Nat} {w : BitVec 32}
+    (hge : 0x6bc0 ≤ off := by decide)
+    (hbnd : off - 0x6bc0 + 4 ≤ 0xd4 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0x6bc0) winEncUL) = w := by rfl) :
+    word32OfBytesLE kyberEncapsNeonAtom.bytes off = w := by
+  have htake := encUL_slice_eq (sub := (winEncUL.drop (off - 0x6bc0)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, winEncUL_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((winEncUL.drop (off - 0x6bc0)).take 4) ((winEncUL.drop (off - 0x6bc0)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      word32OfBytesLE xs k = word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw kyberEncapsNeonAtom.bytes off, ← htake]
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at h
+  have hhead : word32OfBytesLE ((winEncUL.drop (off - 0x6bc0)).take 4) 0 =
+      AtomSep.ObjLink.headWord4 (winEncUL.drop (off - 0x6bc0)) := by
+    have hlen4 : 4 ≤ (winEncUL.drop (off - 0x6bc0)).length := by rw [List.length_drop, winEncUL_len]; omega
+    rcases hd : winEncUL.drop (off - 0x6bc0) with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩
+    · simp [hd] at hlen4
+    · simp [hd] at hlen4
+    · simp [hd] at hlen4
+    · simp [hd] at hlen4
+    · rfl
+  rw [hhead, h]
+
 @[expose] def encUL2LdrAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4006 (lit_slice_bytes% kyberEncapsNeonAtom 0x6bc0 0x4)
 theorem encUL2LdrAtom_len : encUL2LdrAtom.bytes.length = 0x4 := by decide +kernel
@@ -120,12 +184,14 @@ theorem encUL2BodyAtom_len : encUL2BodyAtom.bytes.length = 0x60 := by decide +ke
 theorem encUL2BodyAtom_norel : encUL2BodyAtom.relocs = [] := rfl
 theorem encUL2BodyAtom_align : Nat.max encUL2BodyAtom.align 4 % 4 = 0 := rfl
 
-private theorem enc_w6bc4 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6bc4 = 0x3dc00002#32 := by decide +kernel
+private theorem enc_w6bc4 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6bc4 = 0x3dc00002#32 :=
+  encUL_word32_eq
 private theorem enc_rel6bc4 :
     AtomSep.ObjLink.relocSiteAt kyberEncapsNeonAtom.relocs 0x6bc4 =
       some { offset := 0x6bc4, kind := .ldst128Lo12,
              target := .atom cst16_off2720Atom.id 0, addend := 0 } := by decide +kernel
-private theorem enc_w6c28 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6c28 = 0x54fffcc1#32 := by decide +kernel
+private theorem enc_w6c28 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6c28 = 0x54fffcc1#32 :=
+  encUL_word32_eq
 private theorem enc_rel6c28 :
     AtomSep.ObjLink.relocSiteAt kyberEncapsNeonAtom.relocs 0x6c28 = none := by decide +kernel
 
@@ -190,7 +256,8 @@ theorem encUL2_spec
   dsimp only at hx0 hw1 hx9 hx15 hx20 hv11 hv16 hv18 hv23 ⊢
   subst hx0; subst hx9; subst hx15; subst hx20; subst hv11; subst hv16; subst hv18; subst hv23
   refine reaches_cps_subslice_noRelocs kyberEncapsNeonAtom_bytes_len (bs := encUL2LdrAtom.bytes)
-    (idx := 4006) (start := 0x6bc0) (len := 0x4) (endOff := 0x6bc4) (hcps := fun plCode0 hback0 => ?_)
+    (idx := 4006) (start := 0x6bc0) (len := 0x4) (endOff := 0x6bc4)
+    (hbs := encUL_slice_eq) (hcps := fun plCode0 hback0 => ?_)
   have hldr0 : subAtom 4006 encUL2LdrAtom.bytes = encUL2LdrAtom := rfl
   rw [hldr0] at hback0 ⊢
   rw [sepConj_assoc (regsOwn _), (BitVec.add_zero (plCode0.atomAddr encUL2LdrAtom.id)).symm]
@@ -223,7 +290,8 @@ theorem encUL2_spec
   rw [show (pl.atomAddr kyberEncapsNeonAtom.id + 0x6bc4#64) + 4#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x6bc8#64 by rw [BitVec.add_assoc]; rfl]
   refine reaches_cps_subslice_noRelocs kyberEncapsNeonAtom_bytes_len (bs := encUL2BodyAtom.bytes)
-    (idx := 4002) (start := 0x6bc8) (len := 0x60) (endOff := 0x6c28) (hcps := fun plCode hback => ?_)
+    (idx := 4002) (start := 0x6bc8) (len := 0x60) (endOff := 0x6c28)
+    (hbs := encUL_slice_eq) (hcps := fun plCode hback => ?_)
   have hbody : subAtom 4002 encUL2BodyAtom.bytes = encUL2BodyAtom := rfl
   rw [hbody] at hback ⊢
   rw [sepConj_assoc (regsOwn _), (BitVec.add_zero (plCode.atomAddr encUL2BodyAtom.id)).symm]
@@ -235,10 +303,7 @@ theorem encUL2_spec
   dsimp only at hfst hsnd
   have hpv := polyVec128_neonInvNttStage16_len2 hdot hiter; dsimp only at hpv
   simp only [hw1, tbl_zetaAtom_layer2 hiter]
-  try rw [inv_step32_16a uBase iter]
-  try rw [inv_step32_16b iter]
-  try rw [inv_sub8a iter hiter]
-  try rw [inv_sub8b iter hiter]
+  rw [inv_step32_16b iter, inv_sub8a iter hiter]
   rw [hfst, hsnd, ← hpv.1, ← hpv.2, inv_neg16 iter hiter, ← inv_addr16 uBase iter]
   refine apply_hback_regs
     ((RODataAtomLoaded zetaAtom pl ∗ RODataAtomLoaded cst16_off2720Atom pl) ∗
@@ -277,12 +342,14 @@ theorem encUL4BodyAtom_len : encUL4BodyAtom.bytes.length = 0x50 := by decide +ke
 theorem encUL4BodyAtom_norel : encUL4BodyAtom.relocs = [] := rfl
 theorem encUL4BodyAtom_align : Nat.max encUL4BodyAtom.align 4 % 4 = 0 := rfl
 
-private theorem enc_w6c3c : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6c3c = 0x3dc00042#32 := by decide +kernel
+private theorem enc_w6c3c : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6c3c = 0x3dc00042#32 :=
+  encUL_word32_eq
 private theorem enc_rel6c3c :
     AtomSep.ObjLink.relocSiteAt kyberEncapsNeonAtom.relocs 0x6c3c =
       some { offset := 0x6c3c, kind := .ldst128Lo12,
              target := .atom cst16_off2730Atom.id 0, addend := 0 } := by decide +kernel
-private theorem enc_w6c90 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6c90 = 0x54fffd41#32 := by decide +kernel
+private theorem enc_w6c90 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x6c90 = 0x54fffd41#32 :=
+  encUL_word32_eq
 private theorem enc_rel6c90 :
     AtomSep.ObjLink.relocSiteAt kyberEncapsNeonAtom.relocs 0x6c90 = none := by decide +kernel
 
@@ -342,7 +409,8 @@ theorem encUL4_spec
   dsimp only at hx2 hx9 hx15 hx20 hv16 hv18 ⊢
   subst hx2; subst hx9; subst hx15; subst hx20; subst hv16; subst hv18
   refine reaches_cps_subslice_noRelocs kyberEncapsNeonAtom_bytes_len (bs := encUL4LdrAtom.bytes)
-    (idx := 4007) (start := 0x6c38) (len := 0x4) (endOff := 0x6c3c) (hcps := fun plCode0 hback0 => ?_)
+    (idx := 4007) (start := 0x6c38) (len := 0x4) (endOff := 0x6c3c)
+    (hbs := encUL_slice_eq) (hcps := fun plCode0 hback0 => ?_)
   have hldr0 : subAtom 4007 encUL4LdrAtom.bytes = encUL4LdrAtom := rfl
   rw [hldr0] at hback0 ⊢
   rw [sepConj_assoc (regsOwn _), (BitVec.add_zero (plCode0.atomAddr encUL4LdrAtom.id)).symm]
@@ -375,7 +443,8 @@ theorem encUL4_spec
   rw [show (pl.atomAddr kyberEncapsNeonAtom.id + 0x6c3c#64) + 4#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x6c40#64 by rw [BitVec.add_assoc]; rfl]
   refine reaches_cps_subslice_noRelocs kyberEncapsNeonAtom_bytes_len (bs := encUL4BodyAtom.bytes)
-    (idx := 4003) (start := 0x6c40) (len := 0x50) (endOff := 0x6c90) (hcps := fun plCode hback => ?_)
+    (idx := 4003) (start := 0x6c40) (len := 0x50) (endOff := 0x6c90)
+    (hbs := encUL_slice_eq) (hcps := fun plCode hback => ?_)
   have hbody : subAtom 4003 encUL4BodyAtom.bytes = encUL4BodyAtom := rfl
   rw [hbody] at hback ⊢
   rw [sepConj_assoc (regsOwn _), (BitVec.add_zero (plCode.atomAddr encUL4BodyAtom.id)).symm]
@@ -387,10 +456,7 @@ theorem encUL4_spec
   dsimp only at hfst hsnd
   have hpv := polyVec128_neonInvNttStage16_len4 hp1 hiter; dsimp only at hpv
   simp only [tbl_zetaAtom_layer4 hiter]
-  try rw [inv_step32_16a uBase iter]
-  try rw [inv_step32_16b iter]
-  try rw [inv_sub4a iter hiter]
-  try rw [inv_sub4b iter hiter]
+  rw [inv_step32_16b iter, inv_sub4a iter hiter]
   rw [hfst, hsnd, ← hpv.1, ← hpv.2, inv_neg16 iter hiter, ← inv_addr16 uBase iter]
   refine apply_hback_regs
     ((RODataAtomLoaded zetaAtom pl ∗ RODataAtomLoaded cst16_off2730Atom pl) ∗

@@ -115,10 +115,8 @@ theorem gdh_arm_c11 (w : Nat) (cap : pqAtomicSig.Base → Nat → Nat) (B_A : Na
     SOK w sEnc A (.cons (Shp.unif cap Bk Nk Ty.unit) (.cons (Shp.unif cap Bk Nk gdh1KeyActiveKindStateTy) (.cons q .nil)))
       (.ret (.pair atomicRNoneE .v1))
       (Shp.unif cap (Bk + δ) (Nk + δ) (.prod (pqKeyIndCodec S).R gdh1KeyActiveKindStateTy)) := by
-  refine sok_ret (pqOpHooks cap) hH ?_ ?_
-  · have h' := h; cases h'; sig_sexpr h cap Bm Nm
-  · refine ⟨?_, unif_mono cap h.hm (by omega) (by omega) _⟩
-    have h' := h; cases h'; sig_sexpr h cap Bm Nm
+  have _ := hE; have _ := hEδ; have _ := hH
+  exact AutoCompileMiscArm.sok_ret_pair_rNone h
 
 sig_assembly_arm gdh_arm_c12 gdh1KeyActiveKindStateTy sok_liftNoFg
   (liftSigDdhNoFgArm S (finSidToNatExpr S .v0)

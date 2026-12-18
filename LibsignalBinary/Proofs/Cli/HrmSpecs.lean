@@ -604,5 +604,6 @@ variants. -/
 #derive_abi_frames cliRunSpec
 
 abbrev cliRunAtom := rNvCs1I412x8Eqqt_13libsignal_cli3runAtom
+#derive_code_word_tree cliRunAtom
 
 end LibsignalBinary.Proofs.Cli.HrmSpecs

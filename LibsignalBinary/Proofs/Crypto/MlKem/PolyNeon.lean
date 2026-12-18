@@ -62,6 +62,8 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (
 
 /-! ## 1. `EncapsState<3, SIMD128Vector>::to_bytes` (`808` B = `202` Straight-Line Instructions) -/
 
+private #derive_code_word_tree rNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBbAtom
+
 /-- Symbol name of `EncapsState<3, SIMD128Vector>::to_bytes`. -/
 @[expose] def encapsStateToBytesSym : String :=
   "_RNvMs5_NtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental5typesINtB5_11EncapsStateKj3_NtNtNtNtBb_6vector4neon11vector_type13SIMD128VectorE8to_bytesBb_"

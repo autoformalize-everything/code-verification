@@ -90,6 +90,80 @@ attribute [local irreducible] keccakF1600 keccakAbsorb
 
 /-! ## 1. One Extra-Block Squeeze, Reject, & Clamp Iteration (`+0x29bc -> +0x3780 | +0x29bc`) -/
 
+private def encUnusedScratch62 (sp : BitVec 64) : SepProp :=
+  spU16 sp 0x0f0 ∗ spU16 sp 0x100 ∗ spU16 sp 0x160 ∗ spU16 sp 0x170 ∗ spU16 sp 0x180 ∗ spU16 sp 0x190 ∗
+  spU16 sp 0x1a0 ∗ spU16 sp 0x1b0 ∗ spU16 sp 0x1c0 ∗ spU16 sp 0x1d0 ∗ spU16 sp 0x1e0 ∗ spU16 sp 0x1f0 ∗
+  spU16 sp 0x200 ∗ spU16 sp 0x210 ∗ spU16 sp 0x220 ∗ spU16 sp 0x230 ∗ spU16 sp 0x240 ∗ spU16 sp 0x250 ∗
+  spU16 sp 0x260 ∗ spU16 sp 0x270 ∗ spU16 sp 0x280 ∗ spU16 sp 0x290 ∗ spU16 sp 0x2a0 ∗ spU16 sp 0x2b0 ∗
+  spU16 sp 0x2c0 ∗ spU16 sp 0x2d0 ∗ spU16 sp 0x2e0 ∗ spU16 sp 0x2f0 ∗ spU16 sp 0x300 ∗ spU16 sp 0x310 ∗
+  spU16 sp 0x320 ∗ spU16 sp 0x330 ∗ spU16 sp 0x340 ∗ spU16 sp 0x350 ∗ spU16 sp 0x360 ∗ spU16 sp 0x370 ∗
+  spU16 sp 0x380 ∗ spU16 sp 0x390 ∗ spU16 sp 0x3a0 ∗ spU16 sp 0x3b0 ∗ spU16 sp 0x3c0 ∗ spU16 sp 0x3d0 ∗
+  spU16 sp 0x3e0 ∗ spU16 sp 0x3f0 ∗ spU16 sp 0x400 ∗ spU16 sp 0x410 ∗ spU16 sp 0x420 ∗ spU16 sp 0x430 ∗
+  spU16 sp 0x440 ∗ spU16 sp 0x450 ∗
+  spU16 sp 0x500 ∗ spU16 sp 0x510 ∗ spU16 sp 0x520 ∗ spU16 sp 0x530 ∗ spU16 sp 0x540 ∗ spU16 sp 0x550 ∗
+  spU16 sp 0x560 ∗ spU16 sp 0x570 ∗ spU16 sp 0x580 ∗ spU16 sp 0x590 ∗ spU16 sp 0x5a0 ∗ spU16 sp 0x5b0
+
+private def encActiveLoopSpills (sp : BitVec 64) (p01_0 p01_1 p23_0 p23_1 : KeccakState) : SepProp :=
+  spDual sp 0x470 p01_0 p01_1 20 ∗ spDual sp 0x480 p01_0 p01_1 0 ∗ spDual sp 0x490 p01_0 p01_1 16 ∗
+  spDual sp 0x4a0 p23_0 p23_1 0 ∗ spDual sp 0x4b0 p01_0 p01_1 10 ∗ spDual sp 0x4c0 p01_0 p01_1 11 ∗
+  spDual sp 0x4d0 p01_0 p01_1 8 ∗ spDual sp 0x4f0 p01_0 p01_1 21 ∗ spDual sp 0x6d0 p23_0 p23_1 22 ∗
+  spDual sp 0x6e0 p01_0 p01_1 5 ∗ spDual sp 0x6f0 p23_0 p23_1 17 ∗ spDual sp 0x710 p23_0 p23_1 18 ∗
+  spDual sp 0x720 p01_0 p01_1 17 ∗ spDual sp 0x730 p01_0 p01_1 6 ∗ spDual sp 0x740 p01_0 p01_1 12 ∗
+  spDual sp 0x750 p01_0 p01_1 18 ∗ spDual sp 0x760 p01_0 p01_1 14 ∗ spDual sp 0x790 p23_0 p23_1 15 ∗
+  spDual sp 0x7a0 p23_0 p23_1 16 ∗ spDual sp 0x7b0 p23_0 p23_1 7 ∗ spDual sp 0x7c0 p23_0 p23_1 8 ∗
+  spDual sp 0x7f0 p23_0 p23_1 11 ∗ spDual sp 0x810 p23_0 p23_1 23 ∗ spDual sp 0x820 p01_0 p01_1 23 ∗
+  spDual sp 0x840 p23_0 p23_1 2 ∗ spDual sp 0x850 p01_0 p01_1 15 ∗ spDual sp 0x860 p01_0 p01_1 1 ∗
+  spDual sp 0x870 p23_0 p23_1 10 ∗ spDual sp 0x880 p23_0 p23_1 1 ∗ spDual sp 0x890 p01_0 p01_1 19 ∗
+  spDual sp 0x8a0 p01_0 p01_1 7 ∗ spDual sp 0x8b0 p01_0 p01_1 13 ∗ spDual sp 0x8c0 p01_0 p01_1 22 ∗
+  spDual sp 0x8d0 p23_0 p23_1 3 ∗ spDual sp 0x8e0 p23_0 p23_1 5 ∗ spDual sp 0x930 p01_0 p01_1 9 ∗
+  spDual sp 0x940 p23_0 p23_1 24 ∗ spDual sp 0x950 p01_0 p01_1 3 ∗ spDual sp 0x960 p01_0 p01_1 24 ∗
+  spDual sp 0x970 p23_0 p23_1 9 ∗ spDual sp 0x980 p23_0 p23_1 4 ∗ spDual sp 0x990 p01_0 p01_1 2 ∗
+  spDual sp 0x9a0 p01_0 p01_1 4 ∗
+  spU16 sp 0x460 ∗ spU16 sp 0x4e0 ∗
+  spU16 sp 0x5c0 ∗ spU16 sp 0x5d0 ∗ spU16 sp 0x5e0 ∗ spU16 sp 0x5f0 ∗ spU16 sp 0x600 ∗ spU16 sp 0x610 ∗
+  spU16 sp 0x620 ∗ spU16 sp 0x630 ∗ spU16 sp 0x640 ∗ spU16 sp 0x650 ∗ spU16 sp 0x660 ∗ spU16 sp 0x670 ∗
+  spU16 sp 0x680 ∗ spU16 sp 0x690 ∗ spU16 sp 0x6a0 ∗ spU16 sp 0x6b0 ∗ spU16 sp 0x6c0 ∗
+  spU16 sp 0x700 ∗ spU16 sp 0x770 ∗ spU16 sp 0x780 ∗ spU16 sp 0x7d0 ∗
+  spU16 sp 0x830 ∗ spU16 sp 0x8f0 ∗ spU16 sp 0x900 ∗ spU16 sp 0x910 ∗ spU16 sp 0x920
+
+private def encActiveScratchUninit (sp : BitVec 64) : SepProp :=
+  ptsToUninit (sp + 0x460#64) 16 ∗ ptsToUninit (sp + 0x470#64) 16 ∗ ptsToUninit (sp + 0x480#64) 16 ∗
+  ptsToUninit (sp + 0x490#64) 16 ∗ ptsToUninit (sp + 0x4a0#64) 16 ∗ ptsToUninit (sp + 0x4b0#64) 16 ∗
+  ptsToUninit (sp + 0x4c0#64) 16 ∗ ptsToUninit (sp + 0x4d0#64) 16 ∗ ptsToUninit (sp + 0x4e0#64) 16 ∗
+  ptsToUninit (sp + 0x4f0#64) 16 ∗
+  ptsToUninit (sp + 0x5c0#64) 16 ∗ ptsToUninit (sp + 0x5d0#64) 16 ∗ ptsToUninit (sp + 0x5e0#64) 16 ∗
+  ptsToUninit (sp + 0x5f0#64) 16 ∗ ptsToUninit (sp + 0x600#64) 16 ∗ ptsToUninit (sp + 0x610#64) 16 ∗
+  ptsToUninit (sp + 0x620#64) 16 ∗ ptsToUninit (sp + 0x630#64) 16 ∗ ptsToUninit (sp + 0x640#64) 16 ∗
+  ptsToUninit (sp + 0x650#64) 16 ∗ ptsToUninit (sp + 0x660#64) 16 ∗ ptsToUninit (sp + 0x670#64) 16 ∗
+  ptsToUninit (sp + 0x680#64) 16 ∗ ptsToUninit (sp + 0x690#64) 16 ∗ ptsToUninit (sp + 0x6a0#64) 16 ∗
+  ptsToUninit (sp + 0x6b0#64) 16 ∗ ptsToUninit (sp + 0x6c0#64) 16 ∗ ptsToUninit (sp + 0x6d0#64) 16 ∗
+  ptsToUninit (sp + 0x6e0#64) 16 ∗ ptsToUninit (sp + 0x6f0#64) 16 ∗ ptsToUninit (sp + 0x700#64) 16 ∗
+  ptsToUninit (sp + 0x710#64) 16 ∗ ptsToUninit (sp + 0x720#64) 16 ∗ ptsToUninit (sp + 0x730#64) 16 ∗
+  ptsToUninit (sp + 0x740#64) 16 ∗ ptsToUninit (sp + 0x750#64) 16 ∗ ptsToUninit (sp + 0x760#64) 16 ∗
+  ptsToUninit (sp + 0x770#64) 16 ∗ ptsToUninit (sp + 0x780#64) 16 ∗ ptsToUninit (sp + 0x790#64) 16 ∗
+  ptsToUninit (sp + 0x7a0#64) 16 ∗ ptsToUninit (sp + 0x7b0#64) 16 ∗ ptsToUninit (sp + 0x7c0#64) 16 ∗
+  ptsToUninit (sp + 0x7d0#64) 16 ∗ ptsToUninit (sp + 0x7f0#64) 16 ∗ ptsToUninit (sp + 0x810#64) 16 ∗
+  ptsToUninit (sp + 0x820#64) 16 ∗ ptsToUninit (sp + 0x830#64) 16 ∗ ptsToUninit (sp + 0x840#64) 16 ∗
+  ptsToUninit (sp + 0x850#64) 16 ∗ ptsToUninit (sp + 0x860#64) 16 ∗ ptsToUninit (sp + 0x870#64) 16 ∗
+  ptsToUninit (sp + 0x880#64) 16 ∗ ptsToUninit (sp + 0x890#64) 16 ∗ ptsToUninit (sp + 0x8a0#64) 16 ∗
+  ptsToUninit (sp + 0x8b0#64) 16 ∗ ptsToUninit (sp + 0x8c0#64) 16 ∗ ptsToUninit (sp + 0x8d0#64) 16 ∗
+  ptsToUninit (sp + 0x8e0#64) 16 ∗ ptsToUninit (sp + 0x8f0#64) 16 ∗ ptsToUninit (sp + 0x900#64) 16 ∗
+  ptsToUninit (sp + 0x910#64) 16 ∗ ptsToUninit (sp + 0x920#64) 16 ∗ ptsToUninit (sp + 0x930#64) 16 ∗
+  ptsToUninit (sp + 0x940#64) 16 ∗ ptsToUninit (sp + 0x950#64) 16 ∗ ptsToUninit (sp + 0x960#64) 16 ∗
+  ptsToUninit (sp + 0x970#64) 16 ∗ ptsToUninit (sp + 0x980#64) 16 ∗ ptsToUninit (sp + 0x990#64) 16 ∗
+  ptsToUninit (sp + 0x9a0#64) 16
+
+private theorem encExtraLoopSpills_eq_active (sp : BitVec 64)
+    (p01_0 p01_1 p23_0 p23_1 : KeccakState) :
+    encExtraLoopSpills sp p01_0 p01_1 p23_0 p23_1 =
+      (encActiveLoopSpills sp p01_0 p01_1 p23_0 p23_1 ∗ encUnusedScratch62 sp) := by
+  apply AtomSep.Entails.antisymm <;> (unfold encExtraLoopSpills encActiveLoopSpills encUnusedScratch62; sep_perm)
+
+private theorem encRowScratchUninit_eq_active (sp : BitVec 64) :
+    encRowScratchUninit sp = (encActiveScratchUninit sp ∗ encUnusedScratch62 sp) := by
+  apply AtomSep.Entails.antisymm <;>
+    (unfold encRowScratchUninit encActiveScratchUninit encUnusedScratch62 spU16; sep_perm)
+
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 4000 in
 /-- Single iteration of the extra-block `SHAKE-128` loop (`+0x29bc -> +0x3780 | +0x29bc`). -/
@@ -156,11 +230,6 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   obtain ⟨hp3_succ, hblk3⟩ := shake128BlockAt_of_permute_succ (n := b + 2) (s := p3)
     (congrArg (keccakPermuteN (b + 2)) hs3)
   rw [← hs0] at hp0_succ; rw [← hs1] at hp1_succ; rw [← hs2] at hp2_succ; rw [← hs3] at hp3_succ
-  have hu84 : ptsToUninit (sp + 0x68c0#64) 672 =
-      KyberSampleStep0.uninit8Range sp 0x68c0 84 :=
-    ptsToUninit_eq_uninit8Range (sp := sp) 0x68c0 84 (by decide)
-  simp only [KyberSampleStep0.uninit8Range, Nat.reduceAdd] at hu84
-  rw [hu84]; clear hu84
   -- 1. Step `encPreK6Atom` (`+0x29bc -> +0x2a08`):
   have hps0 := hps
   rcases hps with ⟨hsp, hx1, hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx29⟩
@@ -176,7 +245,8 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   cases hsp.symm
   subst hv0 hv1 hv2 hv3 hv4 hv5 hv6 hv7 hv8 hv9 hv11 hv13 hv14 hv15
   subst hv16 hv17 hv18 hv20 hv21 hv22 hv23 hv25 hv26 hv28 hv29 hv30 hv31
-  unfold encExtraLoopSpills spDual spU16
+  rw [encExtraLoopSpills_eq_active]
+  unfold encActiveLoopSpills spDual spU16
   flat_sp
   refine enter_seg_block 0x29bc hctx.code (encPreK6Atom_sub pl) ?_
   sym_sample_seg encPreK6Atom encPreK6Atom_len encPreK6Atom_norel encPreK6Atom_align hsp16 to 0x4c
@@ -243,6 +313,11 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   subst hx8A7 hx9A7 hx22A7 hx23A7 hx24A7
   subst w7_0 w7_1 w7_2 w7_3 w7_4 w7_5 w7_6 w7_7 w7_8 w7_9 w7_10 w7_11 w7_12 w7_13 w7_14 w7_15 w7_16 w7_17
   -- 5. Step `encExtraSqzAtom` (`+0x31c8 -> +0x3370`, 4 × 168-B rate-21 extraction to `sp + 0x68c0`):
+  have hu84 : ptsToUninit (sp + 0x68c0#64) 672 =
+      KyberSampleStep0.uninit8Range sp 0x68c0 84 :=
+    ptsToUninit_eq_uninit8Range (sp := sp) 0x68c0 84 (by decide)
+  simp only [KyberSampleStep0.uninit8Range, Nat.reduceAdd] at hu84
+  rw [hu84]; clear hu84
   unfold encK7ExitMem KyberSampleKeccakEnc.encK7Mem
   flat_sp
   refine enter_seg_block 0x31c8 hctx.code (encExtraSqzAtom_sub pl) ?_
@@ -250,7 +325,7 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   refine bind_regs_code fun rbSqz hrbSqz => ?_
   exit_seg 0x31c8 0x1a8
   flat_sp
-  try dsimp +zetaDelta only
+  dsimp +zetaDelta only
   simp only [
     lane64_simdZip1_2d, lane64_simdZip2_2d,
     lane64_dualLane, lane64_zext64_fin0,
@@ -313,10 +388,11 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     rw [← parseRej12Candidates_shake128FirstBlocks_succ] at hc0 hc1 hc2 hc3
     unfold clamp2WrittenEnc clamp2ReadEnc
     flat_sp
-    prep_sp16 sp [] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7f0, 0x810, 0x820, 0x830, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x900, 0x910, 0x920, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0]
-    change Reaches onExit _ (ctx ∗ (regsOwn rbD ∗ (encRowScratchUninit sp ∗ _))) post
-    refine AtomSep.Reaches.mono_pre ?_
-      (hcontDone rbD _ _ _ _ (ps_of_clampKeep hpsW hkD) ⟨hc0, hc1, hc2, hc3⟩)
+    prep_sp16 sp [] [0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7f0, 0x810, 0x820, 0x830, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x900, 0x910, 0x920, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0]
+    change Reaches onExit _ (ctx ∗ (regsOwn rbD ∗ (encActiveScratchUninit sp ∗ _))) post
+    have hDone := hcontDone rbD _ _ _ _ (ps_of_clampKeep hpsW hkD) ⟨hc0, hc1, hc2, hc3⟩
+    rw [encRowScratchUninit_eq_active] at hDone
+    refine AtomSep.Reaches.mono_pre ?_ hDone
     sep_perm
   · -- `hcontMore` (`+0x29bc`, next extra-block iteration `b + 1`):
     refine exit_clamp2_more 0x36a4 0xce8 (by decide) ?_
@@ -333,17 +409,18 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     dsimp +zetaDelta only
     rw [hp0_succ, hp1_succ, hp2_succ, hp3_succ]
     flat_sp
-    prep_sp16 sp [0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x6e0, 0x6f0, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7f0, 0x810, 0x820, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x4e0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x700, 0x770, 0x780, 0x7d0, 0x830, 0x8f0, 0x900, 0x910, 0x920]
+    prep_sp16 sp [0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x6e0, 0x6f0, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7f0, 0x810, 0x820, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0] [0x460, 0x4e0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x700, 0x770, 0x780, 0x7d0, 0x830, 0x8f0, 0x900, 0x910, 0x920]
     change Reaches onExit _ (ctx ∗ (regsOwn rbM ∗
-      (encExtraLoopSpills sp
+      (encActiveLoopSpills sp
         (keccakPermuteN (b + 3) s0_0) (keccakPermuteN (b + 3) s1_0)
         (keccakPermuteN (b + 3) s2_0) (keccakPermuteN (b + 3) s3_0) ∗ _))) post
-    refine AtomSep.Reaches.mono_pre ?_
-      (hcontMore rbM _ _ _ _ _ _ _ _ (ps_of_clampKeep hpsW hkM) hvM hltM
+    have hMore := hcontMore rbM _ _ _ _ _ _ _ _ (ps_of_clampKeep hpsW hkM) hvM hltM
         ⟨rej_extra1_clamped i 0 b hinv.1 rfl,
          rej_extra1_clamped i 1 b hinv.2.1 rfl,
          rej_extra1_clamped i 2 b hinv.2.2.1 rfl,
-         rej_extra1_clamped i 3 b hinv.2.2.2 rfl⟩)
+         rej_extra1_clamped i 3 b hinv.2.2.2 rfl⟩
+    rw [encExtraLoopSpills_eq_active] at hMore
+    refine AtomSep.Reaches.mono_pre ?_ hMore
     sep_perm
 
 /-! ## 2. Well-Founded Extra-Block `while` Loop (`+0x29bc -> +0x3780`) -/

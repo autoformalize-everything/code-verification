@@ -13,6 +13,7 @@ public import Computational.Proofs.ReductionDsl.StepSimTwoStage -- proof-setup: 
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArms -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoCacheRefine
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableSpec
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimRo
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimArms
 
@@ -610,6 +611,14 @@ private theorem arm2_wk_eval {P R : PT} (arm0 : CP [P, shcrStTy] R)
         (h₂.wk s₂)) .nil)) env₂ (fun v => by cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ v => nomatch v),
     hx, hs]
 
+private theorem arm2_wk_eval_base {P R : PT} (arm0 : CP [P, shcrStTy] R)
+    {Γs₁ Δ₁ : List PT} [h₁ : Ext Γs₁ (P :: Δ₁)] (s₁ : Var Γs₁ shcrStTy)
+    {c₁ : CP (P :: Δ₁) R} {env₁ : Env (P :: Δ₁)}
+    (hc₁ : compRename (twoVarRen .zero (h₁.wk s₁)) arm0 = c₁) :
+    c₁.eval env₁ = arm0.eval (.cons (env₁.get .zero) (.cons (env₁.get (h₁.wk s₁)) .nil)) := by
+  rw [← hc₁, compRename_eval arm0 _ (.cons (env₁.get .zero) (.cons (env₁.get (h₁.wk s₁)) .nil)) env₁
+    (fun v => by cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ v => nomatch v)]
+
 private theorem twoBaseRen_eval {P R : PT} {Δ₁ Δ₂ : List PT} (c0 : CP [authStateTy, P] R)
     (vSt₁ : Var Δ₁ authStateTy) (vX₁ : Var Δ₁ P) (vSt₂ : Var Δ₂ authStateTy) (vX₂ : Var Δ₂ P)
     {c₁ : CP Δ₁ R} {c₂ : CP Δ₂ R} (env₁ : Env Δ₁) (env₂ : Env Δ₂)
@@ -1049,11 +1058,9 @@ private theorem tryPauseC_env_eq (S : Setup) (K : ℕ) (opk : Bool) {Γ₁ Δ : 
           (env.get (h₁.wk s)) .nil)) := by
   cases opk with
   | false =>
-    apply arm2_wk_eval (tryPauseC S K false (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy,
-        shcrStTy]) .vz .vz) (Γs₂ := [shcrStTy]) s .vz <;> rfl
+    exact arm2_wk_eval_base (tryPauseC S K false (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy, shcrStTy]) .vz .vz) s rfl
   | true =>
-    apply arm2_wk_eval (tryPauseC S K true (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy,
-        shcrStTy]) .vz .vz) (Γs₂ := [shcrStTy]) s .vz <;> rfl
+    exact arm2_wk_eval_base (tryPauseC S K true (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy, shcrStTy]) .vz .vz) s rfl
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 600000 in
@@ -1064,11 +1071,9 @@ private theorem shcrSendC_env_eq (S : Setup) (K : ℕ) (opk : Bool) {Γ₁ Δ : 
         (Env.cons (t := sendQTy) (env.get .zero) (Env.cons (t := shcrStTy) (env.get (h₁.wk s)) .nil)) := by
   cases opk with
   | false =>
-    apply arm2_wk_eval (shcrSendC S K false (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy,
-        shcrStTy]) .vz .vz) (Γs₂ := [shcrStTy]) s .vz <;> rfl
+    exact arm2_wk_eval_base (shcrSendC S K false (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy, shcrStTy]) .vz .vz) s rfl
   | true =>
-    apply arm2_wk_eval (shcrSendC S K true (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy,
-        shcrStTy]) .vz .vz) (Γs₂ := [shcrStTy]) s .vz <;> rfl
+    exact arm2_wk_eval_base (shcrSendC S K true (Γ₁ := [shcrStTy]) (Γ₂ := [sendQTy, shcrStTy]) .vz .vz) s rfl
 
 set_option maxRecDepth 4096 in
 private theorem shcrAcceptB_env_eq (S : Setup) (K : ℕ) (opk : Bool) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
@@ -1078,18 +1083,79 @@ private theorem shcrAcceptB_env_eq (S : Setup) (K : ℕ) (opk : Bool) {Γ₁ Δ 
         (Env.cons (t := recvQTy) (env.get .zero) (Env.cons (t := shcrStTy) (env.get (h₁.wk s)) .nil)) := by
   cases opk with
   | false =>
-    apply arm2_wk_eval (shcrAcceptB S K false (Γ₁ := [shcrStTy]) (Γ₂ := [recvQTy,
-        shcrStTy]) .vz .vz) (Γs₂ := [shcrStTy]) s .vz <;> rfl
+    exact arm2_wk_eval_base (shcrAcceptB S K false (Γ₁ := [shcrStTy]) (Γ₂ := [recvQTy, shcrStTy]) .vz .vz) s rfl
   | true =>
-    apply arm2_wk_eval (shcrAcceptB S K true (Γ₁ := [shcrStTy]) (Γ₂ := [recvQTy,
-        shcrStTy]) .vz .vz) (Γs₂ := [shcrStTy]) s .vz <;> rfl
+    exact arm2_wk_eval_base (shcrAcceptB S K true (Γ₁ := [shcrStTy]) (Γ₂ := [recvQTy, shcrStTy]) .vz .vz) s rfl
+
+private theorem onBase_initPrin1KeyB_env_eq (K : ℕ) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (.nat :: Δ)] (env : Env (.nat :: Δ)) :
+    (onBase s fun g => initPrin1KeyB K g (Var.zero : Var (.nat :: Δ) .nat)).eval env =
+      (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g =>
+        initPrin1KeyB K g (Var.zero : Var [.nat, shcrStTy] .nat)).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := .nat) (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g =>
+    initPrin1KeyB K g (Var.zero : Var [.nat, shcrStTy] .nat)) s rfl
+
+private theorem onBase_corruptB_env_eq (K : ℕ) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (.nat :: Δ)] (env : Env (.nat :: Δ)) :
+    (onBase s fun g => corruptB K g (Var.zero : Var (.nat :: Δ) .nat)).eval env =
+      (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g =>
+        corruptB K g (Var.zero : Var [.nat, shcrStTy] .nat)).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := .nat) (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g =>
+    corruptB K g (Var.zero : Var [.nat, shcrStTy] .nat)) s rfl
+
+private theorem shcrGenSpkB_env_eq (S : Setup) (K : ℕ) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (.prod .nat .nat :: Δ)] (env : Env (.prod .nat .nat :: Δ)) :
+    (shcrGenSpkB S K s (Var.zero : Var (.prod .nat .nat :: Δ) _)).eval env =
+      (shcrGenSpkB S K (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat, shcrStTy]) .vz .vz).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := .prod .nat .nat)
+    (shcrGenSpkB S K (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat, shcrStTy]) .vz .vz) s rfl
+
+private theorem onBase_genOpkB_env_eq (K : ℕ) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (.prod .nat (.prod .nat .nat) :: Δ)] (env : Env (.prod .nat (.prod .nat .nat) :: Δ)) :
+    (onBase s fun g => genOpkB K g (Var.zero : Var (.prod .nat (.prod .nat .nat) :: Δ) _)).eval env =
+      (onBase (Γ₁ := [shcrStTy]) (Δ := [.prod .nat (.prod .nat .nat), shcrStTy]) .vz fun g =>
+        genOpkB K g (Var.zero : Var [.prod .nat (.prod .nat .nat), shcrStTy] _)).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := .prod .nat (.prod .nat .nat))
+    (onBase (Γ₁ := [shcrStTy]) (Δ := [.prod .nat (.prod .nat .nat), shcrStTy]) .vz fun g =>
+      genOpkB K g (Var.zero : Var [.prod .nat (.prod .nat .nat), shcrStTy] _)) s rfl
+
+private theorem onBase_roB_env_eq (K : ℕ) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (B 192 :: Δ)] (env : Env (B 192 :: Δ)) :
+    (onBase s fun g => roB K g (Var.zero : Var (B 192 :: Δ) (B 192))).eval env =
+      (onBase (Γ₁ := [shcrStTy]) (Δ := [B 192, shcrStTy]) .vz fun g =>
+        roB K g (Var.zero : Var [B 192, shcrStTy] (B 192))).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := B 192) (onBase (Γ₁ := [shcrStTy]) (Δ := [B 192, shcrStTy]) .vz fun g =>
+    roB K g (Var.zero : Var [B 192, shcrStTy] (B 192))) s rfl
+
+private theorem onBase_roRootB_env_eq (K : ℕ) {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (.prod (B 32) (B 32) :: Δ)] (env : Env (.prod (B 32) (B 32) :: Δ)) :
+    (onBase s fun g => roRootB K g (Var.zero : Var (.prod (B 32) (B 32) :: Δ) _)).eval env =
+      (onBase (Γ₁ := [shcrStTy]) (Δ := [.prod (B 32) (B 32), shcrStTy]) .vz fun g =>
+        roRootB K g (Var.zero : Var [.prod (B 32) (B 32), shcrStTy] _)).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := .prod (B 32) (B 32))
+    (onBase (Γ₁ := [shcrStTy]) (Δ := [.prod (B 32) (B 32), shcrStTy]) .vz fun g =>
+      roRootB K g (Var.zero : Var [.prod (B 32) (B 32), shcrStTy] _)) s rfl
+
+private theorem onBase_registerB_env_eq {Γ₁ Δ : List PT} (s : Var Γ₁ shcrStTy)
+    [h₁ : Ext Γ₁ (B 32 :: Δ)] (env : Env (B 32 :: Δ)) :
+    (onBase s fun g => registerB g (Var.zero : Var (B 32 :: Δ) (B 32))).eval env =
+      (onBase (Γ₁ := [shcrStTy]) (Δ := [B 32, shcrStTy]) .vz fun g =>
+        registerB g (Var.zero : Var [B 32, shcrStTy] (B 32))).eval
+        (.cons (env.get .zero) (.cons (env.get (h₁.wk s)) .nil)) :=
+  arm2_wk_eval_base (P := B 32) (onBase (Γ₁ := [shcrStTy]) (Δ := [B 32, shcrStTy]) .vz fun g =>
+    registerB g (Var.zero : Var [B 32, shcrStTy] (B 32))) s rfl
 
 local macro "peel_shcr_post_lhs" : tactic => `(tactic| (conv_lhs => dsimp only [shcrPost1KeyC]; (repeat rw [hs_caseSumV_inr_eval _ _ _ rfl]); (try rw [hs_caseSumV_inl_eval _ _ _ rfl])))
 local macro "peel_shcr_post_both" : tactic => `(tactic| (
   conv_lhs => dsimp only [shcrPost1KeyC]; (repeat rw [hs_caseSumV_inr_eval _ _ _ rfl]); (try rw [hs_caseSumV_inl_eval _ _ _ rfl])
   conv_rhs => dsimp only [shcrPost1KeyC]; (repeat rw [hs_caseSumV_inr_eval _ _ _ rfl]); (try rw [hs_caseSumV_inl_eval _ _ _ rfl])))
 
-set_option maxHeartbeats 600000 in
 private theorem shcrPost1KeyC_wk_eval (S : Setup) (K : ℕ) (p :
     (Ty.opt pauseTy).denote) (s0 : shcrStTy.denote) (t : AuthQuery S) :
     (shcrPost1KeyC S K (Γ₁ := [shcrStTy, authQueryTy]) (Γ₂ := [authQueryTy]) (Δ := .opt pauseTy :: [shcrStTy,
@@ -1100,28 +1166,18 @@ private theorem shcrPost1KeyC_wk_eval (S : Setup) (K : ℕ) (p :
         (.cons s0 (.cons ((_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t : authQueryTy.denote) .nil)) := by
   let Γs := [shcrStTy, authQueryTy]
   cases t <;> peel_shcr_post_both
-  · apply arm2_wk_eval (P := .nat) (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g => initPrin1KeyB K g
-        (Var.zero : Var [.nat, shcrStTy] .nat)) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
-  · apply arm2_wk_eval (P := .nat) (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g => corruptB K g
-        (Var.zero : Var [.nat, shcrStTy] .nat)) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
-  · apply arm2_wk_eval (P := .prod .nat .nat) (shcrGenSpkB S K (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat,
-        shcrStTy]) .vz .vz) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
-  · apply arm2_wk_eval (P := .prod .nat (.prod .nat .nat)) (onBase (Γ₁ := [shcrStTy])
-        (Δ := [.prod .nat (.prod .nat .nat),
-            shcrStTy]) .vz fun g => genOpkB K g (Var.zero : Var [.prod .nat (.prod .nat .nat),
-                shcrStTy] _)) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
+  · rw [onBase_initPrin1KeyB_env_eq K (Γ₁ := Γs) .vz, onBase_initPrin1KeyB_env_eq K (Γ₁ := Γs) .vz]; rfl
+  · rw [onBase_corruptB_env_eq K (Γ₁ := Γs) .vz, onBase_corruptB_env_eq K (Γ₁ := Γs) .vz]; rfl
+  · rw [shcrGenSpkB_env_eq S K (Γ₁ := Γs) .vz, shcrGenSpkB_env_eq S K (Γ₁ := Γs) .vz]; rfl
+  · rw [onBase_genOpkB_env_eq K (Γ₁ := Γs) .vz, onBase_genOpkB_env_eq K (Γ₁ := Γs) .vz]; rfl
   · rw [shcrSendC_env_eq S K true (Γ₁ := Γs) .vz, shcrSendC_env_eq S K true (Γ₁ := Γs) .vz]; rfl
   · rw [shcrSendC_env_eq S K false (Γ₁ := Γs) .vz, shcrSendC_env_eq S K false (Γ₁ := Γs) .vz]; rfl
   · rw [shcrAcceptB_env_eq S K true (Γ₁ := Γs) .vz, shcrAcceptB_env_eq S K true (Γ₁ := Γs) .vz]; rfl
   · rw [shcrAcceptB_env_eq S K false (Γ₁ := Γs) .vz, shcrAcceptB_env_eq S K false (Γ₁ := Γs) .vz]; rfl
-  · apply arm2_wk_eval (P := B 192) (onBase (Γ₁ := [shcrStTy]) (Δ := [B 192, shcrStTy]) .vz fun g => roB K g
-        (Var.zero : Var [B 192, shcrStTy] _)) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
-  · apply arm2_wk_eval (P := .prod (B 32) (B 32)) (onBase (Γ₁ := [shcrStTy]) (Δ := [.prod (B 32) (B 32),
-        shcrStTy]) .vz fun g => roRootB K g (Var.zero : Var [.prod (B 32) (B 32),
-            shcrStTy] _)) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
+  · rw [onBase_roB_env_eq K (Γ₁ := Γs) .vz, onBase_roB_env_eq K (Γ₁ := Γs) .vz]; rfl
+  · rw [onBase_roRootB_env_eq K (Γ₁ := Γs) .vz, onBase_roRootB_env_eq K (Γ₁ := Γs) .vz]; rfl
   · rfl
-  · apply arm2_wk_eval (P := B 32) (onBase (Γ₁ := [shcrStTy]) (Δ := [B 32, shcrStTy]) .vz fun g => registerB g
-        (Var.zero : Var [B 32, shcrStTy] _)) (Γs₁ := Γs) (Γs₂ := Γs) .vz .vz <;> rfl
+  · rw [onBase_registerB_env_eq (Γ₁ := Γs) .vz, onBase_registerB_env_eq (Γ₁ := Γs) .vz]; rfl
 
 private theorem shcrBaseArmC_sim (S : Setup) (b : QueryBudget) {arg : PT}
     (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) (t : AuthQuery S) (xL : arg.denote)
@@ -1253,10 +1309,8 @@ private theorem shcrGenSpk_sim (S : Setup) (b : QueryBudget) (c : Fin 4 →
               (Nat.le_trans hb0.principals_le hQ)) rfl fun _ => rfl)
   have hWk : (shcrGenSpkB S b.q_total (Γ₁ := [shcrStTy, .prod shcrStTy (.prod .nat .nat)]) (Γ₂ := [.prod .nat .nat,
       shcrStTy, .prod shcrStTy (.prod .nat .nat)]) .zero .zero).eval env_in =
-      (shcrGenSpkB S b.q_total (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat, shcrStTy]) .vz .vz).eval env_old := by
-    apply arm2_wk_eval (shcrGenSpkB S b.q_total (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat,
-        shcrStTy]) .vz .vz) (Γs₁ := [shcrStTy,
-            .prod shcrStTy (.prod .nat .nat)]) (Γs₂ := [shcrStTy]) .zero .vz <;> rfl
+      (shcrGenSpkB S b.q_total (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat, shcrStTy]) .vz .vz).eval env_old :=
+    shcrGenSpkB_env_eq S b.q_total .zero env_in
   have hArm : arm.eval ρ_arm =
       (embedVal SCS <$> (shcrGenSpkB S b.q_total (Γ₁ := [shcrStTy, .prod shcrStTy (.prod .nat .nat)])
           (Γ₂ := [.prod .nat .nat, shcrStTy, .prod shcrStTy (.prod .nat .nat)]) .zero .zero).eval env_in) >>=
@@ -1719,8 +1773,7 @@ private theorem shcrPost1KeyC_eval_roQuery (S : Setup) (Q : ℕ) (s0 : shcrStTy.
     (onBase (Γ₁ := [shcrStTy]) .vz fun g => roB Q g (Var.zero : Var [B 192, shcrStTy] (B 192))).eval
       (Env.cons (t := B 192) sec (Env.cons (t := shcrStTy) s0 .nil)) := by
   peel_shcr_post_lhs
-  apply arm2_wk_eval (P := B 192) (onBase (Γ₁ := [shcrStTy]) (Δ := [B 192, shcrStTy]) .vz fun g =>
-    roB Q g (Var.zero : Var [B 192, shcrStTy] (B 192))) (Γs₁ := [shcrStTy, authQueryTy]) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact onBase_roB_env_eq Q (Γ₁ := [shcrStTy, authQueryTy]) .vz _
 
 private theorem shcrPost1KeyC_eval_roRootQuery (S : Setup) (Q : ℕ) (s0 : shcrStTy.denote)
     (rk dh : _root_.SignalPqxdh.Bytes) :
@@ -1730,8 +1783,7 @@ private theorem shcrPost1KeyC_eval_roRootQuery (S : Setup) (Q : ℕ) (s0 : shcrS
     (onBase (Γ₁ := [shcrStTy]) .vz fun g => roRootB Q g (Var.zero : Var [.prod (B 32) (B 32), shcrStTy] _)).eval
       (Env.cons (t := .prod (B 32) (B 32)) (rk, dh) (Env.cons (t := shcrStTy) s0 .nil)) := by
   peel_shcr_post_lhs
-  apply arm2_wk_eval (P := .prod (B 32) (B 32)) (onBase (Γ₁ := [shcrStTy]) (Δ := [.prod (B 32) (B 32), shcrStTy]) .vz fun g =>
-    roRootB Q g (Var.zero : Var [.prod (B 32) (B 32), shcrStTy] _)) (Γs₁ := [shcrStTy, authQueryTy]) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact onBase_roRootB_env_eq Q (Γ₁ := [shcrStTy, authQueryTy]) .vz _
 
 private theorem shcrPost1KeyC_eval_register (S : Setup) (Q : ℕ) (s0 : shcrStTy.denote)
     (sk : _root_.SignalPqxdh.Bytes) :
@@ -1741,8 +1793,7 @@ private theorem shcrPost1KeyC_eval_register (S : Setup) (Q : ℕ) (s0 : shcrStTy
     (onBase (Γ₁ := [shcrStTy]) .vz fun g => registerB g (Var.zero : Var [B 32, shcrStTy] (B 32))).eval
       (Env.cons (t := B 32) sk (Env.cons (t := shcrStTy) s0 .nil)) := by
   conv_lhs => dsimp only [shcrPost1KeyC]; repeat rw [hs_caseSumV_inr_eval _ _ _ rfl]
-  apply arm2_wk_eval (P := B 32) (onBase (Γ₁ := [shcrStTy]) (Δ := [B 32, shcrStTy]) .vz fun g =>
-    registerB g (Var.zero : Var [B 32, shcrStTy] _)) (Γs₁ := [shcrStTy, authQueryTy]) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact onBase_registerB_env_eq (Γ₁ := [shcrStTy, authQueryTy]) .vz _
 
 private theorem shcr_hPost_initPrin (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote)
     (u : Fin S.N_id)
@@ -1768,8 +1819,7 @@ private theorem shcr_hPost_initPrin (S : Setup) (b : QueryBudget) (c : Fin 4 →
   dsimp only at hSim
   with_reducible refine post_sim_congr_rhs_shcr hSim ?_
   peel_shcr_post_lhs
-  apply arm2_wk_eval (P := .nat) (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g =>
-    initPrin1KeyB b.q_total g (Var.zero : Var [.nat, shcrStTy] .nat)) (Γs₁ := Γs) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact onBase_initPrin1KeyB_env_eq b.q_total (Γ₁ := Γs) .vz _
 
 private theorem shcr_hPost_corruptIK (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote)
     (u : Fin S.N_id)
@@ -1796,8 +1846,7 @@ private theorem shcr_hPost_corruptIK (S : Setup) (b : QueryBudget) (c : Fin 4 �
   dsimp only at hSim
   with_reducible refine post_sim_congr_rhs_shcr hSim ?_
   peel_shcr_post_lhs
-  apply arm2_wk_eval (P := .nat) (onBase (Γ₁ := [shcrStTy]) (Δ := [.nat, shcrStTy]) .vz fun g =>
-    corruptB b.q_total g (Var.zero : Var [.nat, shcrStTy] .nat)) (Γs₁ := Γs) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact onBase_corruptB_env_eq b.q_total (Γ₁ := Γs) .vz _
 
 private theorem shcr_hPost_genSPK (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote)
     (u : Fin S.N_id) (j : Fin S.N_recv)
@@ -1822,9 +1871,7 @@ private theorem shcr_hPost_genSPK (S : Setup) (b : QueryBudget) (c : Fin 4 → �
   dsimp only at hSim
   with_reducible refine post_sim_congr_rhs_shcr hSim ?_
   peel_shcr_post_lhs
-  apply arm2_wk_eval (P := .prod .nat .nat)
-    (shcrGenSpkB S b.q_total (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat, shcrStTy]) .vz .vz)
-    (Γs₁ := Γs) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact shcrGenSpkB_env_eq S b.q_total (Γ₁ := Γs) .vz _
 
 private theorem shcr_hPost_genOPK (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote)
     (u : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
@@ -1855,8 +1902,7 @@ private theorem shcr_hPost_genOPK (S : Setup) (b : QueryBudget) (c : Fin 4 → �
   dsimp only [argTy] at hSim
   with_reducible refine post_sim_congr_rhs_shcr hSim ?_
   peel_shcr_post_lhs
-  apply arm2_wk_eval (P := argTy) (onBase (Γ₁ := [shcrStTy]) (Δ := [argTy, shcrStTy]) .vz fun g =>
-    genOpkB b.q_total g (Var.zero : Var [argTy, shcrStTy] argTy)) (Γs₁ := Γs) (Γs₂ := [shcrStTy]) .vz .vz <;> rfl
+  exact onBase_genOpkB_env_eq b.q_total (Γ₁ := Γs) .vz _
 
 private theorem shcr_hPost_sendOPK (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote)
     (u : Fin S.N_id) (i : Fin S.N_send_opk)
@@ -2276,16 +2322,82 @@ private theorem shcr_pre_none_eq (S : Setup) (b : QueryBudget) (s' : authShcrSha
     ← map_eq_bind_pure_comp]
   erw [hMap, hMap]; rfl
 
+attribute [local irreducible] SplitRo.AvlRoTableDefs.avlInsertAtPathC in
+private theorem shcrSyncRoHeadB192C_eval_eq (cap : ℕ) {Γ₁ Γ₂ : List AT}
+    (l1 : Expr pqAtomicOps Γ₁ AuthCoreK.roListAtomicTy) (t1 : Expr pqAtomicOps Γ₁ AuthCoreK.roAvlTy)
+    (l2 : Expr pqAtomicOps Γ₂ AuthCoreK.roListAtomicTy) (t2 : Expr pqAtomicOps Γ₂ AuthCoreK.roAvlTy)
+    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂) (hl : l1.eval ρ₁ = l2.eval ρ₂) (ht : t1.eval ρ₁ = t2.eval ρ₂) :
+    (AuthCoreK.syncRoHeadB192C (I := pqAuthPrimIface) cap l1 t1).eval ρ₁ =
+      (AuthCoreK.syncRoHeadB192C (I := pqAuthPrimIface) cap l2 t2).eval ρ₂ := by
+  dsimp only [AuthCoreK.syncRoHeadB192C]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  dsimp only [Expr.eval]; rw [hl, ht]
+  dsimp only [Comp.eval, AuthCoreK.listHeadOptE, Expr.eval, Expr.v0, Env.get]
+  cases l2.eval ρ₂ with
+  | nil => rfl
+  | cons hd tl =>
+    simp only [List.take, List.find?, pure_bind, Env.get, Expr.v1]
+    refine congrArg₂ Bind.bind ?_ (funext fun sr => ?_)
+    · simp only [SplitRo.AvlRoTableDefs.avlSearchB192C, Comp.eval, Expr.eval, pure_bind, Env.get,
+        Expr.v0, Expr.v1, Expr.v2, SplitRo.AvlRoTableDefs.avlRootE, SplitRo.AvlRoTableDefs.avlShapeE,
+        SplitRo.AvlRoTableDefs.avlKvE]
+    · cases sr.1 with
+      | some _ => rfl
+      | none =>
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        symm
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        congr 1
+
+attribute [local irreducible] SplitRo.AvlRoTableDefs.avlInsertAtPathC in
+private theorem shcrSyncRoHeadPair32C_eval_eq (cap : ℕ) {Γ₁ Γ₂ : List AT}
+    (l1 : Expr pqAtomicOps Γ₁ AuthCoreK.roRootListAtomicTy) (t1 : Expr pqAtomicOps Γ₁ AuthCoreK.roRootAvlTy)
+    (l2 : Expr pqAtomicOps Γ₂ AuthCoreK.roRootListAtomicTy) (t2 : Expr pqAtomicOps Γ₂ AuthCoreK.roRootAvlTy)
+    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂) (hl : l1.eval ρ₁ = l2.eval ρ₂) (ht : t1.eval ρ₁ = t2.eval ρ₂) :
+    (AuthCoreK.syncRoHeadPair32C (I := pqAuthPrimIface) cap l1 t1).eval ρ₁ =
+      (AuthCoreK.syncRoHeadPair32C (I := pqAuthPrimIface) cap l2 t2).eval ρ₂ := by
+  dsimp only [AuthCoreK.syncRoHeadPair32C]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  dsimp only [Expr.eval]; rw [hl, ht]
+  dsimp only [Comp.eval, AuthCoreK.listHeadOptE, Expr.eval, Expr.v0, Env.get]
+  cases l2.eval ρ₂ with
+  | nil => rfl
+  | cons hd tl =>
+    simp only [List.take, List.find?, pure_bind, Env.get, Expr.v1]
+    refine congrArg₂ Bind.bind ?_ (funext fun sr => ?_)
+    · simp only [SplitRo.AvlRoTableDefs.avlSearchPair32C, Comp.eval, Expr.eval, pure_bind, Env.get,
+        Expr.v0, Expr.v1, Expr.v2, SplitRo.AvlRoTableDefs.avlRootE, SplitRo.AvlRoTableDefs.avlShapeE,
+        SplitRo.AvlRoTableDefs.avlKvE, SplitRo.AvlRoTableDefs.orBoolE]
+    · cases sr.1 with
+      | some _ => rfl
+      | none =>
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        symm
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        congr 1
+
 private theorem syncShcrShadowRespC_wk_eval (cap : ℕ) {τ : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
     (rs : (Ty.prod authRespAtomicTy (embedTy shcrStTy)).denote) (p : τ.denote)
     (x : authSendQAtomicTy.denote) (s' : authShcrShadowStTy.denote) (ρ : Env Γ) :
     (syncShcrShadowRespC cap .v0 (.snd .v3)).eval (.cons rs (.cons p (.cons x (.cons s' ρ)))) =
     (syncShcrShadowRespC cap .v0 (.snd .v2)).eval (.cons rs (.cons x (.cons s' ρ))) := by
-  have hRen : compRename (liftRen (fun {_} => Var.succ)) (syncShcrShadowRespC cap .v0 (.snd .v2) : CA
-      (_ :: authSendQAtomicTy :: authShcrShadowStTy :: Γ) _) =
-      (syncShcrShadowRespC cap .v0 (.snd .v3) : CA (_ :: τ :: authSendQAtomicTy :: authShcrShadowStTy :: Γ) _) := rfl
-  rw [← hRen]; exact compRename_eval _ _ (.cons rs (.cons x (.cons s' ρ))) (.cons rs (.cons p (.cons x
-      (.cons s' ρ)))) fun v => by cases v <;> rfl
+  dsimp only [syncShcrShadowRespC, AuthCoreK.syncRoBothC]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v2, Expr.v3, Env.get, pure_bind]
+  have hRo : (baseRoCacheE (.fst (.snd (.fst (.var .zero))))).eval
+      (.cons (rs, s'.2) (.cons rs (.cons p (.cons x (.cons s' ρ))))) =
+      (baseRoCacheE (.fst (.snd (.fst (.var .zero))))).eval
+      (.cons (rs, s'.2) (.cons rs (.cons x (.cons s' ρ)))) := by
+    simp only [baseRoCacheE, AuthCoreK.liftExpr1, Expr.eval, Env.get]; rfl
+  have hRt : (baseRootRoCacheE (.fst (.snd (.fst (.var .zero))))).eval
+      (.cons (rs, s'.2) (.cons rs (.cons p (.cons x (.cons s' ρ))))) =
+      (baseRootRoCacheE (.fst (.snd (.fst (.var .zero))))).eval
+      (.cons (rs, s'.2) (.cons rs (.cons x (.cons s' ρ)))) := by
+    simp only [baseRootRoCacheE, AuthCoreK.liftExpr1, Expr.eval, Env.get]; rfl
+  rw [hRo, hRt]
+  refine congrArg₂ Bind.bind ?_ (funext fun _ => rfl)
+  refine congrArg₂ Bind.bind (shcrSyncRoHeadB192C_eval_eq cap _ _ _ _ _ _ rfl rfl) (funext fun _ => ?_)
+  refine congrArg₂ Bind.bind (shcrSyncRoHeadPair32C_eval_eq cap _ _ _ _ _ _ rfl rfl) (funext fun _ => rfl)
 
 private theorem shcr_hPre_of_send (S : Setup) (b : QueryBudget) (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote)
     (t : AuthQuery S) (opk : Bool) (x0 : sendQTy.denote) (hc : ∀ j, c j ≤ authSimBounds b j)

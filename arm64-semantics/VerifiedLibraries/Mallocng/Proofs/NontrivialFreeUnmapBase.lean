@@ -368,7 +368,7 @@ private theorem sepList_freeMeta_mid_append (h : BitVec 64) (mid : List (BitVec 
     ∀ (sfx : List (BitVec 64)) (k : Nat), k + sfx.length = mid.length →
       sepList (freeMetaNodeSep ((h :: (mid ++ [last])) ++ [m])) (sfx.zipIdx (k + 1)) = sepList (freeMetaNodeSep (h :: (mid ++ [last]))) (sfx.zipIdx (k + 1)) := by
   intro sfx; induction sfx with
-  | nil => intro _ _; rfl
+  | nil => intro _ _; rw [List.zipIdx_nil, sepList_nil, sepList_nil]
   | cons x xs ih =>
     intro k hlen; rw [List.zipIdx_cons, sepList_cons, sepList_cons]
     have hne : (h :: (mid ++ [last])) ≠ [] := by simp
@@ -614,7 +614,7 @@ private theorem mallocCtxUnmapSep_set (ctxAddr : BitVec 64) (st : Pure.MallocngS
       sepList (fun i => ptsTo (ctxAddr + BitVec.ofNat 64 (0x350 + i)) .full [st.unmapSeq.getD i 0#8]) l =
       sepList (fun i => ptsTo (ctxAddr + BitVec.ofNat 64 (0x350 + i)) .full [st'.unmapSeq.getD i 0#8]) l := by
     intro l hnot; induction l with
-    | nil => rfl
+    | nil => rw [sepList_nil, sepList_nil]
     | cons x xs ih =>
       have hne : idx ≠ x := fun h => hnot (h ▸ List.mem_cons_self)
       simp only [sepList_cons, show st'.unmapSeq.getD x 0#8 = st.unmapSeq.getD x 0#8 by simp [st', List.getD_eq_getElem?_getD, List.getElem?_set_ne hne],

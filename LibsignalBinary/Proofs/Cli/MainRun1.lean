@@ -264,6 +264,7 @@ theorem run_init_some_0654_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     { offset := 0x1a4, kind := .jump26, target := .sym rustDeallocSym false, addend := 0 },
     { offset := 0x1c8, kind := .call26, target := .atom rNvCs1I412x8Eqqt_13libsignal_cli7addressAtom.id 0, addend := 0 },
     { offset := 0x1f4, kind := .call26, target := .sym rustDeallocSym false, addend := 0 }] }
+#derive_code_word_tree cliRunSub0000Atom
 
 set_option maxRecDepth 100000 in
 theorem cliRunSub0000Atom_ok : checkSubCodeAtom cliRunAtom cliRunSub0000Atom 0x0000 = true := by decide

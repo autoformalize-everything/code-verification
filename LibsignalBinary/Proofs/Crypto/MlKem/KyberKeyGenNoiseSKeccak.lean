@@ -105,14 +105,29 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (shake2
 /-! ## 1. Tight Region Slice, Sub-Atoms, & Context Combinators -/
 
 private theorem kyberKeyGenNeonAtom_len : kyberKeyGenNeonAtom.bytes.length = 29396 := by
-  decide +kernel
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
 
 private def b10RegionBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon22kyber_generate_keypairKj4_Kj600_Kjc60_Kj620_Kj2_Kj80_EB8Atom 0x376c 0x03e0
 
 private theorem b10RegionBytes_eq :
-    b10RegionBytes = (kyberKeyGenNeonAtom.bytes.drop 0x376c).take 0x03e0 := by
-  decide +kernel
+    b10RegionBytes = (kyberKeyGenNeonAtom.bytes.drop 0x376c).take 0x03e0 :=
+  fast_slice_eq rfl rfl
+
+private theorem b10RegionBytes_len : b10RegionBytes.length = 0x03e0 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 
 private theorem kg_drop_take_of_region (rel len : Nat) (h : rel + len ≤ 0x03e0 := by decide) :
     (kyberKeyGenNeonAtom.bytes.drop (0x376c + rel)).take len =
@@ -120,20 +135,17 @@ private theorem kg_drop_take_of_region (rel len : Nat) (h : rel + len ≤ 0x03e0
   rw [b10RegionBytes_eq, List.drop_take, List.drop_drop, List.take_take,
       Nat.min_eq_left (by omega)]
 
-private theorem kg_getD_of_region (k : Nat) (hk : k < 0x03e0) :
-    kyberKeyGenNeonAtom.bytes.getD (0x376c + k) 0#8 = b10RegionBytes.getD k 0#8 := by
-  rw [b10RegionBytes_eq]
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk, List.getElem?_drop]
-
-private theorem kg_word32_of_region (rel : Nat) (h : rel + 4 ≤ 0x03e0 := by decide) :
-    word32OfBytesLE kyberKeyGenNeonAtom.bytes (0x376c + rel) =
-      word32OfBytesLE b10RegionBytes rel := by
-  unfold word32OfBytesLE
-  simp only [Nat.add_assoc,
-    kg_getD_of_region rel (by omega),
-    kg_getD_of_region (rel + 1) (by omega),
-    kg_getD_of_region (rel + 2) (by omega),
-    kg_getD_of_region (rel + 3) (by omega)]
+private theorem kg_call26_of_region {rel : Nat} (h : rel + 4 ≤ 0x03e0 := by decide)
+    (hw : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes rel b10RegionBytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    word32OfBytesLE kyberKeyGenNeonAtom.bytes (0x376c + rel) &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake : (b10RegionBytes.drop rel).take 4 = (kyberKeyGenNeonAtom.bytes.drop (0x376c + rel)).take 4 :=
+    (kg_drop_take_of_region rel 4 h).symm
+  have hword : ∀ (xs : List (BitVec 8)) (k : Nat),
+      word32OfBytesLE xs k = word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hword kyberKeyGenNeonAtom.bytes (0x376c + rel), ← htake, ← hword b10RegionBytes rel,
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact hw
 
 private def sPrf01Bytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon22kyber_generate_keypairKj4_Kj600_Kjc60_Kj620_Kj2_Kj80_EB8Atom 0x376c 0x0118
@@ -141,7 +153,7 @@ private def sPrf01Bytes : List (BitVec 8) :=
 private theorem sPrf01Bytes_eq :
     sPrf01Bytes = (kyberKeyGenNeonAtom.bytes.drop 0x376c).take 0x0118 := by
   rw [show (0x376c : Nat) = 0x376c + 0 from rfl, kg_drop_take_of_region 0 0x0118 (by decide)]
-  decide +kernel
+  exact fast_slice_eq rfl rfl
 
 private theorem sPrf01_sub (pl : LinkPlacement) :
     CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
@@ -157,7 +169,7 @@ private theorem sPrf23Bytes_eq :
     sPrf23Bytes = (kyberKeyGenNeonAtom.bytes.drop 0x3888).take 0x0030 := by
   rw [show (0x3888 : Nat) = 0x376c + 0x011c from rfl,
       kg_drop_take_of_region 0x011c 0x0030 (by decide)]
-  decide +kernel
+  exact fast_slice_eq rfl rfl
 
 private theorem sPrf23_sub (pl : LinkPlacement) :
     CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
@@ -173,7 +185,7 @@ private theorem sRoBytes_eq :
     sRoBytes = (kyberKeyGenNeonAtom.bytes.drop 0x38bc).take 0x0290 := by
   rw [show (0x38bc : Nat) = 0x376c + 0x0150 from rfl,
       kg_drop_take_of_region 0x0150 0x0290 (by decide)]
-  decide +kernel
+  exact fast_slice_eq rfl rfl
 
 private def sRoRelocs : List RelocSite :=
   slice_atom_relocs% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon22kyber_generate_keypairKj4_Kj600_Kjc60_Kj620_Kj2_Kj80_EB8Atom 0x38bc 0x0290
@@ -188,14 +200,12 @@ private theorem sRo_sub (pl : LinkPlacement) :
     (by decide) (by decide) (by decide) (by decide)
 
 private theorem hw_0x3884 :
-    word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3884 &&& 0xfc000000#32 = 0x94000000#32 := by
-  rw [show (0x3884 : Nat) = 0x376c + 0x0118 from rfl, kg_word32_of_region 0x0118 (by decide)]
-  decide +kernel
+    word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3884 &&& 0xfc000000#32 = 0x94000000#32 :=
+  kg_call26_of_region (rel := 0x0118)
 
 private theorem hw_0x38b8 :
-    word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x38b8 &&& 0xfc000000#32 = 0x94000000#32 := by
-  rw [show (0x38b8 : Nat) = 0x376c + 0x014c from rfl, kg_word32_of_region 0x014c (by decide)]
-  decide +kernel
+    word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x38b8 &&& 0xfc000000#32 = 0x94000000#32 :=
+  kg_call26_of_region (rel := 0x014c)
 
 private theorem kg_sp_off_bnd {sp : BitVec 64} {off len : Nat}
     (hsp_hi : sp.toNat + 0x6400 ≤ 2 ^ 64)
@@ -592,6 +602,45 @@ private theorem step_s_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       (by dsimp [csRegs]; reg_eq hr2))
   sep_cancel
 
+private theorem reaches_uninit16_to_vec {onExit : ProcessOutcome → Prop} {pc addr : BitVec 64}
+    {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ v : BitVec 128, Reaches onExit pc (ptsTo addr .full (leBytes128 v) ∗ P) post) :
+    Reaches onExit pc (ptsToUninit addr 16 ∗ P) post :=
+  AtomSep.Reaches.materialize_uninit addr 16 fun bs hbs => by
+    have hle : leBytes128 (word128OfBytesLE bs 0) = bs := by
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+          List.take_of_length_le (Nat.le_of_eq hbs)]
+    simpa only [hle] using h (word128OfBytesLE bs 0)
+
+private def vec16N (sp : BitVec 64) (off : Nat) (f : Nat → BitVec 128) : Nat → SepProp
+  | 0 => AtomSep.emp
+  | n + 1 => ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 (f 0)) ∗
+             vec16N sp (off + 16) (fun k => f (k + 1)) n
+
+private theorem reaches_ptsToUninit_to_vec16N {onExit : ProcessOutcome → Prop} {pc sp : BitVec 64}
+    {off n : Nat} {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ f : Nat → BitVec 128, Reaches onExit pc (vec16N sp off f n ∗ P) post)
+    (hb : 16 * n ≤ 2 ^ 64 := by decide) :
+    Reaches onExit pc (ptsToUninit (sp + BitVec.ofNat 64 off) (16 * n) ∗ P) post := by
+  induction n generalizing off P with
+  | zero =>
+    simpa only [Nat.mul_zero, AtomSep.ptsToUninit_zero, vec16N] using h (fun _ => 0#128)
+  | succ m ih =>
+    have hsplit : ptsToUninit (sp + BitVec.ofNat 64 off) (16 * (m + 1)) =
+        (ptsToUninit (sp + BitVec.ofNat 64 off) 16 ∗
+         ptsToUninit (sp + BitVec.ofNat 64 (off + 16)) (16 * m)) := by
+      rw [show 16 * (m + 1) = 16 + 16 * m by omega, AtomSep.ptsToUninit_add (by omega),
+          BitVec.add_assoc, ← BitVec.ofNat_add]
+    rw [hsplit]
+    refine Reaches.mono_pre (by rw [AtomSep.sepConj_assoc]; exact Entails.refl _)
+      (reaches_uninit16_to_vec fun v =>
+        Reaches.mono_pre (by sep_perm)
+          (ih (off := off + 16) (P := ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 v) ∗ P)
+            (fun f =>
+              Reaches.mono_pre (by dsimp only [vec16N]; sep_perm)
+                (h (fun k => match k with | 0 => v | k' + 1 => f k')))
+            (by omega)))
+
 set_option maxHeartbeats 400000 in
 private theorem step_s_rodata {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (rb : MachineRegs) {sp : BitVec 64} {prf0 prf1 prf2 prf3 : List (BitVec 8)}
@@ -627,14 +676,21 @@ private theorem step_s_rodata {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       cases rb; simp_all]
   refine with_kg_subAtomRel (idx := 9103) (start := 0x38bc) (len := 0x0290) (endOff := 0x3b4c)
     (sRo_sub pl) (cbdRoAB_shiftPlSub pl) (by decide) fun exitSub => ?_
-  rw [ptsToUninit_eq_uninitSlots16 sp 0x0660 2 (by decide),
-      ptsToUninit_eq_uninitSlots16 sp 0x07f0 22 (by decide),
-      ptsToUninit_eq_uninitSlots16 sp 0x5250 32 (by decide),
-      oct_128_ptsTo sp 0x0950 .full hp3,
+  rw [show (0x0020 : Nat) = 16 * 2 from rfl,
+      show (0x0160 : Nat) = 16 * 22 from rfl,
+      show (0x0200 : Nat) = 16 * 32 from rfl]
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _)
+    (reaches_ptsToUninit_to_vec16N (off := 0x0660) (n := 2) fun f0 =>
+      Reaches.mono_pre (by sep_frame; exact Entails.refl _)
+        (reaches_ptsToUninit_to_vec16N (off := 0x07f0) (n := 22) fun f1 =>
+          Reaches.mono_pre (by sep_frame; exact Entails.refl _)
+            (reaches_ptsToUninit_to_vec16N (off := 0x5250) (n := 32) fun f2 => ?_)))
+  rw [oct_128_ptsTo sp 0x0950 .full hp3,
       oct_128_ptsTo sp 0x5ab0 .full hp0,
       oct_128_ptsTo sp 0x5b30 .full hp1,
       oct_128_ptsTo sp 0x61d0 .full hp2]
-  dsimp only [uninitSlots16, KyberKeyGenCbdRoCtxA, KyberKeyGenCbdRoCtxB]
+  dsimp only [vec16N, AtomSep.sepConj_emp, Nat.reduceAdd, BitVec.ofNat_eq_ofNat,
+    KyberKeyGenCbdRoCtxA, KyberKeyGenCbdRoCtxB]
   decaps_fast_steps to 0x0290
   refine exitSub _ _ (by sep_cancel; exact Entails.refl _) ?_
   obtain ⟨h2ad0, h2ac0, h2ab0, h2aa0, h2a90, h2a80, h2a70, h2a60, h2a50, h2a40, h2a30, h2a20,

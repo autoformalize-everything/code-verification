@@ -65,7 +65,7 @@ def subAtomsLoaded (pl2 : LinkPlacement) (dstParentId : AtomId) :
     CodeAtomLoaded sub (shiftAtomPl pl2 dstParentId sub.id startOff) ∗
       subAtomsLoaded pl2 dstParentId rest
 
-def subAtomWindowChecksOk (parent : CodeAtom) (pl1 pl2 : LinkPlacement)
+noncomputable def subAtomWindowChecksOk (parent : CodeAtom) (pl1 pl2 : LinkPlacement)
     (dstParentId : AtomId) (wins : List (Nat × CodeAtom)) : Bool :=
   wins.all fun (startOff, sub) =>
     let raw := carveSubAtom parent "__raw_sub" startOff sub.bytes.length

@@ -77,6 +77,29 @@ open _root_.CryptoGames.SM.Engine (HM Policy SMEngineInv SMVRInv abortE challE c
   run_liftH_bind transmitE transmitE_inv vRecv vRecvStep1 vRecv_eq_bind
   vSend vSendStep1 vSend_eq_bind vpTblEnc)
 
+private theorem implEDFShiftedPaperGen_withReveal_eq
+    {ι : Type} {tspec : OracleSpec.{0, 0} ι}
+    {Γ' T' Sig' SS' RS' M' CCoins' E' HS' Γv' Sv' SSv' RSv' : Type}
+    [DecidableEq T'] [DecidableEq M'] [DecidableEq E'] [Inhabited E']
+    (b1 : Bool) (l : ℕ)
+    (hk : CryptoGames.SM.Engine.Hooks tspec HS' Γ' T' Sig' SS' RS' M' E' CCoins' Γv' Sv' SSv' RSv')
+    (rev' : CryptoGames.SM.Engine.Ctx Γv' T' Sv' SSv' RSv' M' E' → CryptoGames.Party →
+      VP Γv' T' Sv' SSv' RSv' → HM tspec HS' (Option (PartyState Γ' T' Sig' SS' RS')))
+    (Δ qep maxSkip tStar : ℕ) (cfg : Config M') (π : Policy)
+    (es : EState (VP Γv' T' Sv' SSv' RSv') M' (Header T' × E') HS')
+    (q : (CryptoGames.SM.specDF (PartyState Γ' T' Sig' SS' RS') M' CCoins' (Header T' × E')).Domain)
+    (hRev : ∀ P, (corrEShiftedPaper l { hk with reveal := rev' } π P).run es =
+      (corrEShiftedPaper l hk π P).run es) :
+    (implEDFShiftedPaperGen b1 l { hk with reveal := rev' } Δ qep maxSkip tStar cfg π (.inr q)).run es =
+      (implEDFShiftedPaperGen b1 l hk Δ qep maxSkip tStar cfg π (.inr q)).run es := by
+  rcases q with (((((arg | arg) | arg) | arg) | P) | arg)
+  · rfl
+  · rfl
+  · rfl
+  · cases b1 <;> rfl
+  · exact hRev P
+  · cases b1 <;> rfl
+
 private theorem implEDFShiftedPaper_hooksFSMultiL_eq (b1 : Bool)
     (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR RSt I K) (fs : FSAEADScheme K SS RS (Header T) M E)
     (L l Δ qep maxSkip tStar : ℕ) (cfg : Config M) (π : Policy) (Δcka : ℕ) (mo : Mode) (gMain la : Bool)
@@ -87,46 +110,41 @@ private theorem implEDFShiftedPaper_hooksFSMultiL_eq (b1 : Bool)
       (.inr q)).run es =
       (implEDFShiftedPaperGen b1 l (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep maxSkip tStar cfg π
         (.inr q)).run es := by
-  rcases q with (((((arg | arg) | arg) | arg) | P) | arg)
-  · rfl
-  · rfl
-  · rfl
-  · cases b1 <;> rfl
-  · change (corrEShiftedPaper l (hooksFSMultiL cka prng fs L Δcka mo gMain la) π P).run es =
-      (corrEShiftedPaper l (hooksFSMulti cka prng fs Δcka mo gMain la) π P).run es
-    unfold corrEShiftedPaper
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    split_ifs <;> try rfl
-    simp only [run_liftH_bind]
-    congr 1
-    unfold hooksFSMultiL hooksFSMulti
-    dsimp only
-    rcases (es.g.st P).vS with _ | (ss | sIdx)
-    · simp only [pure_bind]
-      split_ifs
+  refine implEDFShiftedPaperGen_withReveal_eq b1 l (hooksFSMulti cka prng fs Δcka mo gMain la)
+    (hooksFSMultiL cka prng fs L Δcka mo gMain la).reveal
+    Δ qep maxSkip tStar cfg π es q fun P => ?_
+  unfold corrEShiftedPaper
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  split_ifs <;> try rfl
+  simp only [run_liftH_bind]
+  congr 1
+  unfold hooksFSMultiL hooksFSMulti
+  dsimp only
+  rcases (es.g.st P).vS with _ | (ss | sIdx)
+  · simp only [pure_bind]
+    split_ifs
+    · rfl
+    · simp only [StateT.run_pure]
+      exact congrArg (fun f => pure (some (realParty (es.g.st P) (es.g.st P).γ (es.g.st P).root none f),
+        es.h)) (by funext t; by_cases ht : t < L <;> simp [ht, Nat.le_of_not_lt, hVR])
+  · simp only [pure_bind]
+    split_ifs
+    · rfl
+    · simp only [StateT.run_pure]
+      exact congrArg (fun f => pure (some (realParty (es.g.st P) (es.g.st P).γ (es.g.st P).root (some ss) f),
+        es.h)) (by funext t; by_cases ht : t < L <;> simp [ht, Nat.le_of_not_lt, hVR])
+  · by_cases hla : la = true
+    · simp [hla]
+    · simp only [hla, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
+      refine bind_congr fun ⟨ans, s₁⟩ => ?_
+      rcases ans with _ | ss
       · rfl
-      · simp only [StateT.run_pure]
-        exact congrArg (fun f => pure (some (realParty (es.g.st P) (es.g.st P).γ (es.g.st P).root none f),
-          es.h)) (by funext t; by_cases ht : t < L <;> simp [ht, Nat.le_of_not_lt, hVR])
-    · simp only [pure_bind]
+      simp only [StateT.run_bind, StateT.run_modify, pure_bind]
       split_ifs
       · rfl
       · simp only [StateT.run_pure]
         exact congrArg (fun f => pure (some (realParty (es.g.st P) (es.g.st P).γ (es.g.st P).root (some ss) f),
-          es.h)) (by funext t; by_cases ht : t < L <;> simp [ht, Nat.le_of_not_lt, hVR])
-    · by_cases hla : la = true
-      · simp [hla]
-      · simp only [hla, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-        refine bind_congr fun ⟨ans, s₁⟩ => ?_
-        rcases ans with _ | ss
-        · rfl
-        simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-        split_ifs
-        · rfl
-        · simp only [StateT.run_pure]
-          exact congrArg (fun f => pure (some (realParty (es.g.st P) (es.g.st P).γ (es.g.st P).root (some ss) f),
-            _)) (by funext t; by_cases ht : t < L <;> simp [ht, Nat.le_of_not_lt, hVR])
-  · cases b1 <;> rfl
+          _)) (by funext t; by_cases ht : t < L <;> simp [ht, Nat.le_of_not_lt, hVR])
 
 private def bookTransLen {T' E' : Type} (book : ℕ → Option (FSMultiBook T' E')) (sIdx : ℕ) : ℕ :=
   match book sIdx with | some bk => bk.fsTrans.length | none => 0
@@ -1065,7 +1083,6 @@ theorem simulateQ_implECDFShiftedPaper_fsMulti_eq (b1 : Bool)
         E)) hsE) <$>
         (implEDFShiftedPaperGen b1 l
         (hooksFSMulti cka prng fs Δcka mo gMain la) Δ qep fs.maxSkip tStar mo'.cfg mo'.policy (.inr t)).run es := by
-        change _ = _
         dsimp only [vpE] at hStepL
         simp only [handlerImpl, StateT.run_mk, prngSMCodecDF, ← hStepL, map_eq_bind_pure_comp, Function.comp_def]
       rw [hStep, bind_map_left, map_bind]

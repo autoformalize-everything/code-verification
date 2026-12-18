@@ -2119,7 +2119,6 @@ theorem prngChalBnd_4200000 (hw0 : 0 < w) (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (fun p => (hPt p).trans (by decide))).ok g x).trans
     (by dsimp only [prngChalBnd_of_opCap, ckaPrngAnsCap]; omega)
 
-set_option maxRecDepth 100000 in
 /-- Complete `PrngOpCerts` instance under `sessOpAnsCap` from `hSlot`. -/
 theorem prngOpCerts_opCap (hw0 : 0 < w) (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
@@ -2133,32 +2132,55 @@ theorem prngOpCerts_opCap (hw0 : 0 < w) (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
   let pa := primAnsOk_prng_opCap (ℓ := ℓ) (capChal := ckaPrngAnsCap) C K Dh encPt encT decT lam hw0
   let qb := primQueryBnd_prng_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) hw0 hw64 hw192 hfin hPt768
+  have hqb : qb.qPtEnc = 3164048 + w ∧ qb.qHmac1 = 3114048 + w ∧ qb.qDerive = 3144048 + w ∧
+      qb.qAesEnc = 54812 * ℓ + 49234768 + w ∧ qb.qSigEncBase = 54036 * ℓ + 49314768 + w ∧
+      qb.qSigEncSlope = 873 ∧ qb.qMacBase = 3164048 + w ∧ qb.qMacSlope = 873 ∧
+      qb.qAesDecBase = 54036 * ℓ + 49234768 + w ∧ qb.qAesDecSlope = 873 ∧
+      qb.qPtBase = 3089048 + w ∧ qb.qPtLam = 3089048 + w ∧ qb.qPtDh = 3189048 + w ∧
+      qb.qExtractPrf = 3189048 + w ∧ qb.qRootExpand = 3114048 + w ∧
+      qb.qPtEq = 3239048 + w ∧ qb.qSamplePt = 3089048 + w :=
+    Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap.primQueryBnd_opCap_eqs
+      (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      _ hw0 _ hw64 hw192 hfin hPt768
+  obtain ⟨hqPtEnc, hqHmac1, hqDerive, hqAesEnc, hqSigEncBase, hqSigEncSlope, hqMacBase,
+    hqMacSlope, hqAesDecBase, hqAesDecSlope, hqPtBase, hqPtLam, hqPtDh, hqExtractPrf,
+    hqRootExpand, hqPtEq, _⟩ := hqb
   have hbc : sessOpByteCap ℓ = 2 * ℓ + 1820 := sessOpByteCap_eq ℓ
   have hdivM : (prngPqB ℓ + prngAddrB ℓ) / w ≤ (prngPqB ℓ + prngAddrB ℓ) / 64 :=
     Nat.div_le_div_left hw64 (by decide)
   have hdivE : sessOpByteCap ℓ / w ≤ sessOpByteCap ℓ / 64 := Nat.div_le_div_left hw64 (by decide)
   refine
     { hw64 := hw64, hWSamp := le_rfl, hWq := prngChalBnd_4200000 hw0 hw64 hw192 hPt hfin
-      ckaInitA := (ckaInitAExpr_ok hw64 hPt768 qb _) <~ (by dsimp only [qb]; qb_omega)
+      ckaInitA := (ckaInitAExpr_ok hw64 hPt768 qb _) <~
+        (by rw [hqPtBase, hqPtDh]; clear * - hw192; omega)
       ckaInitB := ckaInitBExpr_ok _
-      ckaSend := (ckaSendExpr_ok hw64 hPt768 qb _) <~ (by dsimp only [qb]; qb_omega)
-      ckaReceive := (ckaRecvExpr_ok hw64 hPt768 qb _) <~ (by dsimp only [qb]; qb_omega)
-      prngUp := (prngUpExpr_ok hw64 qb _) <~ (by dsimp only [qb]; qb_omega)
+      ckaSend := (ckaSendExpr_ok hw64 hPt768 qb _) <~
+        (by rw [hqPtBase, hqPtDh]; clear * - hw192; omega)
+      ckaReceive := (ckaRecvExpr_ok hw64 hPt768 qb _) <~
+        (by rw [hqPtBase, hqPtDh]; clear * - hw192; omega)
+      prngUp := (prngUpExpr_ok hw64 qb _) <~
+        (by rw [hqExtractPrf, hqRootExpand]; clear * - hw192; omega)
       fsInitSender := fsInitSendExpr_ok hw64 _, fsInitReceiver := fsInitRecvExpr_ok hw64 _
-      eqT := (eqPtExpr_ok qb _) <~ (by dsimp only [qb]; qb_omega)
-      eqI := (eqPtExpr_ok qb _) <~ (by dsimp only [qb]; qb_omega)
-      lamI := (lamIExpr_ok hw64 hPt768 qb _) <~ (by dsimp only [qb]; qb_omega)
+      eqT := (eqPtExpr_ok qb _) <~ (by rw [hqPtEq]; clear * - hw192; omega)
+      eqI := (eqPtExpr_ok qb _) <~ (by rw [hqPtEq]; clear * - hw192; omega)
+      lamI := (lamIExpr_ok hw64 hPt768 qb _) <~ (by rw [hqPtLam]; clear * - hw192; omega)
       fsSend := (fsSendExpr_ok hw64 qb pa (fun _ h => h.1.1) (fun _ h => h.1.2) hHeads.1).conseq
         (fun _ h => h) (fun _ _ _ h => ⟨h.1, h.2.1, h.2.2⟩)
-        (by dsimp only [prngBfsSendOpCap, shiftedBfsSendOpCap, qb]; rw [hbc]; qb_omega)
+        (by
+          dsimp only [prngBfsSendOpCap, shiftedBfsSendOpCap]
+          rw [hbc, hqHmac1, hqDerive, hqAesEnc, hqPtEnc, hqSigEncSlope, hqSigEncBase]
+          clear * - hw192; omega)
       fsReceive := ckaOpMacro_fsReceive_ok hw64 idOf qb B0 B (prngSerB ℓ n) (prngBfsRecvOpCap ℓ w n)
         hB0 hB hHeads.2.1 (fun _ h => h) (fun _ _ _ _ _ _ h1 h2 h3 h4 h5 h6 => ⟨h1, h2, h3, h4, h5, h6⟩)
         (fun _ _ => trivial)
-        (by dsimp only [prngBfsRecvOpCap, shiftedBfsRecvOpCap, qb]; qb_omega)
+        (by
+          dsimp only [prngBfsRecvOpCap, shiftedBfsRecvOpCap]
+          rw [hqMacSlope, hqAesDecSlope, hqHmac1, hqDerive, hqPtEnc, hqMacBase, hqAesDecBase]
+          clear * - hw64 hw192; omega)
       eqM := (eqMExpr_ok hw64 qb (fun ρ h => h.1) hHeads.2.2.1) <~
-        (by dsimp only [prngBeqMOpCap, prngPqB, prngAddrB, sessSendMaxF8] at hdivM ⊢; omega)
+        (by dsimp only [prngBeqMOpCap, prngPqB, prngAddrB, sessSendMaxF8] at hdivM ⊢; clear * - hdivM; omega)
       eqE := (eqEExpr_ok hw64 qb (fun ρ h => h.1) hHeads.2.2.2) <~
-        (by rw [hbc] at hdivE ⊢; dsimp only [prngBeqEOpCap]; omega)
+        (by rw [hbc] at hdivE ⊢; dsimp only [prngBeqEOpCap]; clear * - hdivE; omega)
       defaultE := defaultEExpr_ok hw64 qb _ }
 
 end ConcreteOpCapAndWitnesses

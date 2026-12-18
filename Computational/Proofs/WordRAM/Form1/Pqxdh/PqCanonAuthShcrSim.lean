@@ -512,48 +512,1068 @@ private theorem eval_shcrFin_short (S : Setup) (F : AuthKindFuels) :
       (.cons stW (.cons BoolAbs.top (.cons (b32, b1568) .nil))) (shcrKindFinishC S F)) = true := by
   krfl
 
+section PqEvalDirect
+open _root_.SignalPqxdh.LegacyCosted (PSamp PTag)
+open Computational.Proofs.SignalPqxdh.AtomicLift (embedVar)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeArms (compLitsLeBI exprLitsLeB)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeComp (RIfHooks)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeDomain (pqOpEval)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.PqAuthRegimeExpr (evalExprR exprLoopCaps popTag)
+
+private def exprLoopCapsPq : ∀ {Γ t}, Expr pqxdhOps Γ t → List ℕ
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => []
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
+  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .op _ a
+  | _, _, .len a | _, _, .tconst a => exprLoopCapsPq a
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
+  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b =>
+      exprLoopCapsPq a ++ exprLoopCapsPq b
+  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .tset c a b =>
+      exprLoopCapsPq c ++ exprLoopCapsPq a ++ exprLoopCapsPq b
+  | _, _, .appendL K a b | _, _, .findB K a b | _, _, .anyB K a b | _, _, .mapB K a b =>
+      K :: (exprLoopCapsPq a ++ exprLoopCapsPq b)
+  | _, _, .foldrB K l z f => K :: (exprLoopCapsPq l ++ exprLoopCapsPq z ++ exprLoopCapsPq f)
+
+private theorem exprLoopCaps_mapOpExpr {Γ} : (o : pqxdhOps.Op) →
+    (e' : Expr pqAtomicOps Γ (embedTy (pqxdhOps.dom o))) →
+    exprLoopCaps (Computational.Proofs.SignalPqxdh.AtomicLift.mapOpExpr o e') = exprLoopCaps e'
+  | .inl (.lit _ _), _ | .inl (.cat _ _), _ | .inl (.cons _ _), _ | .inl (.widen _ _), _
+  | .inl (.takeK _ _), _ | .inl (.take _), _ | .inl (.drop _), _ | .inl (.len _), _
+  | .inl (.eq _ _), _ | .inl .varint, _ | .inr (.lit _), _ | .inr .ofNat, _
+  | .inr .toNat, _ | .inr .eq, _ => rfl
+
+private theorem exprLoopCaps_mapExpr : ∀ {Γ t} (e : Expr pqxdhOps Γ t),
+    exprLoopCaps (mapExpr e) = exprLoopCapsPq e
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
+  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
+      exprLoopCaps_mapExpr a
+  | _, _, .op o a => (exprLoopCaps_mapOpExpr o (mapExpr a)).trans (exprLoopCaps_mapExpr a)
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
+  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b => by
+      simp only [mapExpr, exprLoopCaps, exprLoopCapsPq, exprLoopCaps_mapExpr a, exprLoopCaps_mapExpr b]
+  | _, _, .appendL _ a b | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => by
+      simp only [mapExpr, exprLoopCaps, exprLoopCapsPq, exprLoopCaps_mapExpr a, exprLoopCaps_mapExpr b]
+  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .tset c a b
+  | _, _, .foldrB _ c a b => by
+      simp only [mapExpr, exprLoopCaps, exprLoopCapsPq, exprLoopCaps_mapExpr c,
+        exprLoopCaps_mapExpr a, exprLoopCaps_mapExpr b]
+
+private def compLoopCapsPrim : ∀ {Γ t}, Comp pqxdhOps pqPrimIface Γ t → List ℕ
+  | _, _, .ret e | _, _, .query _ e => exprLoopCapsPq e
+  | _, _, .sample _ _ => []
+  | _, _, .bind c k => compLoopCapsPrim c ++ compLoopCapsPrim k
+  | _, _, .ite e c d | _, _, .caseOpt e c d | _, _, .caseSum e c d =>
+      exprLoopCapsPq e ++ compLoopCapsPrim c ++ compLoopCapsPrim d
+  | _, _, .iter K e bd | _, _, .findM K e bd | _, _, .anyM K e bd | _, _, .mapM K e bd =>
+      K :: (exprLoopCapsPq e ++ compLoopCapsPrim bd)
+  | _, _, .consumeFirstM K l p mk => K :: (exprLoopCapsPq l ++ compLoopCapsPrim p ++ exprLoopCapsPq mk)
+  | _, _, .foldM K l z f => K :: (exprLoopCapsPq l ++ exprLoopCapsPq z ++ compLoopCapsPrim f)
+
+private theorem compLoopCaps_mapPrim : ∀ {Γ t} (c : Comp pqxdhOps pqPrimIface Γ t),
+    compLoopCaps pqAuthPrimIface (mapComp tlAuthPrim c) = compLoopCapsPrim c
+  | _, _, .ret e => exprLoopCaps_mapExpr e
+  | _, _, .sample s _ => by cases s <;> rfl
+  | _, _, .query g e => by cases g <;> exact exprLoopCaps_mapExpr e
+  | _, _, .bind c k => by
+      simp only [mapComp, compLoopCaps, compLoopCapsPrim, compLoopCaps_mapPrim c, compLoopCaps_mapPrim k]
+  | _, _, .ite e c d | _, _, .caseOpt e c d | _, _, .caseSum e c d => by
+      simp only [mapComp, compLoopCaps, compLoopCapsPrim, exprLoopCaps_mapExpr e,
+        compLoopCaps_mapPrim c, compLoopCaps_mapPrim d]
+  | _, _, .iter _ e bd | _, _, .findM _ e bd | _, _, .anyM _ e bd | _, _, .mapM _ e bd => by
+      simp only [mapComp, compLoopCaps, compLoopCapsPrim, exprLoopCaps_mapExpr e, compLoopCaps_mapPrim bd]
+  | _, _, .consumeFirstM _ l p mk => by
+      simp only [mapComp, compLoopCaps, compLoopCapsPrim, exprLoopCaps_mapExpr l,
+        compLoopCaps_mapPrim p, exprLoopCaps_mapExpr mk]
+  | _, _, .foldM _ l z f => by
+      simp only [mapComp, compLoopCaps, compLoopCapsPrim, exprLoopCaps_mapExpr l,
+        exprLoopCaps_mapExpr z, compLoopCaps_mapPrim f]
+
+private def exprLitsLeBPq (B : ℕ) : ∀ {Γ t}, Expr pqxdhOps Γ t → Bool
+  | _, _, .nat n => decide (n ≤ B)
+  | _, _, .mulK k a => decide (k ≤ 1024) && exprLitsLeBPq B a
+  | _, _, .divK k a | _, _, .modK k a => decide (k ≤ B) && exprLitsLeBPq B a
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .none | _, _, .nil => true
+  | _, _, .not a | _, _, .some a | _, _, .inl a | _, _, .inr a | _, _, .fst a | _, _, .snd a
+  | _, _, .len a | _, _, .op _ a | _, _, .tconst a => exprLitsLeBPq B a
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
+  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b
+  | _, _, .appendL _ a b | _, _, .findB _ a b | _, _, .anyB _ a b
+  | _, _, .mapB _ a b => exprLitsLeBPq B a && exprLitsLeBPq B b
+  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .tset c a b
+  | _, _, .foldrB _ c a b => exprLitsLeBPq B c && exprLitsLeBPq B a && exprLitsLeBPq B b
+
+private theorem exprLitsLeB_mapOpExpr (B : ℕ) {Γ} : (o : pqxdhOps.Op) →
+    (e' : Expr pqAtomicOps Γ (embedTy (pqxdhOps.dom o))) →
+    exprLitsLeB B (Computational.Proofs.SignalPqxdh.AtomicLift.mapOpExpr o e') = exprLitsLeB B e'
+  | .inl (.lit _ _), _ | .inl (.cat _ _), _ | .inl (.cons _ _), _ | .inl (.widen _ _), _
+  | .inl (.takeK _ _), _ | .inl (.take _), _ | .inl (.drop _), _ | .inl (.len _), _
+  | .inl (.eq _ _), _ | .inl .varint, _ | .inr (.lit _), _ | .inr .ofNat, _
+  | .inr .toNat, _ | .inr .eq, _ => rfl
+
+private theorem exprLitsLeB_mapExpr (B : ℕ) : ∀ {Γ t} (e : Expr pqxdhOps Γ t),
+    exprLitsLeB B (mapExpr e) = exprLitsLeBPq B e
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
+  | _, _, .not a | _, _, .some a | _, _, .inl a | _, _, .inr a | _, _, .fst a | _, _, .snd a
+  | _, _, .len a | _, _, .tconst a => exprLitsLeB_mapExpr B a
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
+      simp only [mapExpr, exprLitsLeB, exprLitsLeBPq, exprLitsLeB_mapExpr B a]
+  | _, _, .op o a => (exprLitsLeB_mapOpExpr B o (mapExpr a)).trans (exprLitsLeB_mapExpr B a)
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
+  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b
+  | _, _, .appendL _ a b | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => by
+      simp only [mapExpr, exprLitsLeB, exprLitsLeBPq, exprLitsLeB_mapExpr B a, exprLitsLeB_mapExpr B b]
+  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .tset c a b
+  | _, _, .foldrB _ c a b => by
+      simp only [mapExpr, exprLitsLeB, exprLitsLeBPq, exprLitsLeB_mapExpr B c,
+        exprLitsLeB_mapExpr B a, exprLitsLeB_mapExpr B b]
+
+private def compLitsLeBPrim (B : ℕ) : ∀ {Γ t}, Comp pqxdhOps pqPrimIface Γ t → Bool
+  | _, _, .ret e | _, _, .query _ e => exprLitsLeBPq B e
+  | _, _, .sample s _ => match s with | .index n => decide (n ≤ B) | _ => true
+  | _, _, .bind c k => compLitsLeBPrim B c && compLitsLeBPrim B k
+  | _, _, .ite e c d | _, _, .caseOpt e c d | _, _, .caseSum e c d =>
+      exprLitsLeBPq B e && compLitsLeBPrim B c && compLitsLeBPrim B d
+  | _, _, .iter _ e bd | _, _, .findM _ e bd | _, _, .anyM _ e bd | _, _, .mapM _ e bd =>
+      exprLitsLeBPq B e && compLitsLeBPrim B bd
+  | _, _, .consumeFirstM _ l p mk => exprLitsLeBPq B l && compLitsLeBPrim B p && exprLitsLeBPq B mk
+  | _, _, .foldM _ l z f => exprLitsLeBPq B l && exprLitsLeBPq B z && compLitsLeBPrim B f
+
+private theorem compLitsLeB_mapPrim (B : ℕ) : ∀ {Γ t} (c : Comp pqxdhOps pqPrimIface Γ t),
+    compLitsLeB B (mapComp tlAuthPrim c) = compLitsLeBPrim B c
+  | _, _, .ret e => exprLitsLeB_mapExpr B e
+  | _, _, .sample s _ => by cases s with | index n => exact Bool.and_true (decide (n ≤ B)) | _ => rfl
+  | _, _, .query g e => by cases g <;> exact exprLitsLeB_mapExpr B e
+  | _, _, .bind c k => by
+      simp only [compLitsLeB, mapComp, compLitsLeBI, compLitsLeBPrim,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim c) = compLitsLeBPrim B c from compLitsLeB_mapPrim B c,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim k) = compLitsLeBPrim B k from compLitsLeB_mapPrim B k]
+  | _, _, .ite e c d | _, _, .caseOpt e c d | _, _, .caseSum e c d => by
+      simp only [compLitsLeB, mapComp, compLitsLeBI, compLitsLeBPrim, exprLitsLeB_mapExpr B e,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim c) = compLitsLeBPrim B c from compLitsLeB_mapPrim B c,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim d) = compLitsLeBPrim B d from compLitsLeB_mapPrim B d]
+  | _, _, .iter _ e bd | _, _, .findM _ e bd | _, _, .anyM _ e bd | _, _, .mapM _ e bd => by
+      simp only [compLitsLeB, mapComp, compLitsLeBI, compLitsLeBPrim, exprLitsLeB_mapExpr B e,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim bd) = compLitsLeBPrim B bd from compLitsLeB_mapPrim B bd]
+  | _, _, .consumeFirstM _ l p mk => by
+      simp only [compLitsLeB, mapComp, compLitsLeBI, compLitsLeBPrim, exprLitsLeB_mapExpr B l,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim p) = compLitsLeBPrim B p from compLitsLeB_mapPrim B p,
+        exprLitsLeB_mapExpr B mk]
+  | _, _, .foldM _ l z f => by
+      simp only [compLitsLeB, mapComp, compLitsLeBI, compLitsLeBPrim, exprLitsLeB_mapExpr B l,
+        exprLitsLeB_mapExpr B z,
+        show compLitsLeBI pqAuthPrimIface rfl B (mapComp tlAuthPrim f) = compLitsLeBPrim B f from compLitsLeB_mapPrim B f]
+
+private inductive REnvP : List (Ty pqSig) → Type
+  | nil : REnvP []
+  | cons {t Γ} : RShp (embedTy t) → REnvP Γ → REnvP (t :: Γ)
+
+private def REnvP.get : ∀ {Γ t}, REnvP Γ → Var Γ t → RShp (embedTy t)
+  | _, _, .cons a _, .zero => a
+  | _, _, .cons _ ε, .succ v => ε.get v
+
+private def REnvP.toREnv : ∀ {Γ}, REnvP Γ → REnv (embedCtx Γ)
+  | _, .nil => .nil
+  | _, .cons a ε => .cons a ε.toREnv
+
+private def REnvP.noI : ∀ {Γ}, REnvP Γ → Bool
+  | _, .nil => true
+  | t :: _, .cons a ε => RShp.le (embedTy t) a (RShp.collapseI (.const 0) (embedTy t) a) && ε.noI
+
+private theorem REnvP.get_toREnv : ∀ {Γ t} (ε : REnvP Γ) (v : Var Γ t),
+    ε.toREnv.get (embedVar v) = ε.get v
+  | _, _, .cons _ _, .zero => rfl
+  | _, _, .cons _ ε, .succ v => REnvP.get_toREnv ε v
+
+private theorem REnvP.noI_toREnv : ∀ {Γ} (ε : REnvP Γ), ε.toREnv.noI = ε.noI
+  | _, .nil => rfl
+  | _ :: _, .cons a ε => by simp only [REnvP.toREnv, REnv.noI, REnvP.noI, REnvP.noI_toREnv ε]
+
+private def evalPqOp (o : pqxdhOps.Op) (sa : RShp (embedTy (pqxdhOps.dom o))) :
+    Option (RShp (embedTy (pqxdhOps.cod o)) × WorkP) :=
+  match o with
+  | .inl (.lit w v) => pqOpEval (.pbytesLit w v) sa
+  | .inl (.cat m n) => pqOpEval (.pbytesCat m n) sa
+  | .inl (.cons b w) => pqOpEval (.pbytesCons b w) sa
+  | .inl (.widen w d) => pqOpEval (.pbytesWiden w d) sa
+  | .inl (.takeK w k) => pqOpEval (.pbytesTakeK w k) sa
+  | .inl (.take w) => pqOpEval (.pbytesTake w) sa
+  | .inl (.drop w) => pqOpEval (.pbytesDrop w) sa
+  | .inl (.len w) => pqOpEval (.pbytesLen w) sa
+  | .inl (.eq m n) => pqOpEval (.pbytesEq m n) sa
+  | .inl .varint => pqOpEval .pbVarint sa
+  | .inr (.lit k) => pqOpEval (.pu32Lit k) sa
+  | .inr .ofNat => pqOpEval .pu32OfNat sa
+  | .inr .toNat => pqOpEval .pu32ToNat sa
+  | .inr .eq => pqOpEval .pu32Eq sa
+
+private def evalExprRPq (litNat : Bool := true) : ∀ {Γ t}, List FuelTag → REnvP Γ →
+    Expr pqxdhOps Γ t → Option (RShp (embedTy t) × WorkP × List FuelTag)
+  | _, _, ts, ε, .var v => some (ε.get v, WorkP.zero, ts)
+  | _, _, ts, _, .unit => some ((), WorkP.zero, ts)
+  | _, _, ts, _, .bool b => some (BoolAbs.ofBool b, WorkP.zero, ts)
+  | _, _, ts, _, .nat k =>
+      some (if litNat then (if k ≤ 1024 then NatB.const k else NatB.ofN) else NatB.ofN, WorkP.zero, ts)
+  | _, _, ts, ε, .add a b => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (sb, wb, ts2) ← evalExprRPq litNat ts1 ε b
+      let s := sa.add sb
+      if s.fitsOk then some (s, wa.add wb, ts2) else none
+  | _, _, ts, ε, .sub a b => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (_, wb, ts2) ← evalExprRPq litNat ts1 ε b
+      some (sa, wa.add wb, ts2)
+  | _, _, ts, ε, .mulK _ a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let s := sa.smul 1024
+      if s.fitsOk then some (s, wa, ts1) else none
+  | _, _, ts, ε, .divK _ a | _, _, ts, ε, .modK _ a => evalExprRPq litNat ts ε a
+  | _, .tbl t, ts, ε, .tconst a => evalExprRPq (t := t) litNat ts ε a
+  | _, _, ts, ε, .lt a b | _, _, ts, ε, .eqN a b => do
+      let (_, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (_, wb, ts2) ← evalExprRPq litNat ts1 ε b
+      some (.top, wa.add wb, ts2)
+  | _, _, ts, ε, .not a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a; some (BoolAbs.not sa, wa, ts1)
+  | _, _, ts, ε, .and a b => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (sb, wb, ts2) ← evalExprRPq litNat ts1 ε b
+      some (BoolAbs.and sa sb, wa.add wb, ts2)
+  | _, _, ts, ε, .ite c a b => do
+      let (sc, wc, ts1) ← evalExprRPq litNat ts ε c
+      let (sa, wa, ts2) ← evalExprRPq litNat ts1 ε a
+      let (sb, wb, ts3) ← evalExprRPq litNat ts2 ε b
+      match sc with
+      | BoolAbs.bot => some (RShp.bot _, wc, ts3)
+      | _ => some (RShp.join _ sa sb, wc.add (wa.join wb), ts3)
+  | _, _, ts, ε, .pair a b => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (sb, wb, ts2) ← evalExprRPq litNat ts1 ε b
+      some ((sa, sb), wa.add wb, ts2)
+  | _, _, ts, ε, .fst a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a; some (sa.1, wa, ts1)
+  | _, _, ts, ε, .snd a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a; some (sa.2, wa, ts1)
+  | _, _, ts, ε, .inl a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a; some ((.inl, sa, RShp.bot _), wa, ts1)
+  | _, _, ts, ε, .inr a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a; some ((.inr, RShp.bot _, sa), wa, ts1)
+  | _, _, ts, _, .none => some ((.none, RShp.bot _), WorkP.zero, ts)
+  | _, _, ts, ε, .some a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a; some ((.some, sa), wa, ts1)
+  | _, _, ts, ε, .caseOpt e n s => do
+      let ((tg, ae), we, ts1) ← evalExprRPq litNat ts ε e
+      let (sn, wn, ts2) ← evalExprRPq litNat ts1 ε n
+      let (ss, ws, ts3) ← evalExprRPq litNat ts2 (.cons ae ε) s
+      match tg with
+      | .bot => some (RShp.bot _, we, ts3)
+      | .none => some (sn, we.add wn, ts3)
+      | .some => some (ss, we.add ws, ts3)
+      | .any => some (RShp.join _ sn ss, we.add (wn.join ws), ts3)
+  | _, _, ts, ε, .caseSum e l r => do
+      let ((tg, al, ar), we, ts1) ← evalExprRPq litNat ts ε e
+      let (sl, wl, ts2) ← evalExprRPq litNat ts1 (.cons al ε) l
+      let (sr, wr, ts3) ← evalExprRPq litNat ts2 (.cons ar ε) r
+      match tg with
+      | .bot => some (RShp.bot _, we, ts3)
+      | .inl => some (sl, we.add wl, ts3)
+      | .inr => some (sr, we.add wr, ts3)
+      | .any => some (RShp.join _ sl sr, we.add (wl.join wr), ts3)
+  | _, _, ts, ε, .letE a b => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (sb, wb, ts2) ← evalExprRPq litNat ts1 (.cons sa ε) b
+      some (sb, wa.add wb, ts2)
+  | _, _, ts, ε, .op o a => do
+      let (sa, wa, ts1) ← evalExprRPq litNat ts ε a
+      let (s', wo) ← evalPqOp o sa
+      some (s', wa.add wo, ts1)
+  | _, _, ts, _, .nil => some ((NatB.const 0, RShp.bot _), WorkP.zero, ts)
+  | _, _, ts, ε, .cons x l => do
+      let (sx, wx, ts1) ← evalExprRPq litNat ts ε x
+      let ((ll, sl), wl, ts2) ← evalExprRPq litNat ts1 ε l
+      let ll' := ll.add (NatB.const 1)
+      if ll'.fitsOk then some ((ll', RShp.join _ sx sl), wx.add wl, ts2) else none
+  | _, _, ts, ε, .len l => do
+      let ((ll, _), wl, ts1) ← evalExprRPq litNat ts ε l; some (ll, wl, ts1)
+  | _, _, ts, ε, .take n l => do
+      let (_, wn, ts1) ← evalExprRPq litNat ts ε n
+      let ((ll, sl), wl, ts2) ← evalExprRPq litNat ts1 ε l
+      some ((ll, sl), wn.add wl, ts2)
+  | _, _, ts, ε, .appendL _ a b => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sa), wa, ts1) ← evalExprRPq litNat ts0 ε a
+      let ((_, sb), wb, ts2) ← evalExprRPq litNat ts1 ε b
+      some ((tg.toNatB, RShp.join _ sa sb), wa.add wb, ts2)
+  | _, _, ts, ε, .findB _ l p => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (_, wp, ts2) ← evalExprRPq litNat ts1 (.cons sl ε) p
+      let wt ← WorkP.mulTag tg wp
+      some ((.any, sl), wl.add wt, ts2)
+  | _, _, ts, ε, .anyB _ l p => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (_, wp, ts2) ← evalExprRPq litNat ts1 (.cons sl ε) p
+      let wt ← WorkP.mulTag tg wp
+      some (.top, wl.add wt, ts2)
+  | _, _, ts, ε, .mapB _ l f => do
+      let (tg, ts0) ← popTag ts
+      let ((ll, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (sf, wf, ts2) ← evalExprRPq litNat ts1 (.cons sl ε) f
+      let wt ← WorkP.mulTag tg wf
+      some ((ll, sf), wl.add wt, ts2)
+  | _, _, ts, ε, .foldrB _ l z f => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (sz, wz, ts2) ← evalExprRPq litNat ts1 ε z
+      let (sf1, wf1, ts3) ← evalExprRPq litNat ts2 (.cons sl (.cons sz ε)) f
+      if RShp.le _ sf1 sz then
+        let wt ← WorkP.mulTag tg wf1; some (sz, (wl.add wz).add wt, ts3)
+      else
+        let inv0 := RShp.join _ sz sf1
+        let (sf2, wf2, _) ← evalExprRPq litNat ts2 (.cons sl (.cons inv0 ε)) f
+        if RShp.le _ sf2 inv0 then
+          let wt ← WorkP.mulTag tg wf2; some (inv0, (wl.add wz).add wt, ts3)
+        else if (REnvP.cons sl ε).noI then
+          let invI := RShp.bumpDiff _ sf2 inv0
+          let (sf3, wf3, _) ← evalExprRPq litNat ts2 (.cons sl (.cons invI ε)) f
+          if RShp.leStep _ sf3 invI then
+            let wt ← WorkP.mulTag tg wf3
+            some (RShp.collapseI tg _ invI, (wl.add wz).add wt, ts3)
+          else none
+        else none
+  | _, _, ts, ε, .tget m i => do
+      let (sm, wm, ts1) ← evalExprRPq litNat ts ε m
+      let (_, wi, ts2) ← evalExprRPq litNat ts1 ε i
+      some (sm, wm.add wi, ts2)
+  | _, _, ts, ε, .tset m i v => do
+      let (sm, wm, ts1) ← evalExprRPq litNat ts ε m
+      let (_, wi, ts2) ← evalExprRPq litNat ts1 ε i
+      let (sv, wv, ts3) ← evalExprRPq litNat ts2 ε v
+      some (RShp.join _ sm sv, (wm.add wi).add wv, ts3)
+
+private theorem evalExprR_mapOpExpr (litNat : Bool) {Γ} (ts : List FuelTag) (ε : REnv Γ) :
+    (o : pqxdhOps.Op) → (e' : Expr pqAtomicOps Γ (embedTy (pqxdhOps.dom o))) →
+    evalExprR litNat ts ε (Computational.Proofs.SignalPqxdh.AtomicLift.mapOpExpr o e') =
+      (do let (sa, wa, ts1) ← evalExprR litNat ts ε e'
+          let (s', wo) ← evalPqOp o sa; some (s', wa.add wo, ts1))
+  | .inl (.lit _ _), _ | .inl (.cat _ _), _ | .inl (.cons _ _), _ | .inl (.widen _ _), _
+  | .inl (.takeK _ _), _ | .inl (.take _), _ | .inl (.drop _), _ | .inl (.len _), _
+  | .inl (.eq _ _), _ | .inl .varint, _ | .inr (.lit _), _ | .inr .ofNat, _
+  | .inr .toNat, _ | .inr .eq, _ => rfl
+
+private theorem evalExprR_mapExpr (litNat : Bool) : ∀ {Γ t} (ts : List FuelTag) (ε : REnvP Γ)
+    (e : Expr pqxdhOps Γ t),
+    evalExprR litNat ts ε.toREnv (mapExpr e) = evalExprRPq litNat ts ε e
+  | _, _, ts, ε, .var v => by simp only [mapExpr, evalExprR, evalExprRPq, REnvP.get_toREnv]
+  | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
+  | _, _, _, _, .none | _, _, _, _, .nil => rfl
+  | _, _, ts, ε, .divK _ a | _, _, ts, ε, .modK _ a | _, _, ts, ε, .tconst a =>
+      evalExprR_mapExpr litNat ts ε a
+  | _, _, ts, ε, .mulK _ a | _, _, ts, ε, .not a | _, _, ts, ε, .fst a | _, _, ts, ε, .snd a
+  | _, _, ts, ε, .inl a | _, _, ts, ε, .inr a | _, _, ts, ε, .some a | _, _, ts, ε, .len a => by
+      simp only [mapExpr, evalExprR, evalExprRPq, evalExprR_mapExpr litNat ts ε a]
+  | _, _, ts, ε, .op o a => by
+      rw [mapExpr, evalExprR_mapOpExpr, evalExprR_mapExpr litNat ts ε a]; rfl
+  | _, _, ts, ε, .add a b | _, _, ts, ε, .sub a b | _, _, ts, ε, .lt a b | _, _, ts, ε, .eqN a b
+  | _, _, ts, ε, .and a b | _, _, ts, ε, .pair a b | _, _, ts, ε, .cons a b | _, _, ts, ε, .take a b
+  | _, _, ts, ε, .tget a b => by
+      simp only [mapExpr, evalExprR, evalExprRPq, evalExprR_mapExpr litNat ts ε a]
+      cases evalExprRPq litNat ts ε a with
+      | none => rfl
+      | some p => simp only [bind, Option.bind_some, evalExprR_mapExpr litNat _ ε b]
+  | _, _, ts, ε, .letE a b => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε a]
+      cases evalExprRPq litNat ts ε a with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨sa, wa, ts1⟩
+          dsimp only [Option.bind]
+          rw [show REnv.cons sa ε.toREnv = (REnvP.cons sa ε).toREnv from rfl,
+            evalExprR_mapExpr litNat ts1 (.cons sa ε) b]
+  | _, _, ts, ε, .ite c a b => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε c]
+      cases evalExprRPq litNat ts ε c with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨sc, wc, ts1⟩
+          dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts1 ε a]
+          cases evalExprRPq litNat ts1 ε a with
+          | none => rfl
+          | some q =>
+              rcases q with ⟨sa, wa, ts2⟩
+              dsimp only [Option.bind]
+              rw [evalExprR_mapExpr litNat ts2 ε b]
+              cases sc <;> rfl
+  | _, _, ts, ε, .tset c a b => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε c]
+      cases evalExprRPq litNat ts ε c with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨sc, wc, ts1⟩
+          dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts1 ε a]
+          cases evalExprRPq litNat ts1 ε a with
+          | none => rfl
+          | some q =>
+              rcases q with ⟨sa, wa, ts2⟩
+              dsimp only [Option.bind]
+              rw [evalExprR_mapExpr litNat ts2 ε b]
+  | _, _, ts, ε, .caseOpt e n s => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε e]
+      cases evalExprRPq litNat ts ε e with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨⟨tg, ae⟩, we, ts1⟩
+          dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts1 ε n]
+          cases evalExprRPq litNat ts1 ε n with
+          | none => rfl
+          | some q =>
+              rcases q with ⟨sn, wn, ts2⟩
+              dsimp only [Option.bind]
+              rw [show REnv.cons ae ε.toREnv = (REnvP.cons ae ε).toREnv from rfl,
+                evalExprR_mapExpr litNat ts2 (.cons ae ε) s]
+              cases tg <;> rfl
+  | _, _, ts, ε, .caseSum e l r => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε e]
+      cases evalExprRPq litNat ts ε e with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨⟨tg, al, ar⟩, we, ts1⟩
+          dsimp only [Option.bind]
+          rw [show REnv.cons al ε.toREnv = (REnvP.cons al ε).toREnv from rfl,
+            evalExprR_mapExpr litNat ts1 (.cons al ε) l]
+          cases evalExprRPq litNat ts1 (.cons al ε) l with
+          | none => rfl
+          | some q =>
+              rcases q with ⟨sl, wl, ts2⟩
+              dsimp only [Option.bind]
+              rw [show REnv.cons ar ε.toREnv = (REnvP.cons ar ε).toREnv from rfl,
+                evalExprR_mapExpr litNat ts2 (.cons ar ε) r]
+              cases tg <;> rfl
+  | _, _, ts, ε, .appendL _ a b => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨tg, ts0⟩
+          dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε a]
+          cases evalExprRPq litNat ts0 ε a with
+          | none => rfl
+          | some q =>
+              rcases q with ⟨⟨la, sa⟩, wa, ts1⟩
+              dsimp only [Option.bind]
+              rw [evalExprR_mapExpr litNat ts1 ε b]
+  | _, _, ts, ε, .findB _ l p | _, _, ts, ε, .anyB _ l p | _, _, ts, ε, .mapB _ l p => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some pt =>
+          rcases pt with ⟨tg, ts0⟩
+          dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε l]
+          cases evalExprRPq litNat ts0 ε l with
+          | none => rfl
+          | some pl =>
+              rcases pl with ⟨⟨ll, sl⟩, wl, ts1⟩
+              dsimp only [Option.bind]
+              rw [show REnv.cons sl ε.toREnv = (REnvP.cons sl ε).toREnv from rfl,
+                evalExprR_mapExpr litNat ts1 (.cons sl ε) p]
+  | _, _, ts, ε, .foldrB _ l z f => by
+      dsimp only [mapExpr, evalExprR, evalExprRPq, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some pt =>
+          rcases pt with ⟨tg, ts0⟩
+          dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε l]
+          cases evalExprRPq litNat ts0 ε l with
+          | none => rfl
+          | some pl =>
+              rcases pl with ⟨⟨ll, sl⟩, wl, ts1⟩
+              dsimp only [Option.bind]
+              rw [evalExprR_mapExpr litNat ts1 ε z]
+              cases evalExprRPq litNat ts1 ε z with
+              | none => rfl
+              | some pz =>
+                  rcases pz with ⟨sz, wz, ts2⟩
+                  dsimp only [Option.bind]
+                  have hF : ∀ x, evalExprR litNat ts2 (.cons sl (.cons x ε.toREnv)) (mapExpr f) =
+                      evalExprRPq litNat ts2 (.cons sl (.cons x ε)) f := fun x =>
+                    evalExprR_mapExpr litNat ts2 (.cons sl (.cons x ε)) f
+                  rw [hF sz]
+                  cases evalExprRPq litNat ts2 (.cons sl (.cons sz ε)) f with
+                  | none => rfl
+                  | some pf1 =>
+                      rcases pf1 with ⟨sf1, wf1, ts3⟩
+                      dsimp only [Option.bind]
+                      by_cases h1 : RShp.le _ sf1 sz = true
+                      · simp only [h1, ↓reduceIte]
+                      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+                        rw [hF (RShp.join _ sz sf1)]
+                        cases evalExprRPq litNat ts2 (.cons sl (.cons (RShp.join _ sz sf1) ε)) f with
+                        | none => rfl
+                        | some pf2 =>
+                            rcases pf2 with ⟨sf2, wf2, ts4⟩
+                            dsimp only [Option.bind]
+                            by_cases h2 : RShp.le _ sf2 (RShp.join _ sz sf1) = true
+                            · simp only [h2, ↓reduceIte]
+                            · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+                              rw [show (REnv.cons sl ε.toREnv).noI = (REnvP.cons sl ε).noI from
+                                REnvP.noI_toREnv (.cons sl ε)]
+                              cases (REnvP.cons sl ε).noI with
+                              | false => rfl
+                              | true =>
+                                  simp only [↓reduceIte]
+                                  rw [hF (RShp.bumpDiff _ sf2 (RShp.join _ sz sf1))]
+
+private def evalSampPrim (H : RIfHooks pqAuthPrimIface) :
+    (s : PSamp) → Option (RShp (embedTy s.ty) × WorkP)
+  | .bool => H.smpEval .bool ()
+  | .index N => H.smpEval (.index N) ()
+  | .bytes32 => do
+      let (s0, w0) ← H.smpEval (.base .bv256) ()
+      let (s1, w1) ← pqOpEval .bv256ToPbytes32 s0
+      some (s1, w0.add w1)
+  | .random64 => do
+      let (s0, w0) ← H.smpEval (.base .bv256) ()
+      let (s1, w1) ← H.smpEval (.base .bv256) ()
+      let (a0, wa0) ← pqOpEval .bv256ToPbytes32 s0
+      let (a1, wa1) ← pqOpEval .bv256ToPbytes32 s1
+      let (sc, wc) ← pqOpEval (.pbytesCat 32 32) (a0, a1)
+      some (sc, w0.add (w1.add ((wa0.add wa1).add wc)))
+  | .drKey96 => do
+      let (s0, w0) ← H.smpEval (.base .bv256) ()
+      let (s1, w1) ← H.smpEval (.base .bv256) ()
+      let (s2, w2) ← H.smpEval (.base .bv256) ()
+      let (a0, wa0) ← pqOpEval .bv256ToPbytes32 s0
+      let (a1, wa1) ← pqOpEval .bv256ToPbytes32 s1
+      let (a2, wa2) ← pqOpEval .bv256ToPbytes32 s2
+      some ((a0, (a1, a2)), w0.add (w1.add (w2.add (wa0.add (wa1.add wa2)))))
+  | .msgKeys80 => do
+      let (s0, w0) ← H.smpEval (.base .bv256) ()
+      let (s1, w1) ← H.smpEval (.base .bv256) ()
+      let (s2, w2) ← H.smpEval (.base .bv128) ()
+      let (a0, wa0) ← pqOpEval .bv256ToPbytes32 s0
+      let (a1, wa1) ← pqOpEval .bv256ToPbytes32 s1
+      let (b2, wb2) ← pqOpEval .bv128ToBytes16 s2
+      let (a2, wa2) ← pqOpEval (.bytesToPbytes 16) b2
+      some ((a0, (a1, a2)), w0.add (w1.add (w2.add (wa0.add (wa1.add (wb2.add wa2))))))
+
+private theorem evalCompR_mapSamp (H : RIfHooks pqAuthPrimIface) (litNat : Bool)
+    {Γ : List (Ty pqAtomicSig)} (ts : List FuelTag) (ε : REnv Γ) (s : PSamp) :
+    evalCompR pqAuthPrimIface H litNat ts ε (Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp aiAuthPrim s) =
+      (do let (so, ws) ← evalSampPrim H s; some (so, ws, ts)) := by
+  have hZero : ∀ w : WorkP, WorkP.zero.add w = w := fun ⟨_, _, _, _, _, _, _, _, _⟩ => by
+    simp [WorkP.zero, WorkP.add]
+  have hAssoc : ∀ a b c : WorkP, (a.add b).add c = a.add (b.add c) :=
+    fun ⟨_, _, _, _, _, _, _, _, _⟩ ⟨_, _, _, _, _, _, _, _, _⟩ ⟨_, _, _, _, _, _, _, _, _⟩ => by
+      simp [WorkP.add, Nat.add_assoc]
+  cases s with
+  | bool =>
+      dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp, evalSampPrim, evalCompR, evalExprR, bind, Option.bind]
+      cases H.smpEval .bool () with | none => rfl | some p => rcases p with ⟨s0, w0⟩; dsimp only [Option.bind]; simp [hZero]
+  | index N =>
+      dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp, evalSampPrim, evalCompR, evalExprR, bind, Option.bind]
+      cases H.smpEval (.index N) () with | none => rfl | some p => rcases p with ⟨s0, w0⟩; dsimp only [Option.bind]; simp [hZero]
+  | bytes32 =>
+      dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp, Computational.Proofs.SignalPqxdh.AtomicLift.aop,
+        evalSampPrim, evalCompR, evalExprR, Expr.v0, bind, Option.bind]
+      cases H.smpEval (.base .bv256) () with
+      | none => rfl
+      | some p0 =>
+          rcases p0 with ⟨s0, w0⟩
+          change RShp (.base .bv256) at s0
+          dsimp only [Option.bind, REnv.get]
+          cases pqOpEval .bv256ToPbytes32 s0 with
+          | none => rfl | some pa => rcases pa with ⟨a0, wa0⟩; dsimp only [Option.bind]; simp [hZero]
+  | random64 =>
+      dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp, Computational.Proofs.SignalPqxdh.AtomicLift.aop,
+        evalSampPrim, evalCompR, evalExprR, Expr.v0, Expr.v1, bind, Option.bind]
+      cases H.smpEval (.base .bv256) () with
+      | none => rfl
+      | some p0 =>
+          rcases p0 with ⟨s0, w0⟩
+          change RShp (.base .bv256) at s0
+          dsimp only [Option.bind, REnv.get]
+          cases pqOpEval .bv256ToPbytes32 s0 with
+          | none => rfl
+          | some pa =>
+              rcases pa with ⟨a0, wa0⟩
+              dsimp only [Option.bind]
+              cases pqOpEval (.pbytesCat 32 32) (a0, a0) with
+              | none => rfl | some pc => rcases pc with ⟨c0, wc0⟩; dsimp only [Option.bind]; simp [hZero, hAssoc]
+  | drKey96 =>
+      dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp, Computational.Proofs.SignalPqxdh.AtomicLift.aop,
+        evalSampPrim, evalCompR, evalExprR, Expr.v0, Expr.v1, Expr.v2, bind, Option.bind]
+      cases H.smpEval (.base .bv256) () with
+      | none => rfl
+      | some p0 =>
+          rcases p0 with ⟨s0, w0⟩
+          change RShp (.base .bv256) at s0
+          dsimp only [Option.bind, REnv.get]
+          cases pqOpEval .bv256ToPbytes32 s0 with
+          | none => rfl | some pa => rcases pa with ⟨a0, wa0⟩; dsimp only [Option.bind]; simp [hZero]
+  | msgKeys80 =>
+      dsimp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp, Computational.Proofs.SignalPqxdh.AtomicLift.aop,
+        evalSampPrim, evalCompR, evalExprR, Expr.v0, Expr.v1, Expr.v2, bind, Option.bind]
+      cases H.smpEval (.base .bv256) () with
+      | none => rfl
+      | some p0 =>
+          rcases p0 with ⟨s0, w0⟩
+          change RShp (.base .bv256) at s0
+          dsimp only [Option.bind, REnv.get]
+          cases H.smpEval (.base .bv128) () with
+          | none => rfl
+          | some p2 =>
+              rcases p2 with ⟨s2, w2⟩
+              change RShp (.base .bv128) at s2
+              dsimp only [Option.bind, REnv.get]
+              cases pqOpEval .bv256ToPbytes32 s0 with
+              | none => rfl
+              | some pa =>
+                  rcases pa with ⟨a0, wa0⟩
+                  dsimp only [Option.bind]
+                  cases pqOpEval .bv128ToBytes16 s2 with
+                  | none => rfl
+                  | some pb =>
+                      rcases pb with ⟨b2, wb2⟩
+                      dsimp only [Option.bind]
+                      cases pqOpEval (.bytesToPbytes 16) b2 with
+                      | none => rfl | some pc => rcases pc with ⟨c2, wc2⟩; dsimp only [Option.bind]; simp [hZero]
+
+private def evalQryPrim (H : RIfHooks pqAuthPrimIface) :
+    (g : pqPrimIface.Tag) → RShp (embedTy (pqPrimIface.dom g)) →
+      Option (RShp (embedTy (pqPrimIface.cod g)) × WorkP)
+  | .x25519, sa => H.qryEval (.inl .x25519) sa
+  | .x25519Base, sa => H.qryEval (.inl .x25519Base) sa
+  | .isCanonical, sa => H.qryEval (.inl .isCanonical) sa
+  | .pow8, sa => H.qryEval (.inl .pow8) sa
+  | .sigPkGen, sa => H.qryEval (.inl .sigPkGen) sa
+  | .sigSign m, sa => H.qryEval (.inl (.sigSign m)) sa
+  | .sigVerify m, sa => H.qryEval (.inl (.sigVerify m)) sa
+  | .kemKeyGen, sa => H.qryEval (.inl .kemKeyGen) sa
+  | .kemEncaps, sa => H.qryEval (.inl .kemEncaps) sa
+  | .kemDecaps, sa => H.qryEval (.inl .kemDecaps) sa
+  | .hkdfDerive96 w, sa => H.qryEval (.inl (.hkdfDerive96 w)) sa
+  | .rootCreateChain, sa => H.qryEval (.inr .rootCreateChain) sa
+  | .chainKdfSeed, sa => H.qryEval (.inr .chainKdfSeed) sa
+  | .chainKdfNext, sa => H.qryEval (.inr .chainKdfNext) sa
+  | .spqrInitSend p c, sa => H.qryEval (.inr (.spqrInitSend p c)) sa
+  | .spqrInitRecv p c, sa => H.qryEval (.inr (.spqrInitRecv p c)) sa
+  | .deriveMsgKeys s, sa => H.qryEval (.inr (.deriveMsgKeys s)) sa
+  | .aeadEnc a m c, sa => H.qryEval (.inr (.aeadEnc a m c)) sa
+  | .aeadDec a c m, sa => H.qryEval (.inr (.aeadDec a c m)) sa
+
+private def evalCompRPrim (H : RIfHooks pqAuthPrimIface) (litNat : Bool := true) :
+    ∀ {Γ t}, List FuelTag → REnvP Γ → Comp pqxdhOps pqPrimIface Γ t →
+      Option (RShp (embedTy t) × WorkP × List FuelTag)
+  | _, _, ts, ε, .ret e => evalExprRPq litNat ts ε e
+  | _, _, ts, ε, .bind c k => do
+      let (sc, wc, ts1) ← evalCompRPrim H litNat ts ε c
+      let (sk, wk, ts2) ← evalCompRPrim H litNat ts1 (.cons sc ε) k
+      some (sk, wc.add wk, ts2)
+  | _, _, ts, ε, .ite b c d => do
+      let (sb, wb, ts1) ← evalExprRPq litNat ts ε b
+      let (sc, wc, ts2) ← evalCompRPrim H litNat ts1 ε c
+      let (sd, wd, ts3) ← evalCompRPrim H litNat ts2 ε d
+      match sb with
+      | BoolAbs.bot => some (RShp.bot _, wb, ts3)
+      | BoolAbs.tt => some (sc, wb.add wc, ts3)
+      | BoolAbs.ff => some (sd, wb.add wd, ts3)
+      | BoolAbs.top => some (RShp.join _ sc sd, wb.add (wc.join wd), ts3)
+  | _, _, ts, ε, .caseOpt e n s => do
+      let ((tg, ae), we, ts1) ← evalExprRPq litNat ts ε e
+      let (sn, wn, ts2) ← evalCompRPrim H litNat ts1 ε n
+      let (ss, ws, ts3) ← evalCompRPrim H litNat ts2 (.cons ae ε) s
+      match tg with
+      | .bot => some (RShp.bot _, we, ts3)
+      | .none => some (sn, we.add wn, ts3)
+      | .some => some (ss, we.add ws, ts3)
+      | .any => some (RShp.join _ sn ss, we.add (wn.join ws), ts3)
+  | _, _, ts, ε, .caseSum e l r => do
+      let ((tg, al, ar), we, ts1) ← evalExprRPq litNat ts ε e
+      let (sl, wl, ts2) ← evalCompRPrim H litNat ts1 (.cons al ε) l
+      let (sr, wr, ts3) ← evalCompRPrim H litNat ts2 (.cons ar ε) r
+      match tg with
+      | .bot => some (RShp.bot _, we, ts3)
+      | .inl => some (sl, we.add wl, ts3)
+      | .inr => some (sr, we.add wr, ts3)
+      | .any => some (RShp.join _ sl sr, we.add (wl.join wr), ts3)
+  | _, _, ts, _, .sample s _ => do
+      let (so, ws) ← evalSampPrim H s
+      some (so, ws, ts)
+  | _, _, ts, ε, .query g e => do
+      let (se, we, ts1) ← evalExprRPq litNat ts ε e
+      let (so, wq) ← evalQryPrim H g se
+      some (so, we.add wq, ts1)
+  | _, _, ts, ε, .iter _ e bd => do
+      let (tg, ts0) ← popTag ts
+      let (se, we, ts1) ← evalExprRPq litNat ts0 ε e
+      let (sb1, wb1, ts2) ← evalCompRPrim H litNat ts1 (.cons se ε) bd
+      if RShp.le _ sb1 se then
+        let wt ← WorkP.mulTag tg wb1; some (se, we.add wt, ts2)
+      else
+        let inv0 := RShp.join _ se sb1
+        let (sb2, wb2, _) ← evalCompRPrim H litNat ts1 (.cons inv0 ε) bd
+        if RShp.le _ sb2 inv0 then
+          let wt ← WorkP.mulTag tg wb2; some (inv0, we.add wt, ts2)
+        else if ε.noI then
+          let invI := RShp.bumpI 2 _ inv0
+          let (sb3, wb3, _) ← evalCompRPrim H litNat ts1 (.cons invI ε) bd
+          if RShp.leStep _ sb3 invI then
+            let wt ← WorkP.mulTag tg wb3; some (RShp.collapseI tg _ invI, we.add wt, ts2)
+          else none
+        else none
+  | _, _, ts, ε, .findM _ l p => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (_, wp, ts2) ← evalCompRPrim H litNat ts1 (.cons sl ε) p
+      let wt ← WorkP.mulTag tg wp
+      some ((.any, sl), wl.add wt, ts2)
+  | _, _, ts, ε, .anyM _ l p => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (_, wp, ts2) ← evalCompRPrim H litNat ts1 (.cons sl ε) p
+      let wt ← WorkP.mulTag tg wp
+      some (.top, wl.add wt, ts2)
+  | _, _, ts, ε, .mapM _ l f => do
+      let (tg, ts0) ← popTag ts
+      let ((ll, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (sf, wf, ts2) ← evalCompRPrim H litNat ts1 (.cons sl ε) f
+      let wt ← WorkP.mulTag tg wf
+      some ((ll, sf), wl.add wt, ts2)
+  | _, _, ts, ε, .consumeFirstM _ l p mk => do
+      let (tg, ts0) ← popTag ts
+      let ((ll, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (_, wp, ts2) ← evalCompRPrim H litNat ts1 (.cons sl ε) p
+      let (sm, wm, ts3) ← evalExprRPq litNat ts2 (.cons sl ε) mk
+      if RShp.le _ sm sl then
+        let wt ← WorkP.mulTag tg (wp.add wm); some ((.top, (ll, sl)), wl.add wt, ts3)
+      else
+        let sj := RShp.join _ sl sm
+        let (_, wp2, _) ← evalCompRPrim H litNat ts1 (.cons sj ε) p
+        let (sm2, wm2, _) ← evalExprRPq litNat ts2 (.cons sj ε) mk
+        if RShp.le _ sm2 sj then
+          let wt ← WorkP.mulTag tg (wp2.add wm2); some ((.top, (ll, sj)), wl.add wt, ts3)
+        else none
+  | _, _, ts, ε, .foldM _ l z f => do
+      let (tg, ts0) ← popTag ts
+      let ((_, sl), wl, ts1) ← evalExprRPq litNat ts0 ε l
+      let (sz, wz, ts2) ← evalExprRPq litNat ts1 ε z
+      let (sf1, wf1, ts3) ← evalCompRPrim H litNat ts2 (.cons sl (.cons sz ε)) f
+      if RShp.le _ sf1 sz then
+        let wt ← WorkP.mulTag tg wf1; some (sz, (wl.add wz).add wt, ts3)
+      else
+        let inv0 := RShp.join _ sz sf1
+        let (sf2, wf2, _) ← evalCompRPrim H litNat ts2 (.cons sl (.cons inv0 ε)) f
+        if RShp.le _ sf2 inv0 then
+          let wt ← WorkP.mulTag tg wf2; some (inv0, (wl.add wz).add wt, ts3)
+        else if (REnvP.cons sl ε).noI then
+          let invI := RShp.bumpI 2 _ inv0
+          let (sf3, wf3, _) ← evalCompRPrim H litNat ts2 (.cons sl (.cons invI ε)) f
+          if RShp.leStep _ sf3 invI then
+            let wt ← WorkP.mulTag tg wf3
+            some (RShp.collapseI tg _ invI, (wl.add wz).add wt, ts3)
+          else none
+        else none
+
+private theorem evalCompR_mapPrim (H : RIfHooks pqAuthPrimIface) (litNat : Bool) :
+    ∀ {Γ t} (ts : List FuelTag) (ε : REnvP Γ) (c : Comp pqxdhOps pqPrimIface Γ t),
+      evalCompR pqAuthPrimIface H litNat ts ε.toREnv (mapComp tlAuthPrim c) =
+        evalCompRPrim H litNat ts ε c
+  | _, _, ts, ε, .ret e => evalExprR_mapExpr litNat ts ε e
+  | _, _, ts, ε, .sample s _ => evalCompR_mapSamp H litNat ts ε.toREnv s
+  | _, _, ts, ε, .query g e => by
+      have hQ : evalCompR pqAuthPrimIface H litNat ts ε.toREnv (mapComp tlAuthPrim (.query g e)) =
+          (do let (se, we, ts1) ← evalExprR litNat ts ε.toREnv (mapExpr e)
+              let (so, wq) ← evalQryPrim H g se; some (so, we.add wq, ts1)) := by
+        cases g <;> rfl
+      exact hQ.trans (congrArg
+        (fun r => do let (se, we, ts1) ← r; let (so, wq) ← evalQryPrim H g se; some (so, we.add wq, ts1))
+        (evalExprR_mapExpr litNat ts ε e))
+  | _, _, ts, ε, .bind c k => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      rw [evalCompR_mapPrim H litNat ts ε c]
+      cases evalCompRPrim H litNat ts ε c with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨sc, wc, ts1⟩; dsimp only [Option.bind]
+          rw [show REnv.cons sc ε.toREnv = (REnvP.cons sc ε).toREnv from rfl,
+            evalCompR_mapPrim H litNat ts1 (.cons sc ε) k]
+  | _, _, ts, ε, .ite b c d => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε b]
+      cases evalExprRPq litNat ts ε b with
+      | none => rfl
+      | some pb =>
+          rcases pb with ⟨sb, wb, ts1⟩; dsimp only [Option.bind]
+          rw [evalCompR_mapPrim H litNat ts1 ε c]
+          cases evalCompRPrim H litNat ts1 ε c with
+          | none => rfl
+          | some pc =>
+              rcases pc with ⟨sc, wc, ts2⟩; dsimp only [Option.bind]
+              rw [evalCompR_mapPrim H litNat ts2 ε d]
+              cases evalCompRPrim H litNat ts2 ε d with
+              | none => rfl
+              | some pd => rcases pd with ⟨sd, wd, ts3⟩; cases sb <;> rfl
+  | _, _, ts, ε, .caseOpt e n s => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε e]
+      cases evalExprRPq litNat ts ε e with
+      | none => rfl
+      | some pe =>
+          rcases pe with ⟨⟨tg, ae⟩, we, ts1⟩; dsimp only [Option.bind]
+          rw [evalCompR_mapPrim H litNat ts1 ε n]
+          cases evalCompRPrim H litNat ts1 ε n with
+          | none => rfl
+          | some pn =>
+              rcases pn with ⟨sn, wn, ts2⟩; dsimp only [Option.bind]
+              rw [show REnv.cons ae ε.toREnv = (REnvP.cons ae ε).toREnv from rfl,
+                evalCompR_mapPrim H litNat ts2 (.cons ae ε) s]
+              cases evalCompRPrim H litNat ts2 (.cons ae ε) s with
+              | none => rfl
+              | some ps => rcases ps with ⟨ss, ws, ts3⟩; cases tg <;> rfl
+  | _, _, ts, ε, .caseSum e l r => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      rw [evalExprR_mapExpr litNat ts ε e]
+      cases evalExprRPq litNat ts ε e with
+      | none => rfl
+      | some pe =>
+          rcases pe with ⟨⟨tg, al, ar⟩, we, ts1⟩; dsimp only [Option.bind]
+          rw [show REnv.cons al ε.toREnv = (REnvP.cons al ε).toREnv from rfl,
+            evalCompR_mapPrim H litNat ts1 (.cons al ε) l]
+          cases evalCompRPrim H litNat ts1 (.cons al ε) l with
+          | none => rfl
+          | some pl =>
+              rcases pl with ⟨sl, wl, ts2⟩; dsimp only [Option.bind]
+              rw [show REnv.cons ar ε.toREnv = (REnvP.cons ar ε).toREnv from rfl,
+                evalCompR_mapPrim H litNat ts2 (.cons ar ε) r]
+              cases evalCompRPrim H litNat ts2 (.cons ar ε) r with
+              | none => rfl
+              | some pr => rcases pr with ⟨sr, wr, ts3⟩; cases tg <;> rfl
+  | _, _, ts, ε, .iter _ e bd => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some pt =>
+          rcases pt with ⟨tg, ts0⟩; dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε e]
+          cases evalExprRPq litNat ts0 ε e with
+          | none => rfl
+          | some pe =>
+              rcases pe with ⟨se, we, ts1⟩; dsimp only [Option.bind]
+              have hB : ∀ x, evalCompR pqAuthPrimIface H litNat ts1 (.cons x ε.toREnv) (mapComp tlAuthPrim bd) =
+                  evalCompRPrim H litNat ts1 (.cons x ε) bd := fun x =>
+                evalCompR_mapPrim H litNat ts1 (.cons x ε) bd
+              rw [hB se]
+              cases evalCompRPrim H litNat ts1 (.cons se ε) bd with
+              | none => rfl
+              | some pb1 =>
+                  rcases pb1 with ⟨sb1, wb1, ts2⟩; dsimp only [Option.bind]
+                  by_cases h1 : RShp.le _ sb1 se = true
+                  · simp only [h1, ↓reduceIte]
+                  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+                    rw [hB (RShp.join _ se sb1)]
+                    cases evalCompRPrim H litNat ts1 (.cons (RShp.join _ se sb1) ε) bd with
+                    | none => rfl
+                    | some pb2 =>
+                        rcases pb2 with ⟨sb2, wb2, ts3⟩; dsimp only [Option.bind]
+                        by_cases h2 : RShp.le _ sb2 (RShp.join _ se sb1) = true
+                        · simp only [h2, ↓reduceIte]
+                        · simp only [h2, Bool.false_eq_true, ↓reduceIte, REnvP.noI_toREnv]
+                          cases ε.noI with
+                          | false => rfl
+                          | true => simp only [↓reduceIte]; rw [hB (RShp.bumpI 2 _ (RShp.join _ se sb1))]
+  | _, _, ts, ε, .findM _ l p | _, _, ts, ε, .anyM _ l p | _, _, ts, ε, .mapM _ l p => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some pt =>
+          rcases pt with ⟨tg, ts0⟩; dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε l]
+          cases evalExprRPq litNat ts0 ε l with
+          | none => rfl
+          | some pl =>
+              rcases pl with ⟨⟨ll, sl⟩, wl, ts1⟩; dsimp only [Option.bind]
+              rw [show REnv.cons sl ε.toREnv = (REnvP.cons sl ε).toREnv from rfl,
+                evalCompR_mapPrim H litNat ts1 (.cons sl ε) p]
+  | _, _, ts, ε, .consumeFirstM _ l p mk => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some pt =>
+          rcases pt with ⟨tg, ts0⟩; dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε l]
+          cases evalExprRPq litNat ts0 ε l with
+          | none => rfl
+          | some pl =>
+              rcases pl with ⟨⟨ll, sl⟩, wl, ts1⟩; dsimp only [Option.bind]
+              have hP : ∀ x, evalCompR pqAuthPrimIface H litNat ts1 (.cons x ε.toREnv) (mapComp tlAuthPrim p) =
+                  evalCompRPrim H litNat ts1 (.cons x ε) p := fun x =>
+                evalCompR_mapPrim H litNat ts1 (.cons x ε) p
+              rw [hP sl]
+              cases evalCompRPrim H litNat ts1 (.cons sl ε) p with
+              | none => rfl
+              | some pp =>
+                  rcases pp with ⟨sp, wp, ts2⟩; dsimp only [Option.bind]
+                  have hM : ∀ x, evalExprR litNat ts2 (.cons x ε.toREnv) (mapExpr mk) =
+                      evalExprRPq litNat ts2 (.cons x ε) mk := fun x =>
+                    evalExprR_mapExpr litNat ts2 (.cons x ε) mk
+                  rw [hM sl]
+                  cases evalExprRPq litNat ts2 (.cons sl ε) mk with
+                  | none => rfl
+                  | some pm =>
+                      rcases pm with ⟨sm, wm, ts3⟩; dsimp only [Option.bind]
+                      by_cases h1 : RShp.le _ sm sl = true
+                      · simp only [h1, ↓reduceIte]
+                      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+                        rw [hP (RShp.join _ sl sm)]
+                        cases evalCompRPrim H litNat ts1 (.cons (RShp.join _ sl sm) ε) p with
+                        | none => rfl
+                        | some pp2 => rcases pp2 with ⟨sp2, wp2, ts4⟩; dsimp only [Option.bind]; rw [hM (RShp.join _ sl sm)]
+  | _, _, ts, ε, .foldM _ l z f => by
+      dsimp only [mapComp, evalCompR, evalCompRPrim, bind, Option.bind]
+      cases popTag ts with
+      | none => rfl
+      | some pt =>
+          rcases pt with ⟨tg, ts0⟩; dsimp only [Option.bind]
+          rw [evalExprR_mapExpr litNat ts0 ε l]
+          cases evalExprRPq litNat ts0 ε l with
+          | none => rfl
+          | some pl =>
+              rcases pl with ⟨⟨ll, sl⟩, wl, ts1⟩; dsimp only [Option.bind]
+              rw [evalExprR_mapExpr litNat ts1 ε z]
+              cases evalExprRPq litNat ts1 ε z with
+              | none => rfl
+              | some pz =>
+                  rcases pz with ⟨sz, wz, ts2⟩; dsimp only [Option.bind]
+                  have hF : ∀ x, evalCompR pqAuthPrimIface H litNat ts2 (.cons sl (.cons x ε.toREnv)) (mapComp tlAuthPrim f) =
+                      evalCompRPrim H litNat ts2 (.cons sl (.cons x ε)) f := fun x =>
+                    evalCompR_mapPrim H litNat ts2 (.cons sl (.cons x ε)) f
+                  rw [hF sz]
+                  cases evalCompRPrim H litNat ts2 (.cons sl (.cons sz ε)) f with
+                  | none => rfl
+                  | some pf1 =>
+                      rcases pf1 with ⟨sf1, wf1, ts3⟩; dsimp only [Option.bind]
+                      by_cases h1 : RShp.le _ sf1 sz = true
+                      · simp only [h1, ↓reduceIte]
+                      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+                        rw [hF (RShp.join _ sz sf1)]
+                        cases evalCompRPrim H litNat ts2 (.cons sl (.cons (RShp.join _ sz sf1) ε)) f with
+                        | none => rfl
+                        | some pf2 =>
+                            rcases pf2 with ⟨sf2, wf2, ts4⟩; dsimp only [Option.bind]
+                            by_cases h2 : RShp.le _ sf2 (RShp.join _ sz sf1) = true
+                            · simp only [h2, ↓reduceIte]
+                            · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+                              rw [show (REnv.cons sl ε.toREnv).noI = (REnvP.cons sl ε).noI from
+                                REnvP.noI_toREnv (.cons sl ε)]
+                              cases (REnvP.cons sl ε).noI with
+                              | false => rfl
+                              | true => simp only [↓reduceIte]; rw [hF (RShp.bumpI 2 _ (RShp.join _ sz sf1))]
+
+end PqEvalDirect
+
+private abbrev shcrResBody (F : AuthKindFuels) :
+    Comp pqxdhOps pqPrimIface [.prod shcrStTy (.prod pauseTy (.prod (.base (.bytes 32)) (.base (.bytes 1568))))]
+      (.prod _root_.SignalPqxdh.Security.ReductionDsl.authRespTy shcrStTy) :=
+  letV (.fst (.var .zero)) fun s =>
+  letV (.fst (.snd (.var (.succ .zero)))) fun d =>
+  letV (.snd (.snd (.var (.succ (.succ .zero))))) fun sc => shcrResumeKC F.K_on1 F.K_ro sc d s
+
 private def shcrResCoreC (F : AuthKindFuels) :
     Comp pqAtomicOps pqAuthPrimIface
       [.prod (embedTy shcrStTy) (.prod ShcrPauseTy ShcrIn2Ty)]
       (.prod authRespAtomicTy (embedTy shcrStTy)) :=
-  rawPrimLift1 (a := .prod shcrStTy (.prod pauseTy (.prod (.base (.bytes 32)) (.base (.bytes 1568)))))
-    (letV (.fst (.var .zero)) fun s =>
-     letV (.fst (.snd (.var (.succ .zero)))) fun d =>
-     letV (.snd (.snd (.var (.succ (.succ .zero))))) fun sc => shcrResumeKC F.K_on1 F.K_ro sc d s)
+  rawPrimLift1 (shcrResBody F)
+
+section DirectShcrEvalCerts
+attribute [local irreducible] checkWp1 checkWp2 checkShort checkHon1 checkHon2
+  evalCompR evalCompRPrim
 
 private theorem eval_shcrResCore_dom (F : AuthKindFuels) :
     checkWp2 respOnOutW (shcrStShpW nNext) 2605031200 95400 159100 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true [r1, r1, o1p, o1p]
-        (.cons (shcrStShpW n0N, (pauseW, (b32, b1568))) .nil) (shcrResCoreC F)) = true := by krfl
+        (.cons (shcrStShpW n0N, (pauseW, (b32, b1568))) .nil) (shcrResCoreC F)) = true := by
+  unfold shcrResCoreC
+  refine (congrArg (checkWp2 respOnOutW (shcrStShpW nNext) 2605031200 95400 159100 0)
+    (evalCompR_mapPrim pqPrimHooksDom true [r1, r1, o1p, o1p]
+      (.cons (shcrStShpW n0N, (pauseW, (b32, b1568))) .nil) (shcrResBody F))).trans ?_
+  as_aux_lemma => krfl
 
 private theorem eval_shcrResCore_short (F : AuthKindFuels) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true [r1, r1, o1p, o1p]
-      (.cons (shcrStShpW n0N, (pauseW, (b32, b1568))) .nil) (shcrResCoreC F)) = true := by krfl
+      (.cons (shcrStShpW n0N, (pauseW, (b32, b1568))) .nil) (shcrResCoreC F)) = true := by
+  unfold shcrResCoreC
+  refine (congrArg checkShort
+    (evalCompR_mapPrim pqPrimHooksShort true [r1, r1, o1p, o1p]
+      (.cons (shcrStShpW n0N, (pauseW, (b32, b1568))) .nil) (shcrResBody F))).trans ?_
+  as_aux_lemma => krfl
 
 private theorem eval_shcrResCore_hon (F : AuthKindFuels) (S : Setup) :
     checkHon2 (t1 := authRespAtomicTy) (respSendOutH S) (shcrStShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true [r1, r1, o1p, o1p]
-        (.cons (shcrStShpH n0N, (pauseH, (b32, b1568))) .nil) (shcrResCoreC F)) = true := by krfl
+        (.cons (shcrStShpH n0N, (pauseH, (b32, b1568))) .nil) (shcrResCoreC F)) = true := by
+  unfold shcrResCoreC
+  refine (congrArg (checkHon2 (t1 := authRespAtomicTy) (respSendOutH S) (shcrStShpH nNext))
+    (evalCompR_mapPrim pqPrimHooksHonest true [r1, r1, o1p, o1p]
+      (.cons (shcrStShpH n0N, (pauseH, (b32, b1568))) .nil) (shcrResBody F))).trans ?_
+  as_aux_lemma => krfl
+
+end DirectShcrEvalCerts
+
+private abbrev shcrGenSpkBody (S : Setup) (F : AuthKindFuels) :
+    Comp pqxdhOps pqPrimIface [.prod shcrStTy (.prod .nat .nat)]
+      (.prod _root_.SignalPqxdh.Security.ReductionDsl.authRespTy shcrStTy) :=
+  letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x => shcrGenSpkB S F.K_on s x
 
 private def shcrGenSpkCoreC (S : Setup) (F : AuthKindFuels) :
     Comp pqAtomicOps pqAuthPrimIface [.prod (embedTy shcrStTy) (.prod .nat .nat)]
       (.prod authRespAtomicTy (embedTy shcrStTy)) :=
-  rawPrimLift1 (a := .prod shcrStTy (.prod .nat .nat))
-    (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x => shcrGenSpkB S F.K_on s x)
+  rawPrimLift1 (shcrGenSpkBody S F)
+
+section DirectShcrGenSpkCerts
+attribute [local irreducible] checkWp2 checkShort checkHon2 evalCompR evalCompRPrim
 
 private theorem eval_shcrGenSpk_dom (S : Setup) (F : AuthKindFuels) :
     checkWp2 respOnOutW (shcrStShpW nNext) 78515000 0 0 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true [o1, o1, o1, o1, o1, o1]
-        (.cons (shcrStShpW n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkCoreC S F)) = true := by krfl
+        (.cons (shcrStShpW n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkCoreC S F)) = true := by
+  unfold shcrGenSpkCoreC
+  refine (congrArg (checkWp2 respOnOutW (shcrStShpW nNext) 78515000 0 0 0)
+    (evalCompR_mapPrim pqPrimHooksDom true [o1, o1, o1, o1, o1, o1]
+      (.cons (shcrStShpW n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkBody S F))).trans ?_
+  as_aux_lemma => krfl
 
 private theorem eval_shcrGenSpk_short (S : Setup) (F : AuthKindFuels) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true [o1, o1, o1, o1, o1, o1]
-      (.cons (shcrStShpW n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkCoreC S F)) = true := by krfl
+      (.cons (shcrStShpW n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkCoreC S F)) = true := by
+  unfold shcrGenSpkCoreC
+  refine (congrArg checkShort
+    (evalCompR_mapPrim pqPrimHooksShort true [o1, o1, o1, o1, o1, o1]
+      (.cons (shcrStShpW n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkBody S F))).trans ?_
+  as_aux_lemma => krfl
 
 private theorem eval_shcrGenSpk_hon (S : Setup) (F : AuthKindFuels) :
     checkHon2 (t1 := authRespAtomicTy) (respBaseOutH S) (shcrStShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true [o1, o1, o1, o1, o1, o1]
-        (.cons (shcrStShpH n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkCoreC S F)) = true := by krfl
+        (.cons (shcrStShpH n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkCoreC S F)) = true := by
+  unfold shcrGenSpkCoreC
+  refine (congrArg (checkHon2 (t1 := authRespAtomicTy) (respBaseOutH S) (shcrStShpH nNext))
+    (evalCompR_mapPrim pqPrimHooksHonest true [o1, o1, o1, o1, o1, o1]
+      (.cons (shcrStShpH n0N, (NatB.ofN, NatB.ofN)) .nil) (shcrGenSpkBody S F))).trans ?_
+  as_aux_lemma => krfl
+
+end DirectShcrGenSpkCerts
 
 private def tryPauseWrap (S : Setup) (K : ℕ) (opk : Bool) :
     Comp pqxdhOps pqPrimIface [.prod shcrStTy sendQTy] (.opt (.prod (B 1568) pauseTy)) :=
@@ -566,69 +1586,137 @@ private def tryPauseWrapC (S : Setup) (K : ℕ) (opk : Bool) :
       (embedTy (.opt (.prod (B 1568) pauseTy))) :=
   rawPrimLift1 (tryPauseWrap S K opk)
 
+section DirectShcrPauseCerts
+attribute [local irreducible] checkWp1 checkShort checkHon1 evalCompR evalCompRPrim
+
 private theorem eval_shcrTryPauseWrap_dom (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkWp1 (OptTag.any, (bMaxM, pauseW)) 498345000 378547000 0 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true (List.replicate 10 o1)
         (.cons (shcrStShpW n0N, sendShW) .nil) (tryPauseWrapC S F.K_on opk)) = true := by
-  cases opk <;> krfl
+  unfold tryPauseWrapC
+  refine (congrArg (checkWp1 (OptTag.any, (bMaxM, pauseW)) 498345000 378547000 0 0)
+    (evalCompR_mapPrim pqPrimHooksDom true (List.replicate 10 o1)
+      (.cons (shcrStShpW n0N, sendShW) .nil) (tryPauseWrap S F.K_on opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
 
 private theorem eval_shcrTryPauseWrap_short (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true (List.replicate 10 o1)
       (.cons (shcrStShpW n0N, sendShW) .nil) (tryPauseWrapC S F.K_on opk)) = true := by
-  cases opk <;> krfl
+  unfold tryPauseWrapC
+  refine (congrArg checkShort
+    (evalCompR_mapPrim pqPrimHooksShort true (List.replicate 10 o1)
+      (.cons (shcrStShpW n0N, sendShW) .nil) (tryPauseWrap S F.K_on opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
 
 private theorem eval_shcrTryPauseWrap_hon (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkHon1 (OptTag.any, (bMaxM, pauseH))
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true (List.replicate 10 o1)
         (.cons (shcrStShpH n0N, sendShH) .nil) (tryPauseWrapC S F.K_on opk)) = true := by
-  cases opk <;> krfl
+  unfold tryPauseWrapC
+  refine (congrArg (checkHon1 (OptTag.any, (bMaxM, pauseH)))
+    (evalCompR_mapPrim pqPrimHooksHonest true (List.replicate 10 o1)
+      (.cons (shcrStShpH n0N, sendShH) .nil) (tryPauseWrap S F.K_on opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
+
+end DirectShcrPauseCerts
+
+private abbrev shcrSendBody (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    Comp pqxdhOps pqPrimIface [.prod shcrStTy sendQTy]
+      (.prod _root_.SignalPqxdh.Security.ReductionDsl.authRespTy shcrStTy) :=
+  letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x => shcrSendKC S F.K_on F.K_ro opk s x
 
 private def shcrSendCoreC (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     Comp pqAtomicOps pqAuthPrimIface [.prod (embedTy shcrStTy) authSendQAtomicTy]
       (.prod authRespAtomicTy (embedTy shcrStTy)) :=
-  rawPrimLift1 (a := .prod shcrStTy sendQTy)
-    (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x => shcrSendKC S F.K_on F.K_ro opk s x)
+  rawPrimLift1 (shcrSendBody S F opk)
+
+section DirectShcrSendCerts
+attribute [local irreducible] checkWp2 checkShort checkHon2 evalCompR evalCompRPrim
 
 private theorem eval_shcrSend_dom (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkWp2 respOnOutW (shcrStShpW nNext) 3475163500 77102000 222200 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true (List.replicate 10 o1 ++ [r1, r1, o1, o1])
-        (.cons (shcrStShpW n0N, sendShW) .nil) (shcrSendCoreC S F opk)) = true := by cases opk <;> krfl
+        (.cons (shcrStShpW n0N, sendShW) .nil) (shcrSendCoreC S F opk)) = true := by
+  unfold shcrSendCoreC
+  refine (congrArg (checkWp2 respOnOutW (shcrStShpW nNext) 3475163500 77102000 222200 0)
+    (evalCompR_mapPrim pqPrimHooksDom true (List.replicate 10 o1 ++ [r1, r1, o1, o1])
+      (.cons (shcrStShpW n0N, sendShW) .nil) (shcrSendBody S F opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
 
 private theorem eval_shcrSend_short (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true (List.replicate 10 o1 ++ [r1, r1, o1, o1])
-      (.cons (shcrStShpW n0N, sendShW) .nil) (shcrSendCoreC S F opk)) = true := by cases opk <;> krfl
+      (.cons (shcrStShpW n0N, sendShW) .nil) (shcrSendCoreC S F opk)) = true := by
+  unfold shcrSendCoreC
+  refine (congrArg checkShort
+    (evalCompR_mapPrim pqPrimHooksShort true (List.replicate 10 o1 ++ [r1, r1, o1, o1])
+      (.cons (shcrStShpW n0N, sendShW) .nil) (shcrSendBody S F opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
 
 private theorem eval_shcrSend_hon (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkHon2 (t1 := authRespAtomicTy) (respSendOutH S) (shcrStShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true (List.replicate 10 o1 ++ [r1, r1, o1, o1])
-        (.cons (shcrStShpH n0N, sendShH) .nil) (shcrSendCoreC S F opk)) = true := by cases opk <;> krfl
+        (.cons (shcrStShpH n0N, sendShH) .nil) (shcrSendCoreC S F opk)) = true := by
+  unfold shcrSendCoreC
+  refine (congrArg (checkHon2 (t1 := authRespAtomicTy) (respSendOutH S) (shcrStShpH nNext))
+    (evalCompR_mapPrim pqPrimHooksHonest true (List.replicate 10 o1 ++ [r1, r1, o1, o1])
+      (.cons (shcrStShpH n0N, sendShH) .nil) (shcrSendBody S F opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
+
+end DirectShcrSendCerts
+
+private abbrev shcrRecvBody (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    Comp pqxdhOps pqPrimIface [.prod shcrStTy recvQTy]
+      (.prod _root_.SignalPqxdh.Security.ReductionDsl.authRespTy shcrStTy) :=
+  letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x => shcrAcceptKB S F.K_on F.K_ro opk s x
 
 private def shcrRecvCoreC (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     Comp pqAtomicOps pqAuthPrimIface [.prod (embedTy shcrStTy) authRecvQAtomicTy]
       (.prod authRespAtomicTy (embedTy shcrStTy)) :=
-  rawPrimLift1 (a := .prod shcrStTy recvQTy)
-    (letV (.fst (.var .zero)) fun s => letV (.snd (.var (.succ .zero))) fun x => shcrAcceptKB S F.K_on F.K_ro opk s x)
+  rawPrimLift1 (shcrRecvBody S F opk)
+
+section DirectShcrRecvCerts
+attribute [local irreducible] checkWp2 checkShort checkHon2 evalCompR evalCompRPrim
 
 private theorem eval_shcrRecv_dom (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkWp2 respOnOutW (shcrStShpW nNext) 2591693500 151680000 190700 0
       (evalCompR pqAuthPrimIface pqPrimHooksDom true (tsRecv opk)
-        (.cons (shcrStShpW n0N, recvShW) .nil) (shcrRecvCoreC S F opk)) = true := by cases opk <;> krfl
+        (.cons (shcrStShpW n0N, recvShW) .nil) (shcrRecvCoreC S F opk)) = true := by
+  unfold shcrRecvCoreC
+  refine (congrArg (checkWp2 respOnOutW (shcrStShpW nNext) 2591693500 151680000 190700 0)
+    (evalCompR_mapPrim pqPrimHooksDom true (tsRecv opk)
+      (.cons (shcrStShpW n0N, recvShW) .nil) (shcrRecvBody S F opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
 
 private theorem eval_shcrRecv_short (S : Setup) (F : AuthKindFuels) (opk : Bool) (fi : Fin 3) :
     checkShort (evalCompR pqAuthPrimIface pqPrimHooksShort true (tsRecv opk)
       (.cons (shcrStShpW n0N, recvSh3 fi) .nil) (shcrRecvCoreC S F opk)) = true := by
-  cases opk <;> fin_cases fi <;> krfl
+  unfold shcrRecvCoreC
+  refine (congrArg checkShort
+    (evalCompR_mapPrim pqPrimHooksShort true (tsRecv opk)
+      (.cons (shcrStShpW n0N, recvSh3 fi) .nil) (shcrRecvBody S F opk))).trans ?_
+  cases opk <;> fin_cases fi <;> as_aux_lemma => krfl
 
 private theorem eval_shcrRecv_hon (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkHon2 (t1 := authRespAtomicTy) (respRecvOutH S) (shcrStShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true (tsRecv opk)
-        (.cons (shcrStShpH n0N, recvShH) .nil) (shcrRecvCoreC S F opk)) = true := by cases opk <;> krfl
+        (.cons (shcrStShpH n0N, recvShH) .nil) (shcrRecvCoreC S F opk)) = true := by
+  unfold shcrRecvCoreC
+  refine (congrArg (checkHon2 (t1 := authRespAtomicTy) (respRecvOutH S) (shcrStShpH nNext))
+    (evalCompR_mapPrim pqPrimHooksHonest true (tsRecv opk)
+      (.cons (shcrStShpH n0N, recvShH) .nil) (shcrRecvBody S F opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
 
 private theorem eval_shcrRecv_shortKemH (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     checkHon2 (t1 := authRespAtomicTy) (respRecvShortKemOutH S) (shcrStShpH nNext)
       (evalCompR pqAuthPrimIface pqPrimHooksHonest true (tsRecv opk)
         (.cons (shcrStShpH n0N, recvShShortH) .nil) (shcrRecvCoreC S F opk)) = true := by
-  cases opk <;> krfl
+  unfold shcrRecvCoreC
+  refine (congrArg (checkHon2 (t1 := authRespAtomicTy) (respRecvShortKemOutH S) (shcrStShpH nNext))
+    (evalCompR_mapPrim pqPrimHooksHonest true (tsRecv opk)
+      (.cons (shcrStShpH n0N, recvShShortH) .nil) (shcrRecvBody S F opk))).trans ?_
+  cases opk <;> as_aux_lemma => krfl
+
+end DirectShcrRecvCerts
 
 private def roBodyC (cap : ℕ) :
     Comp pqAtomicOps pqAuthPrimIface [.prod authBaseShadowStTy (PB 192)]
@@ -701,16 +1789,24 @@ private theorem shcr_lits_cd (S : Setup) (F : AuthKindFuels) :
     compLitsLeB (2 ^ 32) (shcrKindChDoneC S F) = true := by krfl
 private theorem shcr_lits_fin (S : Setup) (F : AuthKindFuels) :
     compLitsLeB (2 ^ 32) (shcrKindFinishC S F) = true := by krfl
+section DirectShcrStaticCerts
+attribute [local irreducible] compLitsLeB compLoopCaps
+
 private theorem shcr_lits_resCore (F : AuthKindFuels) :
-    compLitsLeB (2 ^ 32) (shcrResCoreC F) = true := by krfl
+    compLitsLeB (2 ^ 32) (shcrResCoreC F) = true := by
+  unfold shcrResCoreC; refine (compLitsLeB_mapPrim (2 ^ 32) (shcrResBody F)).trans ?_; as_aux_lemma => krfl
 private theorem shcr_lits_genSpk (S : Setup) (F : AuthKindFuels) :
-    compLitsLeB (2 ^ 32) (shcrGenSpkCoreC S F) = true := by krfl
+    compLitsLeB (2 ^ 32) (shcrGenSpkCoreC S F) = true := by
+  unfold shcrGenSpkCoreC; refine (compLitsLeB_mapPrim (2 ^ 32) (shcrGenSpkBody S F)).trans ?_; as_aux_lemma => krfl
 private theorem shcr_lits_tryPause (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    compLitsLeB (2 ^ 32) (tryPauseWrapC S F.K_on opk) = true := by cases opk <;> krfl
+    compLitsLeB (2 ^ 32) (tryPauseWrapC S F.K_on opk) = true := by
+  unfold tryPauseWrapC; refine (compLitsLeB_mapPrim (2 ^ 32) (tryPauseWrap S F.K_on opk)).trans ?_; cases opk <;> as_aux_lemma => krfl
 private theorem shcr_lits_send (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    compLitsLeB (2 ^ 32) (shcrSendCoreC S F opk) = true := by cases opk <;> krfl
+    compLitsLeB (2 ^ 32) (shcrSendCoreC S F opk) = true := by
+  unfold shcrSendCoreC; refine (compLitsLeB_mapPrim (2 ^ 32) (shcrSendBody S F opk)).trans ?_; cases opk <;> as_aux_lemma => krfl
 private theorem shcr_lits_recv (S : Setup) (F : AuthKindFuels) (opk : Bool) :
-    compLitsLeB (2 ^ 32) (shcrRecvCoreC S F opk) = true := by cases opk <;> krfl
+    compLitsLeB (2 ^ 32) (shcrRecvCoreC S F opk) = true := by
+  unfold shcrRecvCoreC; refine (compLitsLeB_mapPrim (2 ^ 32) (shcrRecvBody S F opk)).trans ?_; cases opk <;> as_aux_lemma => krfl
 private theorem shcr_lits_syncBody (cap : ℕ) :
     compLitsLeB (2 ^ 32) (syncBodyC (I := pqAuthPrimIface) cap) = true := by krfl
 private theorem shcr_lits_roBody (cap : ℕ) : compLitsLeB (2 ^ 32) (roBodyC cap) = true := by krfl
@@ -719,7 +1815,8 @@ private theorem shcr_lits_roRootBody (cap : ℕ) :
 
 private theorem shcr_caps_resCore (F : AuthKindFuels) (h1 : F.K_on1 ≤ F.K_on + 1) :
     CapsOk F (compLoopCaps pqAuthPrimIface (shcrResCoreC F)) [r1, r1, o1p, o1p] := by
-  have h : compLoopCaps pqAuthPrimIface (shcrResCoreC F) = [F.K_ro, F.K_ro, F.K_on1, F.K_on1] := by krfl
+  have h : compLoopCaps pqAuthPrimIface (shcrResCoreC F) = [F.K_ro, F.K_ro, F.K_on1, F.K_on1] := by
+    unfold shcrResCoreC; refine (compLoopCaps_mapPrim (shcrResBody F)).trans ?_; as_aux_lemma => krfl
   rw [h]
   exact ⟨by dsimp [r1, FuelTag.eval]; omega, by dsimp [r1, FuelTag.eval]; omega,
     by dsimp [o1p, FuelTag.eval]; omega, by dsimp [o1p, FuelTag.eval]; omega, trivial⟩
@@ -727,22 +1824,32 @@ private theorem shcr_caps_resCore (F : AuthKindFuels) (h1 : F.K_on1 ≤ F.K_on +
 private theorem shcr_caps_tryPause (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     CapsOk F (compLoopCaps pqAuthPrimIface (tryPauseWrapC S F.K_on opk))
       (List.replicate 10 o1) := by
-  cases opk <;> exact capsOk_of_patEq (S := S) (ps := patTryPause) (by krfl) (by krfl)
+  have h : compLoopCaps pqAuthPrimIface (tryPauseWrapC S F.K_on opk) = patTryPause.map (CapPat.eval S F) := by
+    unfold tryPauseWrapC; refine (compLoopCaps_mapPrim (tryPauseWrap S F.K_on opk)).trans ?_; cases opk <;> as_aux_lemma => krfl
+  exact capsOk_of_patEq (S := S) (ps := patTryPause) h (by krfl)
 
 private theorem shcr_caps_send (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     CapsOk F (compLoopCaps pqAuthPrimIface (shcrSendCoreC S F opk))
       (List.replicate 10 o1 ++ [r1, r1, o1, o1]) := by
-  cases opk <;> exact capsOk_of_patEq (S := S) (ps := patSend) (by krfl) (by krfl)
+  have h : compLoopCaps pqAuthPrimIface (shcrSendCoreC S F opk) = patSend.map (CapPat.eval S F) := by
+    unfold shcrSendCoreC; refine (compLoopCaps_mapPrim (shcrSendBody S F opk)).trans ?_; cases opk <;> as_aux_lemma => krfl
+  exact capsOk_of_patEq (S := S) (ps := patSend) h (by krfl)
 
 private theorem shcr_caps_recv (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     CapsOk F (compLoopCaps pqAuthPrimIface (shcrRecvCoreC S F opk)) (tsRecv opk) := by
+  have h : compLoopCaps pqAuthPrimIface (shcrRecvCoreC S F opk) = (patRecv opk).map (CapPat.eval S F) := by
+    unfold shcrRecvCoreC; refine (compLoopCaps_mapPrim (shcrRecvBody S F opk)).trans ?_; cases opk <;> as_aux_lemma => krfl
   cases opk
-  · exact capsOk_of_patEq (S := S) (ps := patRecv false) (by krfl) (by krfl)
-  · exact capsOk_of_patEq (S := S) (ps := patRecv true) (by krfl) (by krfl)
+  · exact capsOk_of_patEq (S := S) (ps := patRecv false) h (by krfl)
+  · exact capsOk_of_patEq (S := S) (ps := patRecv true) h (by krfl)
 
 private theorem shcr_caps_genSpk (S : Setup) (F : AuthKindFuels) :
-    CapsOk F (compLoopCaps pqAuthPrimIface (shcrGenSpkCoreC S F)) [o1, o1, o1, o1, o1, o1] :=
-  capsOk_of_rawEq (by krfl)
+    CapsOk F (compLoopCaps pqAuthPrimIface (shcrGenSpkCoreC S F)) [o1, o1, o1, o1, o1, o1] := by
+  have h : compLoopCaps pqAuthPrimIface (shcrGenSpkCoreC S F) = [F.K_on, F.K_on, F.K_on, F.K_on, F.K_on, F.K_on] := by
+    unfold shcrGenSpkCoreC; refine (compLoopCaps_mapPrim (shcrGenSpkBody S F)).trans ?_; as_aux_lemma => krfl
+  exact capsOk_of_rawEq (by rw [h]; krfl)
+
+end DirectShcrStaticCerts
 
 private theorem shcr_caps_roBodies (F : AuthKindFuels) :
     CapsOk F (compLoopCaps pqAuthPrimIface (roBodyC F.K_cap)) [cK, cK] ∧

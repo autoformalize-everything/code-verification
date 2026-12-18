@@ -13,10 +13,13 @@ public import ProofLib
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps2a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0
+import ProofLib.Process.FastElfRelocCore
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0
 
 /-!
 # Kyber-1024 Encaps `SampleNTT` Per-Row Shift & `4 × 3` `memcpy` Dispatch (`KyberSampleEncapsa`)
@@ -281,23 +284,477 @@ theorem step_col_bounce_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
 
 /-! ## 2. Encaps Sub-Atoms & NEON Slot-Shift Phase (`+0x3780 -> +0x3b9c`) -/
 
+private def encShiftColRegionBytes : List (BitVec 8) :=
+  slice_atom_bytes% kyberEncapsNeonAtom 0x3780 0x598
+
+set_option maxRecDepth 200000 in
+private theorem encShiftColRegionBytes_eq :
+    encShiftColRegionBytes = (kyberEncapsNeonAtom.bytes.drop 0x3780).take 0x598 := by
+  rw [← FastElfCore.fastDropBytes_eq_drop, ← FastElfCore.fastTake_eq_take]
+  exact FastElfCore.fastBytesEq_sound rfl
+
+private theorem encShiftCol_subBytes_eq {bs : List (BitVec 8)} (off rel len : Nat)
+    (hoff : off = 0x3780 + rel := by rfl)
+    (hbnd : rel + len ≤ 0x598 := by decide)
+    (h : FastElfCore.fastBytesEq bs
+      (FastElfCore.fastTake len (FastElfCore.fastDropBytes rel encShiftColRegionBytes)) = true := by rfl) :
+    bs = (kyberEncapsNeonAtom.bytes.drop off).take len := by
+  subst hoff
+  have hbs : bs = (encShiftColRegionBytes.drop rel).take len := by
+    rw [← FastElfCore.fastDropBytes_eq_drop, ← FastElfCore.fastTake_eq_take]
+    exact FastElfCore.fastBytesEq_sound h
+  rw [hbs, encShiftColRegionBytes_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega)]
+
+private theorem encShiftCol_bl_word_ok (off rel : Nat)
+    (hoff : off = 0x3780 + rel := by rfl)
+    (hbnd : rel + 4 ≤ 0x598 := by decide)
+    (h : word32OfBytesLE (FastElfCore.fastDropBytes rel encShiftColRegionBytes) 0 &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    word32OfBytesLE kyberEncapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  subst hoff
+  rw [← AtomSep.ObjLink.word32OfBytesLE_drop_take kyberEncapsNeonAtom.bytes hbnd,
+      ← encShiftColRegionBytes_eq, AtomSep.ObjLink.word32OfBytesLE_eq_drop_zero,
+      ← FastElfCore.fastDropBytes_eq_drop]
+  exact h
+
+private theorem encShiftCol_bytes_len {bs : List (BitVec 8)} (len : Nat)
+    (h : FastElfCore.fastLenBytes bs = len := by rfl) : bs.length = len := by
+  rw [← FastElfCore.fastLenBytes_eq_length]; exact h
+
+private meta partial def buildBalSep (xs : Array Lean.Expr) (lo hi : Nat) : Lean.Expr :=
+  if hi ≤ lo then Lean.mkConst ``AtomSep.emp
+  else if lo + 1 == hi then xs[lo]!
+  else
+    let mid := lo + (hi - lo) / 2
+    Lean.mkApp2 (Lean.mkConst ``AtomSep.sepConj) (buildBalSep xs lo mid) (buildBalSep xs mid hi)
+
+private meta partial def extractNatLit? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let .lit (.natVal n) := e then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then extractNatLit? (e.getArg! 1)
+  else if e.isAppOfArity ``BitVec.ofNat 2 then extractNatLit? (e.getArg! 1)
+  else if e.isAppOfArity ``Nat.succ 1 then (extractNatLit? (e.getArg! 0)).map (· + 1)
+  else if e.isConstOf ``Nat.zero then some 0
+  else none
+
+private meta def extractSpAddOff? (spExpr addr : Lean.Expr) : Option Nat :=
+  let a := addr.cleanupAnnotations
+  if a == spExpr then some 0
+  else if a.isAppOfArity ``HAdd.hAdd 6 then
+    let lhs := (a.getArg! 4).cleanupAnnotations
+    if lhs == spExpr then extractNatLit? (a.getArg! 5) else none
+  else none
+
+private meta def mkRawBv64 (n : Nat) : Lean.Expr :=
+  Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkRawNatLit 64) (Lean.mkRawNatLit n)
+
+/-- Pack all `ptsTo (sp + off) .full (leBytes128 v)` / `ptsToU128` / `ptsToUninit (sp + off) 16`
+    slots into a balanced `∗`-tree `M` of canonical `ptsToU128` leaves for `sym_inv_fast`. -/
+local elab "enc_bal_mem" : tactic =>
+  open Lean Meta Elab Tactic in do
+  let g0 ← getMainGoal
+  let g1 ← AtomSep.SymExecImpl.normGoalRegsInPlace g0 (etaBareFVar := false)
+  let gNext ← g1.withContext <| AtomSep.SepTacImpl.withSepRecDepth do
+    let tgt := (← instantiateMVars (← g1.getType)).cleanupAnnotations
+    let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1
+    let P := tgt.getArg! 2; let post := tgt.getArg! 3
+    let pC := P.cleanupAnnotations
+    let cExpr := pC.getArg! 0; let bExpr := pC.getArg! 1
+    let flat ← AtomSep.flattenSepConj bExpr
+    let mut regsExpr? : Option Expr := none
+    let mut spExpr? : Option Expr := none
+    for a in flat.atoms do
+      let ac := a.cleanupAnnotations
+      if regsExpr?.isNone && ac.isAppOfArity ``regsOwn 1 then
+        regsExpr? := some a
+        let rbC := (ac.getArg! 0).cleanupAnnotations
+        if rbC.isAppOfArity ``MachineRegs.mk 35 then spExpr? := some (rbC.getArg! 31)
+    let some regsExpr := regsExpr? | throwError "enc_bal_mem: regsOwn not found"
+    let some spExpr := spExpr? | throwError "enc_bal_mem: MachineRegs.mk not unpacked"
+    let mut origLeaves : Array Expr := #[]
+    let mut canonLeaves : Array Expr := #[]
+    let mut frameAtoms : Array Expr := #[]
+    let bv64Ty := mkApp (mkConst ``BitVec) (mkRawNatLit 64)
+    let addInst ← synthInstance (mkApp3 (mkConst ``HAdd [0, 0, 0]) bv64Ty bv64Ty bv64Ty)
+    let nat16 ← mkAppOptM ``OfNat.ofNat #[mkConst ``Nat, mkNatLit 16, none]
+    for a in flat.atoms do
+      if a == regsExpr then continue
+      let ac := a.cleanupAnnotations
+      if ac.isAppOfArity ``AtomSep.ptsToU128 3 &&
+         (ac.getArg! 1).cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full then
+        if let some off := extractSpAddOff? spExpr (ac.getArg! 0) then
+          origLeaves := origLeaves.push a
+          let addrC := mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) bv64Ty bv64Ty bv64Ty addInst spExpr (mkRawBv64 off)
+          canonLeaves := canonLeaves.push (mkApp3 (mkConst ``AtomSep.ptsToU128) addrC (mkConst ``AtomSep.Dfrac.full) (ac.getArg! 2))
+          continue
+      if ac.isAppOfArity ``AtomSep.ptsTo 3 &&
+         (ac.getArg! 1).cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full &&
+         (ac.getArg! 2).cleanupAnnotations.isAppOfArity ``Arm64.leBytes128 1 then
+        if let some off := extractSpAddOff? spExpr (ac.getArg! 0) then
+          origLeaves := origLeaves.push a
+          let addrC := mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) bv64Ty bv64Ty bv64Ty addInst spExpr (mkRawBv64 off)
+          let val128 := (ac.getArg! 2).cleanupAnnotations.getArg! 0
+          canonLeaves := canonLeaves.push (mkApp3 (mkConst ``AtomSep.ptsToU128) addrC (mkConst ``AtomSep.Dfrac.full) val128)
+          continue
+      if ac.isAppOfArity ``AtomSep.ptsToUninit 2 && extractNatLit? (ac.getArg! 1) == some 16 then
+        if let some off := extractSpAddOff? spExpr (ac.getArg! 0) then
+          origLeaves := origLeaves.push a
+          let addrC := mkApp6 (mkConst ``HAdd.hAdd [0, 0, 0]) bv64Ty bv64Ty bv64Ty addInst spExpr (mkRawBv64 off)
+          canonLeaves := canonLeaves.push (mkApp2 (mkConst ``AtomSep.ptsToUninit) addrC nat16)
+          continue
+      frameAtoms := frameAtoms.push a
+    let mOrig := buildBalSep origLeaves 0 origLeaves.size
+    let mCanon := buildBalSep canonLeaves 0 canonLeaves.size
+    let (rFrame, _) := AtomSep.unflattenSepBig frameAtoms
+    let bOrig := mkApp2 (mkConst ``AtomSep.sepConj) regsExpr (mkApp2 (mkConst ``AtomSep.sepConj) mOrig rFrame)
+    let bCanon := mkApp2 (mkConst ``AtomSep.sepConj) regsExpr (mkApp2 (mkConst ``AtomSep.sepConj) mCanon rFrame)
+    let some hPerm ← AtomSep.SepTacImpl.proveSepPermEq bExpr bOrig
+      | throwError "enc_bal_mem: failed entry perm"
+    let hCanon ← mkExpectedTypeHint (← mkEqRefl bCanon) (← mkEq bOrig bCanon)
+    let hEq ← mkEqTrans hPerm hCanon
+    let nextPre := mkApp2 (mkConst ``AtomSep.sepConj) cExpr bCanon
+    let nextMVar ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Reaches) onExit pc nextPre post) (← g1.getTag)
+    g1.assign (mkAppN (mkConst ``LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0.reaches_eq_body_after_code)
+      #[onExit, pc, cExpr, bExpr, bCanon, post, hEq, nextMVar])
+    return nextMVar.mvarId!
+  replaceMainGoal [gNext]
+
+private theorem enter_seg_block_bal {onExit : ProcessOutcome → Prop} {atom sub : CodeAtom}
+    {pl : LinkPlacement} {ctx M R : SepProp} [SepPersistent ctx] {rb : MachineRegs}
+    {post : BitVec 64 → SepProp}
+    (startOff : Nat)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hsub : CodeAtomLoaded atom pl ⊢
+      CodeAtomLoaded sub (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 startOff)))
+    (hcont : Reaches onExit
+      ((shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 startOff)).atomAddr sub.id + 0#64)
+      (CodeAtomLoaded sub (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 startOff)) ∗
+        (regsOwn rb ∗ (M ∗ (R ∗ ctx)))) post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 startOff)
+      (ctx ∗ (regsOwn rb ∗ (M ∗ R))) post := by
+  refine enter_seg_block startOff hcode hsub ?_
+  rw [AtomSep.sepConj_assoc M R ctx]
+  exact hcont
+
+private theorem exit_seg_block_bal {onExit : ProcessOutcome → Prop} {atom sub : CodeAtom}
+    {pl : LinkPlacement} {ctx M R : SepProp} {rb : MachineRegs}
+    {post : BitVec 64 → SepProp}
+    (startOff lenOff : Nat)
+    (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 (startOff + lenOff))
+      (ctx ∗ (regsOwn rb ∗ (M ∗ R))) post) :
+    Reaches onExit ((shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 startOff)).atomAddr sub.id +
+        BitVec.ofNat 64 lenOff)
+      (CodeAtomLoaded sub (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 startOff)) ∗
+        (regsOwn rb ∗ (M ∗ (R ∗ ctx)))) post := by
+  rw [← AtomSep.sepConj_assoc M R ctx]
+  exact exit_seg_block startOff lenOff hcont
+
+private def PopU128 (a : BitVec 64) (v : BitVec 128) (M M' : SepProp) : Prop :=
+  M = AtomSep.ptsToU128 a .full v ∗ M'
+
+private theorem popU128_left_leaf (a : BitVec 64) (v : BitVec 128) (R : SepProp) :
+    PopU128 a v (AtomSep.ptsToU128 a .full v ∗ R) R := rfl
+
+private theorem popU128_right_leaf (a : BitVec 64) (v : BitVec 128) (L : SepProp) :
+    PopU128 a v (L ∗ AtomSep.ptsToU128 a .full v) L := AtomSep.sepConj_comm L _
+
+private theorem popU128_left {a : BitVec 64} {v : BitVec 128} {L L' R : SepProp}
+    (h : PopU128 a v L L') : PopU128 a v (L ∗ R) (L' ∗ R) := by
+  unfold PopU128 at *; rw [h, AtomSep.sepConj_assoc]
+
+private theorem popU128_right {a : BitVec 64} {v : BitVec 128} {L R R' : SepProp}
+    (h : PopU128 a v R R') : PopU128 a v (L ∗ R) (L ∗ R') := by
+  unfold PopU128 at *; rw [h, AtomSep.sepConj_left_comm]
+
+private theorem reaches_pop_u128 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {C regsAtom M M' R : SepProp} {a : BitVec 64} {v : BitVec 128} {post : BitVec 64 → SepProp}
+    (hpop : PopU128 a v M M')
+    (h : Reaches onExit pc (C ∗ (regsAtom ∗ (M' ∗ (ptsTo a .full (leBytes128 v) ∗ R)))) post) :
+    Reaches onExit pc (C ∗ (regsAtom ∗ (M ∗ R))) post := by
+  have heq : (M ∗ R) = (M' ∗ (ptsTo a .full (leBytes128 v) ∗ R)) := by
+    rw [hpop, AtomSep.sepConj_assoc, AtomSep.sepConj_left_comm]; rfl
+  rw [heq]; exact h
+
+open Lean Meta Elab Tactic in
+private meta partial def findPopU128? (spExpr : Expr) (targetOff : Nat) (M : Expr) :
+    Option (Expr × Expr × Expr × Expr) := do
+  let mC := M.cleanupAnnotations
+  if mC.isAppOfArity ``AtomSep.sepConj 2 then
+    let l := mC.getArg! 0
+    let r := mC.getArg! 1
+    let lC := l.cleanupAnnotations
+    if lC.isAppOfArity ``AtomSep.ptsToU128 3 then
+      if extractSpAddOff? spExpr (lC.getArg! 0) == some targetOff then
+        let a := lC.getArg! 0
+        let v := lC.getArg! 2
+        return (a, v, r, mkApp3 (mkConst ``popU128_left_leaf) a v r)
+    let rC := r.cleanupAnnotations
+    if rC.isAppOfArity ``AtomSep.ptsToU128 3 then
+      if extractSpAddOff? spExpr (rC.getArg! 0) == some targetOff then
+        let a := rC.getArg! 0
+        let v := rC.getArg! 2
+        return (a, v, l, mkApp3 (mkConst ``popU128_right_leaf) a v l)
+    if let some (a, v, l', hL) := findPopU128? spExpr targetOff l then
+      let m' := mkApp2 (mkConst ``AtomSep.sepConj) l' r
+      return (a, v, m', mkApp6 (mkConst ``popU128_left) a v l l' r hL)
+    if let some (a, v, r', hR) := findPopU128? spExpr targetOff r then
+      let m' := mkApp2 (mkConst ``AtomSep.sepConj) l r'
+      return (a, v, m', mkApp6 (mkConst ``popU128_right) a v l r r' hR)
+  none
+
+open Lean Meta Elab Tactic in
+local elab "pop_u128_bal " spStx:term:max ppSpace offStx:num : tactic => do
+  let g0 ← getMainGoal
+  let gNext ← g0.withContext do
+    let spExpr ← Lean.Elab.Term.elabTerm spStx none
+    let targetOff := offStx.getNat
+    let goalTy := (← instantiateMVars (← g0.getType)).cleanupAnnotations
+    unless goalTy.isAppOfArity ``Reaches 4 do throwError "pop_u128_bal: expected Reaches"
+    let onExit := goalTy.getArg! 0
+    let pc := goalTy.getArg! 1
+    let P := goalTy.getArg! 2
+    let post := goalTy.getArg! 3
+    let cExpr := P.getArg! 0
+    let bExpr := P.getArg! 1
+    let regsAtom := bExpr.getArg! 0
+    let body := bExpr.getArg! 1
+    let mExpr := body.getArg! 0
+    let rExpr := body.getArg! 1
+    let some (a, v, m', hPop) := findPopU128? spExpr targetOff mExpr
+      | throwError "pop_u128_bal: offset {targetOff} not found in balanced tree"
+    let leBytes := mkApp (mkConst ``Arm64.leBytes128) v
+    let pAtom := mkApp3 (mkConst ``AtomSep.ptsTo) a (mkConst ``AtomSep.Dfrac.full) leBytes
+    let rNew := mkApp2 (mkConst ``AtomSep.sepConj) pAtom rExpr
+    let nextPre := mkApp2 (mkConst ``AtomSep.sepConj) cExpr
+      (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom
+        (mkApp2 (mkConst ``AtomSep.sepConj) m' rNew))
+    let nextMVar ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp4 (mkConst ``Reaches) onExit pc nextPre post) (← g0.getTag)
+    g0.assign (mkAppN (mkConst ``reaches_pop_u128)
+      #[onExit, pc, cExpr, regsAtom, mExpr, m', rExpr, a, v, post, hPop, nextMVar])
+    return nextMVar.mvarId!
+  replaceMainGoal [gNext]
+
+private def PopProp (X M M' : SepProp) : Prop :=
+  M = X ∗ M'
+
+private theorem popProp_left_leaf (X R : SepProp) : PopProp X (X ∗ R) R := rfl
+
+private theorem popProp_right_leaf (X L : SepProp) : PopProp X (L ∗ X) L :=
+  AtomSep.sepConj_comm L X
+
+private theorem popProp_left {X L L' R : SepProp} (h : PopProp X L L') :
+    PopProp X (L ∗ R) (L' ∗ R) := by
+  unfold PopProp at *; rw [h, AtomSep.sepConj_assoc]
+
+private theorem popProp_right {X L R R' : SepProp} (h : PopProp X R R') :
+    PopProp X (L ∗ R) (L ∗ R') := by
+  unfold PopProp at *; rw [h, AtomSep.sepConj_left_comm]
+
+private theorem reaches_unhide_pop {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {C regsAtom X M B B' : SepProp} {post : BitVec 64 → SepProp}
+    (hpop : PopProp X B B') (heq : X = M)
+    (h : Reaches onExit pc (C ∗ (regsAtom ∗ (M ∗ B'))) post) :
+    Reaches onExit pc (C ∗ (regsAtom ∗ B)) post := by
+  rw [hpop, heq]; exact h
+
+open Lean Meta Elab Tactic in
+private meta partial def findPopProp? (target : Expr) (B : Expr) : Option (Expr × Expr) := do
+  let bC := B.cleanupAnnotations
+  if bC.isAppOfArity ``AtomSep.sepConj 2 then
+    let l := bC.getArg! 0
+    let r := bC.getArg! 1
+    if l.cleanupAnnotations == target then
+      return (r, mkApp2 (mkConst ``popProp_left_leaf) target r)
+    if r.cleanupAnnotations == target then
+      return (l, mkApp2 (mkConst ``popProp_right_leaf) target l)
+    if let some (l', hL) := findPopProp? target l then
+      let b' := mkApp2 (mkConst ``AtomSep.sepConj) l' r
+      return (b', mkApp5 (mkConst ``popProp_left) target l l' r hL)
+    if let some (r', hR) := findPopProp? target r then
+      let b' := mkApp2 (mkConst ``AtomSep.sepConj) l r'
+      return (b', mkApp5 (mkConst ``popProp_right) target l r r' hR)
+  none
+
+open Lean Meta Elab Tactic in
+local elab "unhide_bal_mem " mVarId:ident ppSpace hEqId:ident : tactic => do
+  let g0 ← getMainGoal
+  let gNext ← g0.withContext do
+    let lctx ← getLCtx
+    let some dM := lctx.findFromUserName? mVarId.getId
+      | throwError "unhide_bal_mem: unknown `{mVarId}`"
+    let some dH := lctx.findFromUserName? hEqId.getId
+      | throwError "unhide_bal_mem: unknown `{hEqId}`"
+    let hTy := (← instantiateMVars dH.type).cleanupAnnotations
+    unless hTy.isAppOfArity ``Eq 3 do throwError "unhide_bal_mem: expected Eq"
+    let mOrig := hTy.getArg! 2
+    let goalTy := (← instantiateMVars (← g0.getType)).cleanupAnnotations
+    unless goalTy.isAppOfArity ``Reaches 4 do throwError "unhide_bal_mem: expected Reaches"
+    let onExit := goalTy.getArg! 0
+    let pc := goalTy.getArg! 1
+    let P := goalTy.getArg! 2
+    let post := goalTy.getArg! 3
+    let cExpr := P.getArg! 0
+    let bExpr := P.getArg! 1
+    let regsAtom := bExpr.getArg! 0
+    let body := bExpr.getArg! 1
+    let some (b', hPop) := findPopProp? dM.toExpr body
+      | throwError "unhide_bal_mem: `{mVarId}` not found in body"
+    let nextPre := mkApp2 (mkConst ``AtomSep.sepConj) cExpr
+      (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom
+        (mkApp2 (mkConst ``AtomSep.sepConj) mOrig b'))
+    let nextMVar ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp4 (mkConst ``Reaches) onExit pc nextPre post) (← g0.getTag)
+    g0.assign (mkAppN (mkConst ``reaches_unhide_pop)
+      #[onExit, pc, cExpr, regsAtom, dM.toExpr, mOrig, body, b', post, hPop, dH.toExpr, nextMVar])
+    return nextMVar.mvarId!
+  replaceMainGoal [gNext]
+
+private theorem reaches_pop_ctx_for_exit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {C regsAtom ctx M R_all R_rest : SepProp} {post : BitVec 64 → SepProp}
+    (hpop : PopProp ctx R_all R_rest)
+    (h : Reaches onExit pc (C ∗ (regsAtom ∗ ((M ∗ R_rest) ∗ ctx))) post) :
+    Reaches onExit pc (C ∗ (regsAtom ∗ (M ∗ R_all))) post := by
+  have heq : (M ∗ R_all) = ((M ∗ R_rest) ∗ ctx) := by
+    rw [hpop, AtomSep.sepConj_left_comm, AtomSep.sepConj_comm ctx]
+  rw [heq]; exact h
+
+open Lean Meta Elab Tactic in
+local elab "pop_ctx_for_exit " ctxId:ident : tactic => do
+  let g0 ← getMainGoal
+  let gNext ← g0.withContext do
+    let lctx ← getLCtx
+    let some dCtx := lctx.findFromUserName? ctxId.getId
+      | throwError "pop_ctx_for_exit: unknown `{ctxId}`"
+    let goalTy := (← instantiateMVars (← g0.getType)).cleanupAnnotations
+    unless goalTy.isAppOfArity ``Reaches 4 do throwError "pop_ctx_for_exit: expected Reaches"
+    let onExit := goalTy.getArg! 0
+    let pc := goalTy.getArg! 1
+    let P := goalTy.getArg! 2
+    let post := goalTy.getArg! 3
+    let cExpr := P.getArg! 0
+    let bExpr := P.getArg! 1
+    let regsAtom := bExpr.getArg! 0
+    let body := bExpr.getArg! 1
+    let mExpr := body.getArg! 0
+    let rAll := body.getArg! 1
+    let some (rRest, hPop) := findPopProp? dCtx.toExpr rAll
+      | throwError "pop_ctx_for_exit: `{ctxId}` not found in R_all"
+    let nextPre := mkApp2 (mkConst ``AtomSep.sepConj) cExpr
+      (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom
+        (mkApp2 (mkConst ``AtomSep.sepConj)
+          (mkApp2 (mkConst ``AtomSep.sepConj) mExpr rRest) dCtx.toExpr))
+    let nextMVar ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp4 (mkConst ``Reaches) onExit pc nextPre post) (← g0.getTag)
+    g0.assign (mkAppN (mkConst ``reaches_pop_ctx_for_exit)
+      #[onExit, pc, cExpr, regsAtom, dCtx.toExpr, mExpr, rAll, rRest, post, hPop, nextMVar])
+    return nextMVar.mvarId!
+  replaceMainGoal [gNext]
+
+private theorem reaches_hide_bal_mem {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {C regsAtom M R : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ M_var : SepProp, M_var = M → Reaches onExit pc (C ∗ (regsAtom ∗ (R ∗ M_var))) post) :
+    Reaches onExit pc (C ∗ (regsAtom ∗ (M ∗ R))) post := by
+  rw [AtomSep.sepConj_comm M R]
+  exact h M rfl
+
+private theorem enc_shift_repack_tree {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx regsAtom P Q : SepProp} {post : BitVec 64 → SepProp}
+    (heq : P = Q)
+    (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ Q)) post) :
+    Reaches onExit pc (ctx ∗ (regsAtom ∗ P)) post := by
+  rw [heq]; exact h
+
+private theorem reaches_bupd_in_R {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx regsAtom M A B R : SepProp} {post : BitVec 64 → SepProp}
+    (hupd : A ⊢ |==> B)
+    (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ (M ∗ (B ∗ R)))) post) :
+    Reaches onExit pc (ctx ∗ (regsAtom ∗ (M ∗ (A ∗ R)))) post := by
+  have h0 : (A ∗ R) ⊢ |==> (B ∗ R) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono hupd (AtomSep.bupd_intro R)) (AtomSep.bupd_sepConj _ _)
+  have h1 : (M ∗ (A ∗ R)) ⊢ |==> (M ∗ (B ∗ R)) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro M) h0) (AtomSep.bupd_sepConj _ _)
+  have h2 : (regsAtom ∗ (M ∗ (A ∗ R))) ⊢ |==> (regsAtom ∗ (M ∗ (B ∗ R))) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro regsAtom) h1) (AtomSep.bupd_sepConj _ _)
+  have h3 : (ctx ∗ (regsAtom ∗ (M ∗ (A ∗ R)))) ⊢ |==> (ctx ∗ (regsAtom ∗ (M ∗ (B ∗ R)))) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro ctx) h2) (AtomSep.bupd_sepConj _ _)
+  exact AtomSep.Reaches.bupd_left h3 h
+
+private theorem reaches_bupd_head {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx regsAtom A B R : SepProp} {post : BitVec 64 → SepProp}
+    (hupd : A ⊢ |==> B)
+    (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ (B ∗ R))) post) :
+    Reaches onExit pc (ctx ∗ (regsAtom ∗ (A ∗ R))) post := by
+  have h1 : (A ∗ R) ⊢ |==> (B ∗ R) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono hupd (AtomSep.bupd_intro R)) (AtomSep.bupd_sepConj _ _)
+  have h2 : (regsAtom ∗ (A ∗ R)) ⊢ |==> (regsAtom ∗ (B ∗ R)) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro regsAtom) h1) (AtomSep.bupd_sepConj _ _)
+  have h3 : (ctx ∗ (regsAtom ∗ (A ∗ R))) ⊢ |==> (ctx ∗ (regsAtom ∗ (B ∗ R))) :=
+    AtomSep.Entails.trans (AtomSep.sepConj_mono (AtomSep.bupd_intro ctx) h2) (AtomSep.bupd_sepConj _ _)
+  exact AtomSep.Reaches.bupd_left h3 h
+
+private theorem bupd_u128_in_R {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx regsAtom M R : SepProp} {a : BitVec 64} {v : BitVec 128} {post : BitVec 64 → SepProp}
+    (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ (M ∗ (ptsToUninit a 16 ∗ R)))) post) :
+    Reaches onExit pc (ctx ∗ (regsAtom ∗ (M ∗ (ptsTo a .full (leBytes128 v) ∗ R)))) post :=
+  reaches_bupd_in_R
+    (AtomSep.spatial_ptsTo_bupd_uninit_0 (AtomSep.Entails.refl _) (AtomSep.length_leBytes128 v) rfl) h
+
+private theorem bupd_6xu128_to_uninit96 (sp : BitVec 64) (v0 v1 v2 v3 v4 v5 : BitVec 128) :
+    (AtomSep.ptsToU128 (sp + 0x1250#64) .full v0 ∗
+     AtomSep.ptsToU128 (sp + 0x1260#64) .full v1 ∗
+     AtomSep.ptsToU128 (sp + 0x1270#64) .full v2 ∗
+     AtomSep.ptsToU128 (sp + 0x1280#64) .full v3 ∗
+     AtomSep.ptsToU128 (sp + 0x1290#64) .full v4 ∗
+     AtomSep.ptsToU128 (sp + 0x12a0#64) .full v5) ⊢
+    |==> (ptsToUninit (sp + 0x1250#64) 16 ∗ ptsToUninit (sp + 0x1260#64) 16 ∗
+          ptsToUninit (sp + 0x1270#64) 16 ∗ ptsToUninit (sp + 0x1280#64) 16 ∗
+          ptsToUninit (sp + 0x1290#64) 16 ∗ ptsToUninit (sp + 0x12a0#64) 16) := by
+  have h1 : ∀ a v, AtomSep.ptsToU128 a .full v ⊢ |==> ptsToUninit a 16 := fun a v =>
+    AtomSep.spatial_ptsTo_bupd_uninit_0 (AtomSep.Entails.refl _) (AtomSep.length_leBytes128 v) rfl
+  have step : ∀ {A B C : SepProp}, (B ⊢ |==> C) → (|==> A ∗ B) ⊢ |==> (A ∗ C) := fun h =>
+    AtomSep.Entails.trans (AtomSep.sepConj_mono_right _ h) (AtomSep.bupd_sepConj _ _)
+  refine AtomSep.Entails.trans (AtomSep.sepConj_mono (h1 _ v0) (AtomSep.sepConj_mono (h1 _ v1)
+    (AtomSep.sepConj_mono (h1 _ v2) (AtomSep.sepConj_mono (h1 _ v3)
+      (AtomSep.sepConj_mono (h1 _ v4) (h1 _ v5)))))) ?_
+  exact step (step (step (step (AtomSep.bupd_sepConj _ _))))
+
+local elab "flat_slice_atom_bytes% " srcStx:term:max ppSpace startStx:term:max ppSpace lenStx:term:max : term => do
+  let startExpr ← Lean.Elab.Term.elabTerm startStx (some (Lean.mkConst ``Nat))
+  let lenExpr ← Lean.Elab.Term.elabTerm lenStx (some (Lean.mkConst ``Nat))
+  let srcExpr ← Lean.Elab.Term.elabTerm srcStx none
+  Lean.Elab.Term.synthesizeSyntheticMVarsNoPostponing
+  let start ← AtomSep.ObjLink.SliceAtomBytesImpl.evalGroundNat "startByte" (← Lean.instantiateMVars startExpr)
+  let len ← AtomSep.ObjLink.SliceAtomBytesImpl.evalGroundNat "byteLen" (← Lean.instantiateMVars lenExpr)
+  let bytesExpr ← AtomSep.ObjLink.SliceAtomBytesImpl.resolveSliceSourceBytes (← Lean.instantiateMVars srcExpr)
+  let sliceBa ← AtomSep.ObjLink.SliceAtomBytesImpl.extractByteSlice bytesExpr start len
+  let bv8 := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkRawNatLit 8)
+  let mut res := Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) bv8
+  for i in [:sliceBa.size] do
+    let b := sliceBa.get! (sliceBa.size - 1 - i)
+    let bExpr := Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkRawNatLit 8) (Lean.mkRawNatLit b.toNat)
+    res := Lean.mkApp3 (Lean.mkConst ``List.cons [Lean.Level.zero]) bv8 bExpr res
+  return res
+
 local macro "def_enc_sub" nm:ident id:num off:num len:num : command => do
   let lenNm := Lean.mkIdent (nm.getId.appendAfter "_len")
   let nrNm := Lean.mkIdent (nm.getId.appendAfter "_norel")
   let alNm := Lean.mkIdent (nm.getId.appendAfter "_align")
   let subNm := Lean.mkIdent (nm.getId.appendAfter "_sub")
-  `(@[expose] def $nm : CodeAtom := subAtom $id (slice_atom_bytes% kyberEncapsNeonAtom $off $len)
-    theorem $lenNm : ($nm).bytes.length = $len := by decide +kernel
+  let relStx := Lean.Syntax.mkNumLit (toString (off.getNat - 0x3780))
+  `(@[expose] def $nm : CodeAtom := subAtom $id (flat_slice_atom_bytes% kyberEncapsNeonAtom $off $len)
+    set_option maxRecDepth 200000 in
+    theorem $lenNm : ($nm).bytes.length = $len := encShiftCol_bytes_len $len
     theorem $nrNm : ($nm).relocs = [] := rfl
     theorem $alNm : Nat.max ($nm).align 4 % 4 = 0 := rfl
-    set_option maxRecDepth 2000 in
+    set_option maxRecDepth 200000 in
     theorem $subNm (pl : LinkPlacement) :
         CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
           CodeAtomLoaded $nm (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + BitVec.ofNat 64 $off)) := by
       rw [show $nm = subAtom $id ($nm).bytes from rfl]
       exact codeAtomLoaded_subslice_noRelocs (start := $off) (len := $len)
-        kyberEncapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel)
-        rfl (by decide +kernel) rfl)
+        kyberEncapsNeonAtom_bytes_len (encShiftCol_subBytes_eq $off $relStx $len)
+        (by decide) (by decide) rfl (by decide) rfl)
 
 def_enc_sub encShift1Atom 1140 0x3780 0x1ec
 def_enc_sub encShift2Atom 1141 0x396c 0x228
@@ -355,47 +812,74 @@ theorem enc_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       unfold_slot544_to_words34 (sp := sp) (startOff := 0x0e70) hb2,
       unfold_slot544_to_words34 (sp := sp) (startOff := 0x1090) hb3]
   dsimp only [slot34WordsAt, slotWordsFrom, Nat.reduceAdd]
-  unfold encRowConsts; flat_sp
-  refine enter_seg_block 0x3780 hctx.code (encShift1Atom_sub pl) ?_
-  sym_sample_seg encShift1Atom encShift1Atom_len encShift1Atom_norel encShift1Atom_align hsp16 to 0x1ec
+  unfold encRowConsts
+  enc_bal_mem
+  refine enter_seg_block_bal 0x3780 hctx.code (encShift1Atom_sub pl) ?_
+  sym_inv_fast encShift1Atom encShift1Atom_len encShift1Atom_norel encShift1Atom_align hsp16 to 0x1ec
   refine bind_regs_code fun rbS1 hrbS1 => ?_
-  exit_seg 0x3780 0x1ec; flat_sp; pull_sp sp [0x0a30]; rw [split_hdr128_0_4_at sp 0x0a30 0x0a38]; flat_sp
+  refine exit_seg_block_bal (ctx := ctx) 0x3780 0x1ec ?_
   rw [hrbS1]
-  refine enter_seg_block 0x396c hctx.code (encShift2Atom_sub pl) ?_
-  sym_sample_seg encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x228
+  pop_u128_bal sp 0x0a30
+  rw [split_hdr128_0_4_at sp 0x0a30 0x0a38]
+  refine enter_seg_block_bal 0x396c hctx.code (encShift2Atom_sub pl) ?_
+  sym_inv_fast encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x0c
+  refine reaches_hide_bal_mem fun M_s2a hMs2a => ?_
+  sym_sample_seg encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x10
+  unhide_bal_mem M_s2a hMs2a; clear hMs2a M_s2a
+  sym_inv_fast encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x18
+  refine reaches_hide_bal_mem fun M_s2b hMs2b => ?_
+  sym_sample_seg encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x1c
+  unhide_bal_mem M_s2b hMs2b; clear hMs2b M_s2b
+  sym_inv_fast encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x24
+  refine reaches_hide_bal_mem fun M_s2c hMs2c => ?_
+  sym_sample_seg encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x28
+  unhide_bal_mem M_s2c hMs2c; clear hMs2c M_s2c
+  sym_inv_fast encShift2Atom encShift2Atom_len encShift2Atom_norel encShift2Atom_align hsp16 to 0x228
   refine bind_regs_code fun rbS2 hrbS2 => ?_
-  exit_seg 0x396c 0x228; flat_sp; prep_sp16 sp [] [0x1240]
-  rw [uninit_split2 sp 0x1240 0x1248 8 8 16]; flat_sp; rw [hrbS2]
-  refine enter_seg_block 0x3b94 hctx.code (encShift3Atom_sub pl) ?_
+  pop_ctx_for_exit ctx
+  refine exit_seg_block 0x396c 0x228 ?_
+  pop_u128_bal sp 0x1240
+  refine bupd_u128_in_R ?_
+  rw [uninit_split2 sp 0x1240 0x1248 8 8 16]
+  rw [hrbS2]
+  refine enter_seg_block_bal 0x3b94 hctx.code (encShift3Atom_sub pl) ?_
+  refine reaches_hide_bal_mem fun M_s3 hMs3 => ?_
   sym_sample_seg encShift3Atom encShift3Atom_len encShift3Atom_norel encShift3Atom_align hsp16 to 0x04
   sym_branch hbr
+  unhide_bal_mem M_s3 hMs3; clear hMs3 M_s3
   refine bind_regs_code fun rb' hrb' => ?_
-  exit_seg 0x3b94 0x08; flat_sp
-  pull_sp16_group sp 0x0a40 32
-  change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (poly32WordsAt sp 0x0a40 (packHalfwordsLE h0) ∗ _))) post
-  rw [fold_words32_to_take512 (by omega)]
-  pull_sp16_group sp 0x0c40 32
-  change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (poly32WordsAt sp 0x0c40 (packHalfwordsLE h1) ∗ _))) post
-  rw [fold_words32_to_take512 (by omega)]
-  pull_sp16_group sp 0x0e40 32
-  change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (poly32WordsAt sp 0x0e40 (packHalfwordsLE h2) ∗ _))) post
-  rw [fold_words32_to_take512 (by omega)]
-  pull_sp16_group sp 0x1040 32
-  change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (poly32WordsAt sp 0x1040 (packHalfwordsLE h3) ∗ _))) post
-  rw [fold_words32_to_take512 (by omega)]
+  pop_ctx_for_exit ctx
+  refine exit_seg_block 0x3b94 0x08 ?_
+  refine enc_shift_repack_tree
+    (Q := (AtomSep.ptsToU128 (sp + 0x1250#64) .full (AsmCore.word128OfBytesLE (packHalfwordsLE h3) 448) ∗
+           AtomSep.ptsToU128 (sp + 0x1260#64) .full (AsmCore.word128OfBytesLE (packHalfwordsLE h3) 464) ∗
+           AtomSep.ptsToU128 (sp + 0x1270#64) .full (AsmCore.word128OfBytesLE (packHalfwordsLE h3) 480) ∗
+           AtomSep.ptsToU128 (sp + 0x1280#64) .full (AsmCore.word128OfBytesLE (packHalfwordsLE h3) 496) ∗
+           AtomSep.ptsToU128 (sp + 0x1290#64) .full (AsmCore.word128OfBytesLE (packHalfwordsLE h3) 512) ∗
+           AtomSep.ptsToU128 (sp + 0x12a0#64) .full (AsmCore.word128OfBytesLE (packHalfwordsLE h3) 528)) ∗
+          poly32WordsAt sp 0x0a40 (packHalfwordsLE h0) ∗
+          poly32WordsAt sp 0x0c40 (packHalfwordsLE h1) ∗
+          poly32WordsAt sp 0x0e40 (packHalfwordsLE h2) ∗
+          poly32WordsAt sp 0x1040 (packHalfwordsLE h3) ∗
+          ptsTo (sp + 0x0a30#64) .full (leBytes64 0#64) ∗
+          ptsTo (sp + 0x0a38#64) .full (leBytes64 4#64) ∗
+          ptsTo (sp + 0x1240#64) .full (leBytes64 0#64) ∗
+          ptsToUninit (sp + 0x1248#64) 8 ∗
+          encRowConsts sp dqE8 rho ∗ R)
+    (by dsimp only [encRowConsts, poly32WordsAt, slotWordsFrom, AtomSep.ptsToU128, Nat.reduceAdd]; sep_perm) ?_
+  refine reaches_bupd_head (bupd_6xu128_to_uninit96 sp _ _ _ _ _ _) ?_
+  rw [fold_words32_to_take512 (by omega), fold_words32_to_take512 (by omega),
+      fold_words32_to_take512 (by omega), fold_words32_to_take512 (by omega)]
   uninit_sp8 sp [0x0a30, 0x0a38, 0x1240]
-  pull_sp_group sp [0x0a30, 0x0a38]; rw [← uninit_split2 sp 0x0a30 0x0a38 8 8 16]
-  prep_sp16_flat sp [] [0x1250, 0x1260, 0x1270, 0x1280, 0x1290, 0x12a0]
-  pull_sp_group sp [0x1248, 0x1250, 0x1260, 0x1270, 0x1280, 0x1290, 0x12a0]
-  rw [uninit_merge_104 sp 0x1248 0x1250 0x1260 0x1270 0x1280 0x1290 0x12a0]
-  pull_sp_group sp [0x090, 0x0a0, 0x0b0, 0x0c0, 0x0d8, 0x0e0, 0x0e8, 0x110, 0x120, 0x130, 0x140, 0x150]
-  change Reaches onExit _ (ctx ∗ (regsOwn rb' ∗ (encRowConsts sp dqE8 rho ∗ _))) post
+  have h16 : (ptsToUninit (sp + 0x0a30#64) 8 ∗ ptsToUninit (sp + 0x0a38#64) 8) = ptsToUninit (sp + 0x0a30#64) 16 :=
+    (uninit_split2 sp 0x0a30 0x0a38 8 8 16).symm
+  have h104 := uninit_merge_104 sp 0x1248 0x1250 0x1260 0x1270 0x1280 0x1290 0x12a0
   refine AtomSep.Reaches.mono_pre ?_
     (hcont rb' (by rw [hrb']) (by rw [hrb']; exact hx1) (by rw [hrb']; exact hx19)
       (by rw [hrb']; exact hx20) (by rw [hrb']; exact hx21) (by rw [hrb']; exact hx24)
       (by rw [hrb']) (by rw [hrb']; exact hx26) (by rw [hrb']; exact hx27)
       (by rw [hrb']) (by rw [hrb']; exact hx29))
-  sep_perm
+  rw [← h16, ← h104]; sep_perm
 
 /-! ## 3. Encaps `4 × 3` `memcpy` Column Dispatch (`+0x3b9c -> +0x07cc`) -/
 
@@ -445,12 +929,16 @@ local macro "step_enc_bounce" hpl:ident hctx:ident hsp16:ident hspBnd:ident hrow
     v1:term:max v2:term:max v3:term:max
     mOff:num mAtom:ident mLen:ident mNr:ident mAl:ident mSub:ident
     fOff:num fAtom:ident fLen:ident fNr:ident fAl:ident fSub:ident
-    pl:ident hk0:ident hrb0:term:max hcont:term:max : term =>
+    pl:ident hk0:ident hrb0:term:max hcont:term:max : term => do
+  let r1 := Lean.Syntax.mkNumLit (toString (o1.getNat - 0x3780))
+  let r2 := Lean.Syntax.mkNumLit (toString (o2.getNat - 0x3780))
+  let r3 := Lean.Syntax.mkNumLit (toString (o3.getNat - 0x3780))
   `(step_col_bounce_gen $hsp16 $hspBnd $hrowBnd ($hctx).code ($hctx).memcpy ($hpl).sym_memcpy
       kyberEncapsNeonAtom_align 0x70e0 0x70e8 0x68c0 0x68c8 rfl rfl (by decide) (by decide)
       (fun _ h => h.1) (fun _ _ => colKeep_of_cs) $hhdr $hp $o1 $o2 $o3 $srcOff $dstOff
-      (by decide) (by decide) $v1 (by decide +kernel) (by decide +kernel)
-      $v2 (by decide +kernel) (by decide +kernel) $v3 (by decide +kernel) (by decide +kernel)
+      (by decide) (by decide) $v1 (by decide +kernel) (encShiftCol_bl_word_ok $o1 $r1)
+      $v2 (by decide +kernel) (encShiftCol_bl_word_ok $o2 $r2)
+      $v3 (by decide +kernel) (encShiftCol_bl_word_ok $o3 $r3)
       (prove_mid5 $mOff $mAtom $mLen $mNr $mAl $mSub $pl $hctx $hsp16)
       (prove_fin5 $fOff $fAtom $fLen $fNr $fAl $fSub $pl $hctx $hsp16)
       $hk0 (by rw [$hrb0:term]) (by rw [$hrb0:term]) (by rw [$hrb0:term]; rfl) $hcont)

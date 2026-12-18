@@ -20,10 +20,14 @@ import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
 import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase
+import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwd
+import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted
+import Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame
+import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost
 import Computational.Proofs.Game.PromotedCostedReds.SimFig8WireSnap
 import Computational.Proofs.ReductionDsl.Fig8Atomic
 
@@ -260,11 +264,229 @@ private theorem exprOps_wireSnap_optBytesLitE_addrBA {Γ : List (Ty ASig)}
       (CryptoVerification.E2E.paramsV1 C K idA idB).addrBA) :=
   exprOps_optBytesLitE_addrBA idA idB
 
+omit [SampleableType Pt] in
+private theorem exprOps_keptSendAtomicE (idA idB : IdentityKey) {Γ : List (Ty ASig)} (kE)
+    (hk : ExprOps SimP kE) :
+    ExprOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept.keptSendAtomicE
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB (Γ := Γ) kE) := by
+  auto_ops [hk, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    exprOps_renExpr, exprOps_wk1Expr, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+omit [SampleableType Pt] in
+private theorem exprOps_keptRecvAtomicE (idA idB : IdentityKey) (T : ℕ) {Γ : List (Ty ASig)}
+    (kE cE) (hk : ExprOps SimP kE) (hc : ExprOps SimP cE) :
+    ExprOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept.keptRecvAtomicE
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB T (Γ := Γ) kE cE) := by
+  auto_ops [hk, hc, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    exprOps_renExpr, exprOps_wk1Expr, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+omit [SampleableType Pt] in
+private theorem exprOps_keptEvalAtomicE (idA idB : IdentityKey) (T B : ℕ) {Γ : List (Ty ASig)}
+    (kE cE) (hk : ExprOps SimP kE) (hc : ExprOps SimP cE) :
+    ExprOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept.keptEvalAtomicE
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB T B (Γ := Γ) kE cE) := by
+  auto_ops [hk, hc, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    exprOps_renExpr, exprOps_wk1Expr, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+omit [SampleableType Pt] in
+private theorem exprOps_sentEvalAtomicE (idA idB : IdentityKey) (L B : ℕ) {Γ : List (Ty ASig)}
+    (sE cE c'E) (hs : ExprOps SimP sE) (hc : ExprOps SimP cE) (hc' : ExprOps SimP c'E) :
+    ExprOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept.sentEvalAtomicE
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB L B (Γ := Γ) sE cE c'E) := by
+  auto_ops [hs, hc, hc', exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    exprOps_renExpr, exprOps_wk1Expr, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+omit [SampleableType Pt] in
+private theorem compOps_knownSeedDecryptAtomicFastC {ι : Type} {T : OracleSpec ι}
+    (I' : Iface ASig T) (idA idB : IdentityKey) (L Kc B_cap : ℕ) {Γ : List (Ty ASig)}
+    (snapsE qBE tE wE c'E) (h1 : ExprOps SimP snapsE) (h2 : ExprOps SimP qBE)
+    (h3 : ExprOps SimP tE) (h4 : ExprOps SimP wE) (h5 : ExprOps SimP c'E) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto.knownSeedDecryptAtomicFastC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB L Kc B_cap I' (Γ := Γ) snapsE qBE tE wE c'E) := by
+  auto_ops [h1, h2, h3, h4, h5, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+omit [SampleableType Pt] in
+private theorem compOps_parseRecvRawAtomicC {ι : Type} {T : OracleSpec ι}
+    (I' : Iface ASig T) (idA idB : IdentityKey) (Bc : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto.parseRecvRawAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) I' idA idB Bc (Γ := Γ) inpE) := by
+  auto_ops [h, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+omit [SampleableType Pt] in
+private theorem compOps_wireSnap_parseRecvAtomicC {ι : Type} {T : OracleSpec ι}
+    (I' : Iface ASig T) (idA idB : IdentityKey) (Bc : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8WireSnap.parseRecvAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB Bc I' (Γ := Γ) inpE) := by
+  auto_ops [h, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+private theorem compOps_onAcceptPureAtomicC (L qep : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.onAcceptPureAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) L qep (Γ := Γ) inpE) := by
+  auto_ops [h, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+private theorem compOps_onAnswerPureAtomicC (L qep : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.onAnswerPureAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) L qep (Γ := Γ) inpE) := by
+  auto_ops [h, compOps_onAcceptPureAtomicC]
+
+private theorem compOps_evalCKSAtomicC (idA idB : IdentityKey) (L B_cap T Kc : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.evalCKSAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB L B_cap T Kc (Γ := Γ) inpE) := by
+  auto_ops [h, exprOps_keptEvalAtomicE, exprOps_sentEvalAtomicE, compOps_knownSeedDecryptAtomicFastC]
+
+private theorem compOps_semResyncAtomicC (idA idB : IdentityKey) (L qep T : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.semResyncAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB L qep T (Γ := Γ) inpE) := by
+  auto_ops [h, compOps_onAcceptPureAtomicC, exprOps_keptRecvAtomicE]
+
+private theorem compOps_semFwdAnswerAtomicC (idA idB : IdentityKey) (L qep T : ℕ) {Γ : List (Ty ASig)}
+    (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.semFwdAnswerAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB L qep T (Γ := Γ) inpE) := by
+  auto_ops [h, compOps_onAnswerPureAtomicC, exprOps_keptRecvAtomicE, exprOps_liftFig8Expr]
+
+private theorem compOps_semFwdHookAtomicC (idA idB : IdentityKey) (L qep B_cap T Kc : ℕ)
+    {Γ : List (Ty ASig)} (inpE) (h : ExprOps SimP inpE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost.semFwdHookAtomicC
+      (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) idA idB L qep B_cap T Kc (Γ := Γ) inpE) := by
+  auto_ops [h, compOps_semFwdAnswerAtomicC, compOps_evalCKSAtomicC, compOps_semResyncAtomicC]
+
+private theorem compOps_fwdResyncC (idA idB : IdentityKey) (qep Lq T : ℕ) {Γ : List (Ty ASig)}
+    (stE qBE wE ci?E pkE pq'E cE rE)
+    (h1 : ExprOps SimP stE) (h2 : ExprOps SimP qBE) (h3 : ExprOps SimP wE)
+    (h4 : ExprOps SimP ci?E) (h5 : ExprOps SimP pkE) (h6 : ExprOps SimP pq'E)
+    (h7 : ExprOps SimP cE) (h8 : ExprOps SimP rE) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdResyncC
+      (ℓ := ℓ) (Pt := Pt) C K idA idB Dh encPt encT decT lam qep Lq T (Γ := Γ)
+      stE qBE wE ci?E pkE pq'E cE rE) := by
+  auto_ops [h1, h2, h3, h4, h5, h6, h7, h8, exprOps_keptRecvAtomicE,
+    exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+private theorem compOps_fwdAnswerC (idA idB : IdentityKey) (qep Lq T : ℕ) {Γ : List (Ty ASig)}
+    (stE qBE wE isDelE ci?E pkE pq'E c'E)
+    (h1 : ExprOps SimP stE) (h2 : ExprOps SimP qBE) (h3 : ExprOps SimP wE)
+    (h4 : ExprOps SimP isDelE) (h5 : ExprOps SimP ci?E) (h6 : ExprOps SimP pkE)
+    (h7 : ExprOps SimP pq'E) (h8 : ExprOps SimP c'E) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdAnswerC
+      (ℓ := ℓ) (Pt := Pt) C K idA idB Dh encPt encT decT lam qep Lq T (Γ := Γ)
+      stE qBE wE isDelE ci?E pkE pq'E c'E) := by
+  auto_ops [h1, h2, h3, h4, h5, h6, h7, h8, exprOps_keptRecvAtomicE,
+    exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+private theorem compOps_fwdHookC (idA idB : IdentityKey) (qep q : ℕ) {Γ : List (Ty ASig)}
+    (stE qBE wE isDelE ci?E pkE pq'E honestCE c'E)
+    (h1 : ExprOps SimP stE) (h2 : ExprOps SimP qBE) (h3 : ExprOps SimP wE)
+    (h4 : ExprOps SimP isDelE) (h5 : ExprOps SimP ci?E) (h6 : ExprOps SimP pkE)
+    (h7 : ExprOps SimP pq'E) (h8 : ExprOps SimP honestCE) (h9 : ExprOps SimP c'E) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdHookC
+      (ℓ := ℓ) (Pt := Pt) C K idA idB Dh encPt encT decT lam qep q (Γ := Γ)
+      stE qBE wE isDelE ci?E pkE pq'E honestCE c'E) := by
+  auto_ops [h1, h2, h3, h4, h5, h6, h7, h8, h9, compOps_fwdAnswerC, compOps_fwdResyncC,
+    exprOps_keptEvalAtomicE, exprOps_sentEvalAtomicE, compOps_knownSeedDecryptAtomicFastC]
+
+private theorem compOps_fwdEvictC (idA idB : IdentityKey) (qep q : ℕ) {Γ : List (Ty ASig)}
+    (stE qBE wE isDelE pkE pq'E c'E)
+    (h1 : ExprOps SimP stE) (h2 : ExprOps SimP qBE) (h3 : ExprOps SimP wE)
+    (h4 : ExprOps SimP isDelE) (h5 : ExprOps SimP pkE) (h6 : ExprOps SimP pq'E)
+    (h7 : ExprOps SimP c'E) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost.fwdEvictC
+      (ℓ := ℓ) (Pt := Pt) C K idA idB Dh encPt encT decT lam qep q (Γ := Γ)
+      stE qBE wE isDelE pkE pq'E c'E) := by
+  auto_ops [h1, h2, h3, h4, h5, h6, h7, compOps_fwdAnswerC, exprOps_keptRecvAtomicE,
+    exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
+    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+
+private theorem compOps_dfRecvHookC (idA idB : IdentityKey) (qep q : ℕ) :
+    CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwd.dfRecvHookC
+      (ℓ := ℓ) (Pt := Pt) C K idA idB Dh encPt encT decT lam qep q) := by
+  auto_ops [compOps_fwdHookC, compOps_fwdEvictC, compOps_parseRecvRawAtomicC,
+    compOps_wireSnap_parseRecvAtomicC, exprOps_renExpr, compOps_renComp,
+    exprOps_liftFig8Expr]
+
 private theorem compOps_simFig8StepSend (idA idB : IdentityKey) (qep q : ℕ) :
     CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.simFig8HaltedStepSendC
       (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) idA idB qep q) := by
-  auto_ops [exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
+  auto_ops [exprOps_keptSendAtomicE, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
     exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
     exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
     compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
@@ -288,27 +510,13 @@ private theorem compOps_simFig8StepCorr (idA idB : IdentityKey) (q : ℕ) :
 
 private theorem compOps_simFig8FwdHook (idA idB : IdentityKey) (qep q : ℕ) :
     CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8FwdHookSpec
-      (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).comp := by
-  auto_ops [exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
-    exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
-    exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
-    compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
-    compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
-    exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
-    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
-    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+      (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).comp :=
+  compOps_semFwdHookAtomicC idA idB q qep (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) .v0 trivial
 
 private theorem compOps_simFig8RecvSame (idA idB : IdentityKey) (qep q : ℕ) :
     CompOps SimP (Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8RecvSameSpec
       (Pt := Pt) ℓ C K idA idB Dh encPt encT decT lam qep q).comp := by
-  auto_ops [compOps_simFig8FwdHook, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim,
-    exprOps_liftFig8Expr, exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB,
-    exprOps_optBytesLitE_addrBA, exprOps_wireSnap_optBytesLitE_addrAB,
-    exprOps_wireSnap_optBytesLitE_addrBA, compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC,
-    compOps_drSendAtomicC, compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr,
-    compOps_renComp, exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
-    compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
-    exprOps_fsRecvExpr, exprOps_fsSendExpr]
+  auto_ops [compOps_semFwdHookAtomicC]
 
 /-! ## §2. Top-level `RedOps simCapOpB` Closers -/
 
@@ -325,7 +533,8 @@ theorem v1SessionRedsHaltedClamped_simFig8_redOps_simCap
     Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted.simFig8RedProgHaltedReal]
   split_ifs <;>
     auto_ops [compOps_simFig8StepSend, compOps_simFig8StepCorr, compOps_simFig8FwdHook,
-      compOps_simFig8RecvSame, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim,
+      compOps_simFig8RecvSame, compOps_semFwdHookAtomicC, compOps_parseRecvRawAtomicC,
+      compOps_wireSnap_parseRecvAtomicC, exprOps_liftExpr_sim, compOps_liftCompEmpty_sim,
       exprOps_liftFig8Expr, exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB,
       exprOps_optBytesLitE_addrBA, exprOps_wireSnap_optBytesLitE_addrAB,
       exprOps_wireSnap_optBytesLitE_addrBA, compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC,
@@ -346,12 +555,13 @@ theorem v1SessionRedsHaltedClamped_simDeliverForge_redOps_simCap
   dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted.simDeliverForgeRedProgHalted,
     Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase.simDeliverForgeRedProgHalted]
   split_ifs <;>
-    auto_ops [exprOps_liftExpr_sim, compOps_liftCompEmpty_sim, exprOps_liftFig8Expr,
-      exprOps_pkLitE, exprOps_idKeyAtomLitE, exprOps_optBytesLitE_addrAB,
-      exprOps_optBytesLitE_addrBA, exprOps_wireSnap_optBytesLitE_addrAB,
-      exprOps_wireSnap_optBytesLitE_addrBA, compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC,
-      compOps_drSendAtomicC, compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr,
-      compOps_renComp, exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
+    auto_ops [compOps_dfRecvHookC, exprOps_keptSendAtomicE, exprOps_liftExpr_sim,
+      compOps_liftCompEmpty_sim, exprOps_liftFig8Expr, exprOps_pkLitE, exprOps_idKeyAtomLitE,
+      exprOps_optBytesLitE_addrAB, exprOps_optBytesLitE_addrBA,
+      exprOps_wireSnap_optBytesLitE_addrAB, exprOps_wireSnap_optBytesLitE_addrBA,
+      compOps_spqrSendAtomicC, compOps_spqrRecvAtomicC, compOps_drSendAtomicC,
+      compOps_drReceiveAtomicC, compOps_atomicDraw256, exprOps_renExpr, compOps_renComp,
+      exprOps_wk1Expr, compOps_wk1Comp, exprOps_sendAddrsE, exprOps_expectedAddrsE,
       compOps_spqrSendComp, compOps_spqrRecvComp, compOps_drSendC, compOps_drReceiveC,
       exprOps_fsRecvExpr, exprOps_fsSendExpr]
 

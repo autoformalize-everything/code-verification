@@ -367,6 +367,48 @@ end DecapsSpongeMeta
 
 /-! ## 3. Relocation-Free Straight-Line Sub-Atoms (`+0x42f4 .. +0x56a8`) -/
 
+private def winSponge : List (BitVec 8) :=
+  slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x42f4 0x13b4
+
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem winSponge_eq :
+    winSponge = (decapsulateNeonAtom.bytes.drop 0x42f4).take 0x13b4 :=
+  fast_slice_eq rfl rfl
+
+private theorem sponge_slice_eq (sub : List (BitVec 8)) {off len : Nat}
+    (hbnd : off + len ≤ 0x13b4)
+    (h : sub = (winSponge.drop off).take len) :
+    sub = (decapsulateNeonAtom.bytes.drop (0x42f4 + off)).take len := by
+  rw [h, winSponge_eq, List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
+
+private theorem sponge_word32_eq {off : Nat} {w : BitVec 32}
+    (hbnd : off + 4 ≤ 0x13b4)
+    (h : Arm64.word32OfBytesLE winSponge off = w) :
+    Arm64.word32OfBytesLE decapsulateNeonAtom.bytes (0x42f4 + off) = w := by
+  have hget : ∀ k, k < 4 → decapsulateNeonAtom.bytes[0x42f4 + off + k]? = winSponge[off + k]? := by
+    intro k hk
+    rw [winSponge_eq, List.getElem?_take_of_lt (by omega), List.getElem?_drop, Nat.add_assoc]
+  have h0 := by simpa only [Nat.add_zero] using hget 0 (by decide)
+  have h1 := hget 1 (by decide)
+  have h2 := hget 2 (by decide)
+  have h3 := hget 3 (by decide)
+  rw [← h]; unfold Arm64.word32OfBytesLE; simp only [List.getD_eq_getElem?_getD, h0, h1, h2, h3]
+
+private theorem sponge_memset_hw :
+    Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0x4314 = 0x94000000#32 :=
+  sponge_word32_eq (off := 0x20) (by decide) (by decide)
+
 private def sheadBytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x42f4 0x20
 private def b0Bytes : List (BitVec 8) :=
@@ -382,34 +424,42 @@ private def b4Bytes : List (BitVec 8) :=
 private def b5Bytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x5608 0xa0
 
-set_option maxRecDepth 262144 in
 private theorem cal_shead (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 343 sheadBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x42f4#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 343) (start := 0x42f4) (len := 0x20) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
-set_option maxRecDepth 262144 in
+  (decapsCtx_neonCode pl).trans
+    (codeAtomLoaded_subslice_noRelocs (idx := 343) (start := 0x42f4) (len := 0x20)
+      (sponge_slice_eq sheadBytes (off := 0) (len := 0x20) (by decide) (fast_slice_eq rfl rfl))
+      (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
 private theorem cal_b0 (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢
     CodeAtomLoaded (subAtom 344 b0Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4318#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 344) (start := 0x4318) (len := 0x8c) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
-set_option maxRecDepth 262144 in
+  codeAtomLoaded_subslice_noRelocs (idx := 344) (start := 0x4318) (len := 0x8c)
+    (sponge_slice_eq b0Bytes (off := 0x24) (len := 0x8c) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private theorem cal_b1 (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢
     CodeAtomLoaded (subAtom 345 b1Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x46bc#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 345) (start := 0x46bc) (len := 0xc8) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
-set_option maxRecDepth 262144 in
+  codeAtomLoaded_subslice_noRelocs (idx := 345) (start := 0x46bc) (len := 0xc8)
+    (sponge_slice_eq b1Bytes (off := 0x3c8) (len := 0xc8) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private theorem cal_b2 (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢
     CodeAtomLoaded (subAtom 346 b2Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4a9c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 346) (start := 0x4a9c) (len := 0xd0) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
-set_option maxRecDepth 262144 in
+  codeAtomLoaded_subslice_noRelocs (idx := 346) (start := 0x4a9c) (len := 0xd0)
+    (sponge_slice_eq b2Bytes (off := 0x7a8) (len := 0xd0) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private theorem cal_b3 (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢
     CodeAtomLoaded (subAtom 347 b3Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4e94#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 347) (start := 0x4e94) (len := 0x78) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
-set_option maxRecDepth 262144 in
+  codeAtomLoaded_subslice_noRelocs (idx := 347) (start := 0x4e94) (len := 0x78)
+    (sponge_slice_eq b3Bytes (off := 0xba0) (len := 0x78) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private theorem cal_b4 (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢
     CodeAtomLoaded (subAtom 348 b4Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5230#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 348) (start := 0x5230) (len := 0xb0) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
-set_option maxRecDepth 262144 in
+  codeAtomLoaded_subslice_noRelocs (idx := 348) (start := 0x5230) (len := 0xb0)
+    (sponge_slice_eq b4Bytes (off := 0xf3c) (len := 0xb0) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private theorem cal_b5 (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢
     CodeAtomLoaded (subAtom 349 b5Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5608#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 349) (start := 0x5608) (len := 0xa0) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (idx := 349) (start := 0x5608) (len := 0xa0)
+    (sponge_slice_eq b5Bytes (off := 0x1314) (len := 0xa0) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 /-! ## 4. Stepping `DEC#0..DEC#5` (`+0x4318 -> +0x59e8`) and Row Header (`+0x42f4 -> +0x59e8`) -/
 
@@ -648,20 +698,29 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       | exact seedDupVec_eq_dualLane rho r 2 2 _ (by decide)
       | exact zero_eq_dualLane_colState0 rho r 2 2 _ (by decide) (by decide) (by decide)
       | exact fneg0_eq_dualLane_colState0 rho r 2 2
-      | (repeat rw [readReg64_20]; try dsimp only []
+      | (repeat rw [readReg64_20]; dsimp only []
          first | exact pad_b1_4 rho hr | exact pad_b1_5 rho hr)
   all_goals first
     | exact seedDupVec_eq_dualLane rho r 0 1 _ (by decide)
     | exact zero_eq_dualLane_colState0 rho r 0 1 _ (by decide) (by decide) (by decide)
     | exact fneg0_eq_dualLane_colState0 rho r 0 1
-    | (repeat rw [readReg64_20]; try dsimp only []; exact pad_b0_4 rho hr)
+    | (repeat rw [readReg64_20]; dsimp only []; exact pad_b0_4 rho hr)
+
+private theorem packHalfwordsLE_replicate_zero :
+    ∀ n : Nat, packHalfwordsLE (List.replicate n 0#16) = List.replicate (2 * n) 0#8
+  | 0 => rfl
+  | n + 1 => by
+    simp only [List.replicate_succ, packHalfwordsLE, List.map_cons, List.flatten_cons,
+      List.cons_append, List.nil_append, Nat.mul_add, Nat.mul_one]
+    exact congrArg (0#8 :: 0#8 :: ·) (packHalfwordsLE_replicate_zero n)
 
 private theorem zero1632_split (sp : BitVec 64) :
     ptsTo (sp + 0x16b0#64) .full (List.replicate 1632 ((0#64).truncate 8)) =
       (ptsTo (sp + 0x16b0#64) .full (packHalfwordsLE (List.replicate 272 0#16)) ∗
        ptsTo (sp + 0x18d0#64) .full (packHalfwordsLE (List.replicate 272 0#16)) ∗
        ptsTo (sp + 0x1af0#64) .full (packHalfwordsLE (List.replicate 272 0#16))) := by
-  have hz544 : List.replicate 544 (0#8 : BitVec 8) = packHalfwordsLE (List.replicate 272 0#16) := by decide
+  have hz544 : List.replicate 544 (0#8 : BitVec 8) = packHalfwordsLE (List.replicate 272 0#16) :=
+    (packHalfwordsLE_replicate_zero 272).symm
   change ptsTo (sp + 0x16b0#64) .full (List.replicate 1632 0#8) = _
   rw [show List.replicate 1632 0#8 =
         List.replicate 544 0#8 ++ (List.replicate 544 0#8 ++ List.replicate 544 0#8) by
@@ -734,7 +793,8 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       rw [AtomSep.stackBelow_zero]
       change _ ⊢ Decaps768LoadedCtx pl ∗ regsOwn rbPreMs ∗ AtomSep.emp ∗ ptsToUninit (sp + 0x16b0#64) 0x660 ∗ _
       sep_perm)
-    (step_decaps_memset_uninit (off := 0x4314) (nextOff := 0x4318) (cap := 0) hpl (hrel := rfl)
+    (step_decaps_memset_uninit (off := 0x4314) (nextOff := 0x4318) (cap := 0) hpl
+      (hw := sponge_memset_hw) (hrel := rfl)
       (hsp := hsp) (hdst_bnd := hb_16b0)
       (hcont := fun rbPostMs hcs _ => ?_))
   rw [AtomSep.stackBelow_zero, AtomSep.emp_sepConj]

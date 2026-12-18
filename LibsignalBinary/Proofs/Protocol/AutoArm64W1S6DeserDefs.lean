@@ -1669,4 +1669,6 @@ theorem ProtoDeser4LoopIface.ofDeser4_laws {onExit : ProcessOutcome → Prop} {p
     hbs_cap hsub hpa_floor hsa_floor hpa_ok hsa_ok hpa_err hsa_err
     hpl hcodecs halloc hrt hm hwire hwireMod hwireCtx hslowCode hslowSym hslowVen).toIface
 
+#derive_code_word_tree LibsignalBinary.Generated.Protocol.rNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_fromAtom
+
 end LibsignalBinary.Proofs.Protocol.AutoArm64W1S6DeserDefs

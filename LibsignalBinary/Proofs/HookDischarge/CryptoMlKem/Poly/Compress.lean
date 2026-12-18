@@ -101,30 +101,77 @@ private theorem mod3329_eq_of_int_mod {x : BitVec 16} {c : Nat}
   let u : Nat := (z % 3329).toNat
   decide ((neonCompress1Lane16 x).toNat = compressCoeff 1 u)
 
-private theorem checkCompress1_blocks :
-    ∀ hi : Fin 27, ∀ lo : Fin 256,
-      256 * hi.val + lo.val < 6658 → checkCompress1At (256 * hi.val + lo.val) = true := by
-  decide +kernel
+private theorem sshiftRight15_eq_ite (x : BitVec 16) :
+    x.sshiftRight 15 = if x.toInt < 0 then 0xffff#16 else 0#16 := by
+  apply BitVec.eq_of_toInt_eq
+  rw [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.toInt_sshiftRight_16 x 15 (by omega)]
+  have hlo : -32768 ≤ x.toInt := BitVec.le_toInt x
+  have hhi : x.toInt < 32768 := @BitVec.toInt_lt 16 x
+  split
+  · change x.toInt / 32768 = -1; omega
+  · change x.toInt / 32768 = 0; omega
+
+private theorem toInt_xor_ffff16 (t : BitVec 16) : (0xffff#16 ^^^ t).toInt = -1 - t.toInt := by
+  have hnot : (0xffff#16 ^^^ t) = ~~~t := by
+    rw [show (0xffff#16 : BitVec 16) = BitVec.allOnes 16 from rfl, BitVec.allOnes_xor]
+  rw [hnot]
+  have ht := t.isLt
+  rw [BitVec.toInt_eq_msb_cond, BitVec.toInt_eq_msb_cond, BitVec.msb_not, BitVec.toNat_not]
+  cases t.msb <;> simp <;> omega
+
+private theorem toNat_ushiftRight_15 (y : BitVec 16) :
+    (y >>> 15).toNat = if y.toInt < 0 then 1 else 0 := by
+  have hlo : -32768 ≤ y.toInt := BitVec.le_toInt y
+  have hhi : y.toInt < 32768 := @BitVec.toInt_lt 16 y
+  have hlt := y.isLt
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toInt_eq_msb_cond]
+  rw [BitVec.toInt_eq_msb_cond] at hlo hhi
+  cases hm : y.msb <;> simp only [hm, Bool.false_eq_true, ↓reduceIte, Nat.reducePow] at hlo hhi ⊢ <;> split <;> omega
 
 /-- Exact soundness of NEON `compress_1` for all signed `x ∈ [-3329, 3328]`. -/
 theorem neonCompress1Lane16_spec {x : BitVec 16} (hlo : -3329 ≤ x.toInt) (hhi : x.toInt < 3329) :
     (neonCompress1Lane16 x).toNat = compressCoeff 1 (x.toInt % 3329).toNat ∧
     (neonCompress1Lane16 x).toNat < 2 := by
-  let k := (x.toInt + 3329).toNat
-  have hk : k < 6658 := by omega
-  have hdiv : 256 * (k / 256) + k % 256 = k := Nat.div_add_mod k 256
-  have h := checkCompress1_blocks ⟨k / 256, by omega⟩ ⟨k % 256, by omega⟩ (by dsimp only; omega)
-  dsimp only at h
-  rw [hdiv] at h
-  unfold checkCompress1At at h
-  simp only [decide_eq_true_eq] at h
-  have hz : ((k : Int) - 3329) = x.toInt := by omega
-  have hx : BitVec.ofInt 16 ((k : Int) - 3329) = x := by
-    rw [hz, BitVec.ofInt_toInt]
-  rw [hx, hz] at h
-  refine ⟨h, ?_⟩
-  rw [h]; unfold compressCoeff
-  exact Nat.mod_lt _ (by decide)
+  let u : Nat := (x.toInt % 3329).toNat
+  have hu_lt : u < 3329 := by omega
+  unfold neonCompress1Lane16 neonCompress1PreShift16
+  dsimp only
+  let m1 : BitVec 16 := (x.sshiftRight 15) &&& 0xf2ff#16
+  have hm1_int : m1.toInt = if x.toInt < 0 then -3329 else 0 := by
+    dsimp only [m1]
+    rw [sshiftRight15_eq_ite x]
+    split <;> rfl
+  have hm1_sub : (m1 - x).toInt = -(u : Int) := by
+    rw [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.toInt_sub_of_bounds
+      (by omega) (by omega)]
+    omega
+  let t1 : BitVec 16 := (m1 - x) + 1664#16
+  have ht1_int : t1.toInt = 1664 - (u : Int) := by
+    have h1664 : (1664#16 : BitVec 16).toInt = 1664 := rfl
+    dsimp only [t1]
+    rw [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.toInt_add_of_bounds
+      (by omega) (by omega), hm1_sub, h1664]
+    omega
+  let m2 : BitVec 16 := t1.sshiftRight 15
+  have hxor_int : (m2 ^^^ t1).toInt = if t1.toInt < 0 then -1 - t1.toInt else t1.toInt := by
+    dsimp only [m2]
+    rw [sshiftRight15_eq_ite t1]
+    split
+    · exact toInt_xor_ffff16 t1
+    · rw [BitVec.zero_xor]
+  let res : BitVec 16 := (m2 ^^^ t1) + 0xfcc0#16
+  have hres_int : res.toInt = (m2 ^^^ t1).toInt - 832 := by
+    have h832 : (0xfcc0#16 : BitVec 16).toInt = -832 := rfl
+    dsimp only [res]
+    rw [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.toInt_add_of_bounds
+      (by omega) (by omega), h832]
+    omega
+  change (res >>> 15).toNat = compressCoeff 1 u ∧ (res >>> 15).toNat < 2
+  rw [toNat_ushiftRight_15 res, hres_int, hxor_int, ht1_int]
+  unfold compressCoeff mlkemQ
+  rw [Nat.mod_eq_of_lt hu_lt, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+  simp only [Nat.pow_one, Nat.one_mul]
+  split <;> split <;> omega
 
 theorem neonCompress1Lane16_of_mod {x : BitVec 16} {c : Nat}
     (hlo : -3329 ≤ x.toInt) (hhi : x.toInt < 3329)
@@ -257,45 +304,119 @@ theorem lane16_neonCompress8h {d : Nat} (hd1 : 1 ≤ d) (hd2 : d ≤ 16)
 @[expose] def checkCompressUnsignedAt (d u : Nat) : Bool :=
   decide ((neonCompressUnsigned16 d (BitVec.ofNat 16 u)).toNat = compressCoeff d u)
 
-private theorem checkCompress4_blocks :
-    ∀ hi : Fin 14, ∀ lo : Fin 256,
-      256 * hi.val + lo.val < 3329 → checkCompressUnsignedAt 4 (256 * hi.val + lo.val) = true := by
-  decide +kernel
+private theorem toNat_sqdmulh32_nonneg {a b : BitVec 32}
+    (ha : a.toNat < 2 ^ 31) (hb : b.toNat < 2 ^ 31) :
+    (sqdmulh32 a b).toNat = (a.toNat * b.toNat) / 2 ^ 31 := by
+  have hne : (a == 0x80000000#32 && b == 0x80000000#32) = false := by
+    have ha_ne : a ≠ 0x80000000#32 := by
+      intro h; subst h; exact absurd ha (by decide)
+    simp [ha_ne]
+  unfold sqdmulh32
+  rw [hne]; simp only [Bool.false_eq_true, ↓reduceIte]
+  have ha_msb : a.msb = false := by
+    rw [BitVec.msb_eq_decide]; exact decide_eq_false (by omega)
+  have hb_msb : b.msb = false := by
+    rw [BitVec.msb_eq_decide]; exact decide_eq_false (by omega)
+  have ha_int : a.toInt = (a.toNat : Int) := by rw [BitVec.toInt_eq_msb_cond, ha_msb]; simp
+  have hb_int : b.toInt = (b.toNat : Int) := by rw [BitVec.toInt_eq_msb_cond, hb_msb]; simp
+  let p : BitVec 64 := a.signExtend 64 * b.signExtend 64
+  have hprod_lt : a.toNat * b.toNat < 2 ^ 62 := by
+    have h1 : a.toNat * b.toNat < 2 ^ 31 * 2 ^ 31 :=
+      Nat.mul_lt_mul_of_lt_of_lt ha hb
+    simpa only [← Nat.pow_add] using h1
+  have hp_int : p.toInt = (a.toNat * b.toNat : Nat) := by
+    dsimp only [p]
+    rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by omega),
+      BitVec.toInt_signExtend_of_le (by omega), ha_int, hb_int, Int.bmod_eq_of_le] <;> omega
+  have hp_nat : p.toNat = a.toNat * b.toNat := by
+    have hlt := p.isLt
+    rw [BitVec.toInt_eq_msb_cond] at hp_int
+    cases hpm : p.msb <;> simp only [hpm, Bool.false_eq_true, ↓reduceIte] at hp_int <;> omega
+  have hshl_nat : (p <<< 1).toNat = 2 * (a.toNat * b.toNat) := by
+    rw [BitVec.toNat_shiftLeft, hp_nat, Nat.shiftLeft_eq]
+    simp only [Nat.pow_one]
+    rw [Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  have hshl_msb : (p <<< 1).msb = false := by
+    rw [BitVec.msb_eq_decide, hshl_nat]; exact decide_eq_false (by omega)
+  have hsr_eq : (p <<< 1).sshiftRight 32 = (p <<< 1) >>> 32 := by
+    ext i hi
+    by_cases hsi : 32 + i < 64
+    · simp [BitVec.getElem_sshiftRight, BitVec.getElem_ushiftRight, hsi]
+    · simp [BitVec.getElem_sshiftRight, BitVec.getElem_ushiftRight, hshl_msb, hsi,
+        BitVec.getLsbD_of_ge (p <<< 1) (32 + i) (by omega)]
+  change (((p <<< 1).sshiftRight 32).truncate 32).toNat = _
+  rw [hsr_eq, BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, hshl_nat, Nat.shiftRight_eq_div_pow]
+  have hdiv : 2 * (a.toNat * b.toNat) / 2 ^ 32 = (a.toNat * b.toNat) / 2 ^ 31 := by
+    rw [show (2 ^ 32 : Nat) = 2 * 2 ^ 31 from rfl, Nat.mul_div_mul_left _ _ (by decide)]
+  rw [hdiv, Nat.mod_eq_of_lt]
+  have : (a.toNat * b.toNat) / 2 ^ 31 < 2 ^ 31 :=
+    Nat.div_lt_of_lt_mul (by simpa only [← Nat.pow_add] using hprod_lt)
+  omega
 
-private theorem checkCompress5_blocks :
-    ∀ hi : Fin 14, ∀ lo : Fin 256,
-      256 * hi.val + lo.val < 3329 → checkCompressUnsignedAt 5 (256 * hi.val + lo.val) = true := by
-  decide +kernel
-
-private theorem checkCompress10_blocks :
-    ∀ hi : Fin 14, ∀ lo : Fin 256,
-      256 * hi.val + lo.val < 3329 → checkCompressUnsignedAt 10 (256 * hi.val + lo.val) = true := by
-  decide +kernel
-
-private theorem checkCompress11_blocks :
-    ∀ hi : Fin 14, ∀ lo : Fin 256,
-      256 * hi.val + lo.val < 3329 → checkCompressUnsignedAt 11 (256 * hi.val + lo.val) = true := by
-  decide +kernel
+private theorem toNat_and_mask16 (x : BitVec 16) {d : Nat} (hd : d ≤ 16) :
+    (x &&& BitVec.ofNat 16 ((1 <<< d) - 1)).toNat = x.toNat % 2 ^ d := by
+  have hpow : 1 <<< d = 2 ^ d := by rw [Nat.shiftLeft_eq, Nat.one_mul]
+  rw [hpow]
+  have heq : x &&& BitVec.ofNat 16 (2 ^ d - 1) = BitVec.ofNat 16 (x.toNat % 2 ^ d) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_ofNat, BitVec.getLsbD_ofNat]
+    simp only [hi, decide_true, Bool.true_and, Nat.testBit_mod_two_pow,
+      Nat.testBit_two_pow_sub_one]
+    by_cases hid : i < d
+    · simp [hid, BitVec.getLsbD_eq_getElem hi]
+      exact (BitVec.getLsbD_eq_getElem hi).symm.trans (by rw [BitVec.getLsbD])
+    · simp [hid]
+  rw [heq, BitVec.toNat_ofNat]
+  have : x.toNat % 2 ^ d < 2 ^ 16 :=
+    Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos d)) (Nat.pow_le_pow_right (by decide) hd)
+  exact Nat.mod_eq_of_lt this
 
 theorem neonCompressUnsigned16_spec {d u : Nat}
     (hd : d = 4 ∨ d = 5 ∨ d = 10 ∨ d = 11) (hu : u < 3329) :
     (neonCompressUnsigned16 d (BitVec.ofNat 16 u)).toNat = compressCoeff d u ∧
     (neonCompressUnsigned16 d (BitVec.ofNat 16 u)).toNat < 2 ^ d := by
-  have hdiv : 256 * (u / 256) + u % 256 = u := Nat.div_add_mod u 256
-  have hchk : checkCompressUnsignedAt d u = true := by
-    rw [← hdiv]
-    rcases hd with rfl | rfl | rfl | rfl
-    · exact checkCompress4_blocks ⟨u / 256, by omega⟩ ⟨u % 256, by omega⟩ (by dsimp only; omega)
-    · exact checkCompress5_blocks ⟨u / 256, by omega⟩ ⟨u % 256, by omega⟩ (by dsimp only; omega)
-    · exact checkCompress10_blocks ⟨u / 256, by omega⟩ ⟨u % 256, by omega⟩ (by dsimp only; omega)
-    · exact checkCompress11_blocks ⟨u / 256, by omega⟩ ⟨u % 256, by omega⟩ (by dsimp only; omega)
-  unfold checkCompressUnsignedAt at hchk
-  simp only [decide_eq_true_eq] at hchk
-  refine ⟨hchk, ?_⟩
-  rw [hchk]; unfold compressCoeff
-  have hpow : 1 <<< d = 2 ^ d := by rcases hd with rfl | rfl | rfl | rfl <;> rfl
-  rw [hpow]
-  exact Nat.mod_lt _ (by rcases hd with rfl | rfl | rfl | rfl <;> decide)
+  have hd_le : d ≤ 11 := by omega
+  have h2d_le : 2 ^ d ≤ 2048 := by
+    rcases hd with rfl | rfl | rfl | rfl <;> decide
+  have hpow : 1 <<< d = 2 ^ d := by rw [Nat.shiftLeft_eq, Nat.one_mul]
+  unfold neonCompressUnsigned16
+  dsimp only
+  let comp : BitVec 32 := ((BitVec.ofNat 16 u).zeroExtend 32 <<< d) + 1664#32
+  have hcomp_nat : comp.toNat = u * 2 ^ d + 1664 := by
+    have hmul_le : u * 2 ^ d ≤ 3328 * 2048 := Nat.mul_le_mul (by omega) h2d_le
+    dsimp only [comp]
+    rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      Nat.shiftLeft_eq]
+    have h16 : (1664#32 : BitVec 32).toNat = 1664 := rfl
+    rw [h16, Nat.mod_eq_of_lt (by omega : u < 2 ^ 16),
+      Nat.mod_eq_of_lt (by omega : u < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : u * 2 ^ d < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : u * 2 ^ d + 1664 < 2 ^ 32)]
+  have hcomp_lt : comp.toNat ≤ 6817408 := by
+    rw [hcomp_nat]
+    have := Nat.mul_le_mul (by omega : u ≤ 3328) h2d_le
+    omega
+  have hqd_nat : (sqdmulh32 comp 10321340#32).toNat = (comp.toNat * 10321340) / 2 ^ 31 :=
+    toNat_sqdmulh32_nonneg (by omega) (by decide)
+  have hshr_nat : ((sqdmulh32 comp 10321340#32) >>> 4).toNat = comp.toNat / 3329 := by
+    rw [BitVec.toNat_ushiftRight, hqd_nat, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
+    rw [show (2 ^ 31 * 2 ^ 4 : Nat) = 34359738368 from rfl]
+    have hq_le : comp.toNat / 3329 ≤ 2047 := by omega
+    have hr_lt : comp.toNat % 3329 < 3329 := Nat.mod_lt _ (by decide)
+    have hdm : 3329 * (comp.toNat / 3329) + comp.toNat % 3329 = comp.toNat :=
+      Nat.div_add_mod comp.toNat 3329
+    omega
+  have htrunc_nat : (((sqdmulh32 comp 10321340#32) >>> 4).truncate 16).toNat = comp.toNat / 3329 := by
+    rw [BitVec.toNat_setWidth, hshr_nat, Nat.mod_eq_of_lt (by omega)]
+  have hres : ((((sqdmulh32 comp 10321340#32) >>> 4).truncate 16) &&&
+      BitVec.ofNat 16 ((1 <<< d) - 1)).toNat = (comp.toNat / 3329) % 2 ^ d := by
+    rw [toNat_and_mask16 _ (by omega), htrunc_nat]
+  change ((((sqdmulh32 comp 10321340#32) >>> 4).truncate 16) &&&
+      BitVec.ofNat 16 ((1 <<< d) - 1)).toNat = compressCoeff d u ∧ _
+  rw [hres, hcomp_nat]
+  unfold compressCoeff mlkemQ
+  rw [Nat.mod_eq_of_lt hu, Nat.shiftLeft_eq, hpow]
+  exact ⟨rfl, Nat.mod_lt _ (Nat.two_pow_pos d)⟩
 
 /-- Exact soundness of NEON `compress_{4, 5, 10, 11}` for all signed `x ∈ [-3329, 3328]`. -/
 theorem neonCompressLane16_spec {d : Nat} {x : BitVec 16}
@@ -391,26 +512,49 @@ theorem neonDecompress1Lane16_spec (raw : BitVec 16) :
   decide (0 ≤ out.toInt ∧ out.toInt ≤ 3328) &&
   decide (decompressCoeff d y.val < mlkemQ)
 
-private theorem checkDecompress4_all : ∀ y : Fin (2 ^ 4), checkDecompressAt 4 y = true := by decide +kernel
-private theorem checkDecompress5_all : ∀ y : Fin (2 ^ 5), checkDecompressAt 5 y = true := by decide +kernel
-private theorem checkDecompress10_all : ∀ y : Fin (2 ^ 10), checkDecompressAt 10 y = true := by decide +kernel
-private theorem checkDecompress11_all : ∀ y : Fin (2 ^ 11), checkDecompressAt 11 y = true := by decide +kernel
-
 /-- Exact soundness & canonical range `[0, 3328]` of NEON `decompress_{4, 5, 10, 11}`. -/
 theorem neonDecompressLane16_spec {d : Nat} {y : BitVec 16}
     (hd : d = 4 ∨ d = 5 ∨ d = 10 ∨ d = 11) (hy : y.toNat < 2 ^ d) :
     neonDecompressLane16 d y = BitVec.ofNat 16 (decompressCoeff d y.toNat) ∧
     (0 ≤ (neonDecompressLane16 d y).toInt ∧ (neonDecompressLane16 d y).toInt ≤ 3328) ∧
     decompressCoeff d y.toNat < mlkemQ := by
-  have hchk : checkDecompressAt d ⟨y.toNat, hy⟩ = true := by
-    rcases hd with rfl | rfl | rfl | rfl
-    · exact checkDecompress4_all ⟨y.toNat, hy⟩
-    · exact checkDecompress5_all ⟨y.toNat, hy⟩
-    · exact checkDecompress10_all ⟨y.toNat, hy⟩
-    · exact checkDecompress11_all ⟨y.toNat, hy⟩
-  unfold checkDecompressAt at hchk
-  simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq, Bool.and_eq_true, decide_eq_true_eq] at hchk
-  exact ⟨hchk.1.1, hchk.1.2, hchk.2⟩
+  have hd_nz : (d == 0) = false := by rcases hd with rfl | rfl | rfl | rfl <;> rfl
+  have h2d_le : 2 ^ d ≤ 2048 := by rcases hd with rfl | rfl | rfl | rfl <;> decide
+  have h2d_eq : 2 ^ d = 2 * 2 ^ (d - 1) := by rcases hd with rfl | rfl | rfl | rfl <;> decide
+  have hhalf_le : 2 ^ (d - 1) ≤ 1024 := by rcases hd with rfl | rfl | rfl | rfl <;> decide
+  have hshl_half : 1 <<< (d - 1) = 2 ^ (d - 1) := by rw [Nat.shiftLeft_eq, Nat.one_mul]
+  have hdec : decompressCoeff d y.toNat = (y.toNat * 3329 + 2 ^ (d - 1)) / 2 ^ d := by
+    unfold decompressCoeff mlkemQ
+    rw [hd_nz]; simp only [Bool.false_eq_true, ↓reduceIte, hshl_half, Nat.shiftRight_eq_div_pow]
+  have hdec_lt : decompressCoeff d y.toNat < 3329 := by
+    rw [hdec]
+    apply Nat.div_lt_of_lt_mul
+    have hmul : y.toNat * 3329 ≤ (2 ^ d - 1) * 3329 := Nat.mul_le_mul_right 3329 (by omega)
+    have h2d_pos : 1 ≤ 2 ^ d := Nat.two_pow_pos d
+    have hexp : (2 ^ d - 1) * 3329 + 3329 = 2 ^ d * 3329 := by
+      rw [Nat.sub_mul, Nat.one_mul, Nat.sub_add_cancel]
+      exact Nat.le_mul_of_pos_left 3329 h2d_pos
+    omega
+  have hmul_le : y.toNat * 3329 ≤ 2048 * 3329 := Nat.mul_le_mul_right 3329 (by omega)
+  have hout_nat : (neonDecompressLane16 d y).toNat = decompressCoeff d y.toNat := by
+    unfold neonDecompressLane16
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.toNat_add, BitVec.toNat_mul,
+      BitVec.toNat_setWidth, hshl_half, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.shiftRight_eq_div_pow]
+    rw [Nat.mod_eq_of_lt (by omega : y.toNat < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : 3329 < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : y.toNat * 3329 < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : 2 ^ (d - 1) < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : y.toNat * 3329 + 2 ^ (d - 1) < 2 ^ 32),
+      ← hdec, Nat.mod_eq_of_lt (by omega : decompressCoeff d y.toNat < 2 ^ 16)]
+  have heq : neonDecompressLane16 d y = BitVec.ofNat 16 (decompressCoeff d y.toNat) := by
+    apply BitVec.eq_of_toNat_eq
+    rw [hout_nat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hmsb : (neonDecompressLane16 d y).msb = false := by
+    rw [BitVec.msb_eq_decide, hout_nat]; exact decide_eq_false (by omega)
+  have hint : (neonDecompressLane16 d y).toInt = (decompressCoeff d y.toNat : Int) := by
+    rw [BitVec.toInt_eq_msb_cond, hmsb, hout_nat]; simp
+  refine ⟨heq, ⟨by omega, by omega⟩, hdec_lt⟩
 
 /-- Lifting `decompressCoeff d` (`d ∈ {1, 4, 5, 10, 11}`) over `byteDecodeRaw d bs` produces a
     `PolyBounded16 3328` `Poly16` representing `Spec.decodeAndDecompress d bs`. -/

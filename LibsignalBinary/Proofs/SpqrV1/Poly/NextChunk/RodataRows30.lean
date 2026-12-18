@@ -11,6 +11,8 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Poly
 import LibsignalBinary.Proofs.SpqrV1.Poly.NextChunk.RodataRowsCommon
+import LibsignalBinary.Proofs.SpqrV1.Poly.GF16Fast
+import LibsignalBinary.Proofs.SpqrV1Sync.GF16Laws
 
 /-!
 # `COMPLETE_POINTS_POLYS_30` Row Evaluation
@@ -271,7 +273,644 @@ open CryptoVerification.LibsignalSpqrV1
 @[expose] def cp30Polys : List (PolyConst 30) :=
   [cp30Row0, cp30Row1, cp30Row2, cp30Row3, cp30Row4, cp30Row5, cp30Row6, cp30Row7, cp30Row8, cp30Row9, cp30Row10, cp30Row11, cp30Row12, cp30Row13, cp30Row14, cp30Row15, cp30Row16, cp30Row17, cp30Row18, cp30Row19, cp30Row20, cp30Row21, cp30Row22, cp30Row23, cp30Row24, cp30Row25, cp30Row26, cp30Row27, cp30Row28, cp30Row29]
 
+private def gfOfNat (n : Nat) : GF16 := ⟨BitVec.ofNat 16 n⟩
+
+private def gfMulNat (a b : Nat) : Nat :=
+  match a with
+  | 0 => 0
+  | _ => match b with
+    | 0 => 0
+    | _ => GF16Fast.mulFastNat a b &&& 0xffff
+
+private theorem gfMulNat_lt : ∀ (a b : Nat), gfMulNat a b < 65536
+  | 0, _ => by show 0 < 65536; decide
+  | _ + 1, 0 => by show 0 < 65536; decide
+  | a + 1, b + 1 => by
+    unfold gfMulNat
+    have h : (0xffff : Nat) = 2 ^ 16 - 1 := rfl
+    rw [h, Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt _ (by decide)
+
+private theorem gfOfNat_xor (a b : Nat) :
+    gfOfNat (a ^^^ b) = GF16.add (gfOfNat a) (gfOfNat b) := by
+  unfold gfOfNat GF16.add
+  congr 1
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [hi]
+
+private theorem gfOfNat_mul {a b : Nat} (ha : a < 65536) (hb : b < 65536) :
+    gfOfNat (gfMulNat a b) = GF16.mul (gfOfNat a) (gfOfNat b) := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  cases a with
+  | zero =>
+    show gfOfNat 0 = GF16.mul GF16.ZERO (gfOfNat b)
+    exact (zero_mul' _).symm
+  | succ a' =>
+    cases b with
+    | zero =>
+      show gfOfNat 0 = GF16.mul (gfOfNat (a' + 1)) GF16.ZERO
+      exact (mul_zero' _).symm
+    | succ b' =>
+      rw [← constMul_eq_mul, GF16Fast.gf16_constMul_eq_mulFast]
+      unfold gfOfNat gfMulNat GF16Fast.mulFast GF16Fast.mulFastBV
+      congr 1
+      apply BitVec.eq_of_toNat_eq
+      have hmask : (0xffff : Nat) = 2 ^ 16 - 1 := rfl
+      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb,
+        hmask, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod]
+
+private theorem gfOfNat_toNat (g : GF16) : gfOfNat g.value.toNat = g := by
+  cases g with | mk v => unfold gfOfNat; congr 1; apply BitVec.eq_of_toNat_eq; simp
+
+private def mulLinAux (c prev : GF16) : List GF16 → List GF16
+  | [] => []
+  | x :: xs => GF16.add prev (GF16.mul x c) :: mulLinAux c x xs
+
+private def mulLin (c : GF16) (p : List GF16) : List GF16 :=
+  mulLinAux c GF16.ZERO p
+
+private theorem mulLinAux_length (c prev : GF16) :
+    ∀ p : List GF16, (mulLinAux c prev p).length = p.length
+  | [] => rfl
+  | _ :: xs => congrArg Nat.succ (mulLinAux_length c _ xs)
+
+private theorem mulLin_length (c : GF16) (p : List GF16) :
+    (mulLin c p).length = p.length :=
+  mulLinAux_length c GF16.ZERO p
+
+private theorem mulLinAux_getElem (c : GF16) :
+    ∀ (prev : GF16) (p : List GF16) (k : Nat) (hk : k < p.length),
+      (mulLinAux c prev p)[k]'(by rw [mulLinAux_length]; exact hk) =
+        GF16.add (if _h0 : k = 0 then prev else p[k - 1]'(by omega)) (GF16.mul (p[k]'hk) c)
+  | _, [], _, hk => absurd hk (Nat.not_lt_zero _)
+  | _, _ :: _, 0, _ => rfl
+  | _, x :: xs, k + 1, hk => by
+    have hk' : k < xs.length := Nat.lt_of_succ_lt_succ hk
+    have ih := mulLinAux_getElem c x xs k hk'
+    cases k with
+    | zero => exact ih
+    | succ k' => exact ih
+
+private theorem mulLin_getElem (c : GF16) (p : List GF16) (k : Nat) (hk : k < p.length) :
+    (mulLin c p)[k]'(by rw [mulLin_length]; exact hk) =
+      GF16.add (if _h0 : k = 0 then GF16.ZERO else p[k - 1]'(by omega)) (GF16.mul (p[k]'hk) c) :=
+  mulLinAux_getElem c GF16.ZERO p k hk
+
+private theorem mulLin_comm (a b : GF16) (p : List GF16) :
+    mulLin a (mulLin b p) = mulLin b (mulLin a p) := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  apply List.ext_getElem
+  · simp [mulLin_length]
+  · intro k hk _
+    have hkp : k < p.length := by simpa [mulLin_length] using hk
+    rw [mulLin_getElem a (mulLin b p) k (by simpa [mulLin_length] using hkp),
+        mulLin_getElem b (mulLin a p) k (by simpa [mulLin_length] using hkp)]
+    cases k with
+    | zero =>
+      simp only [↓reduceDIte, mulLin_getElem b p 0 hkp, mulLin_getElem a p 0 hkp,
+        zero_add', mul_assoc', mul_comm' a b]
+    | succ k1 =>
+      have hk1 : k1 < p.length := by omega
+      have hne : k1 + 1 ≠ 0 := Nat.succ_ne_zero k1
+      simp only [hne, ↓reduceDIte, Nat.add_sub_cancel]
+      rw [mulLin_getElem b p k1 hk1, mulLin_getElem b p (k1 + 1) hkp,
+          mulLin_getElem a p k1 hk1, mulLin_getElem a p (k1 + 1) hkp]
+      simp only [hne, ↓reduceDIte, Nat.add_sub_cancel, right_distrib', mul_assoc', mul_comm' b a]
+      set u := if _h0 : k1 = 0 then GF16.ZERO else p[k1 - 1]'(by omega)
+      set t1 := GF16.mul p[k1] b
+      set t2 := GF16.mul p[k1] a
+      set t3 := GF16.mul p[k1 + 1] (GF16.mul a b)
+      rw [add_assoc' u t1, add_assoc' u t2, ← add_assoc' t1 t2 t3, add_comm' t1 t2, add_assoc' t2 t1 t3]
+
+private theorem mulLin_scale (c s : GF16) (p : List GF16) :
+    mulLin c (p.map (fun x => GF16.mul x s)) = (mulLin c p).map (fun x => GF16.mul x s) := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  apply List.ext_getElem
+  · simp [mulLin_length]
+  · intro k hk _
+    have hkp : k < p.length := by simpa [mulLin_length] using hk
+    rw [List.getElem_map, mulLin_getElem c p k hkp, mulLin_getElem c _ k (by simpa using hkp),
+      List.getElem_map, right_distrib', mul_assoc']
+    cases k with
+    | zero => simp [zero_mul', mul_assoc', mul_comm' s c]
+    | succ k1 => simp [List.getElem_map, mul_assoc', mul_comm' s c]
+
+private theorem mulLin_pad_inj (c : GF16) {p q : List GF16} (hlen : p.length = q.length)
+    (heq : mulLin c (p ++ [GF16.ZERO]) = mulLin c (q ++ [GF16.ZERO])) : p = q := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  have hrev : ∀ (d : Nat) (hd : d < p.length),
+      p[p.length - 1 - d]'(by omega) = q[p.length - 1 - d]'(by omega) := by
+    intro d
+    induction d with
+    | zero =>
+      intro hd
+      have hidx := congrArg (fun l => l[p.length]?) heq
+      have h1 : p.length < (p ++ [GF16.ZERO]).length := by simp
+      have h2 : p.length < (q ++ [GF16.ZERO]).length := by simp [hlen]
+      rw [List.getElem?_eq_getElem (by rw [mulLin_length]; exact h1),
+          List.getElem?_eq_getElem (by rw [mulLin_length]; exact h2)] at hidx
+      injection hidx with hidx
+      rw [mulLin_getElem c (p ++ [GF16.ZERO]) p.length h1,
+          mulLin_getElem c (q ++ [GF16.ZERO]) p.length h2] at hidx
+      have hne : p.length ≠ 0 := by omega
+      simp only [hne, ↓reduceDIte] at hidx
+      rw [List.getElem_append_left (by omega : p.length - 1 < p.length),
+          List.getElem_append_left (by omega : p.length - 1 < q.length),
+          List.getElem_append_right (Nat.le_refl p.length),
+          List.getElem_append_right (by omega : q.length ≤ p.length)] at hidx
+      simp only [Nat.sub_self, show p.length - q.length = 0 by omega, List.getElem_singleton,
+        zero_mul', add_zero'] at hidx
+      simpa using hidx
+    | succ d' ih =>
+      intro hd
+      have hnext := ih (by omega)
+      let k := p.length - 1 - d'
+      have hk1 : k < (p ++ [GF16.ZERO]).length := by simp [k]; omega
+      have hk2 : k < (q ++ [GF16.ZERO]).length := by simp [k, hlen]; omega
+      have hidx := congrArg (fun l => l[k]?) heq
+      rw [List.getElem?_eq_getElem (by rw [mulLin_length]; exact hk1),
+          List.getElem?_eq_getElem (by rw [mulLin_length]; exact hk2)] at hidx
+      injection hidx with hidx
+      rw [mulLin_getElem c (p ++ [GF16.ZERO]) k hk1,
+          mulLin_getElem c (q ++ [GF16.ZERO]) k hk2] at hidx
+      have hkne : k ≠ 0 := by omega
+      simp only [hkne, ↓reduceDIte] at hidx
+      rw [List.getElem_append_left (by omega : k - 1 < p.length),
+          List.getElem_append_left (by omega : k - 1 < q.length),
+          List.getElem_append_left (by omega : k < p.length),
+          List.getElem_append_left (by omega : k < q.length)] at hidx
+      have hk_eq : p[k]'(by omega) = q[k]'(by omega) := hnext
+      rw [hk_eq] at hidx
+      have hcancel := congrArg (fun x => GF16.add x (GF16.mul (q[k]'(by omega)) c)) hidx
+      simp only [add_assoc', add_self', add_zero'] at hcancel
+      simpa [k, show p.length - 1 - (d' + 1) = p.length - 1 - d' - 1 by omega] using hcancel
+  apply List.ext_getElem hlen
+  intro i hi _
+  have := hrev (p.length - 1 - i) (by omega)
+  simpa [show p.length - 1 - (p.length - 1 - i) = i by omega] using this
+
+private theorem mulLin_append_zero (c : GF16) (p : List GF16) (hp : 1 ≤ p.length)
+    (htop : p[p.length - 1]'(by omega) = GF16.ZERO) :
+    mulLin c p ++ [GF16.ZERO] = mulLin c (p ++ [GF16.ZERO]) := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  apply List.ext_getElem
+  · simp [mulLin_length]
+  · intro k hk _
+    have hk_le : k ≤ p.length := by simp [mulLin_length] at hk; omega
+    by_cases hlt : k < p.length
+    · rw [List.getElem_append_left (by rw [mulLin_length]; exact hlt),
+          mulLin_getElem c p k hlt,
+          mulLin_getElem c (p ++ [GF16.ZERO]) k (by simp; omega)]
+      cases k with
+      | zero => simp [List.getElem_append_left hlt]
+      | succ k1 =>
+        have hne : k1 + 1 ≠ 0 := Nat.succ_ne_zero k1
+        simp only [hne, ↓reduceDIte, Nat.add_sub_cancel,
+          List.getElem_append_left (by omega : k1 < p.length),
+          List.getElem_append_left hlt]
+    · have hkeq : k = p.length := by omega
+      subst hkeq
+      rw [List.getElem_append_right (by rw [mulLin_length]; exact Nat.le_refl _),
+          mulLin_getElem c (p ++ [GF16.ZERO]) p.length (by simp)]
+      have hne : p.length ≠ 0 := by omega
+      simp only [mulLin_length, Nat.sub_self, List.getElem_singleton, hne, ↓reduceDIte,
+        List.getElem_append_left (by omega : p.length - 1 < p.length),
+        List.getElem_append_right (Nat.le_refl p.length),
+        htop, zero_mul', add_zero']
+
+private theorem multXdiff_eq_mulLin {n : Nat} (hn : 1 ≤ n) (p : PolyConst n) (c : GF16)
+    (hlen : p.coefficients.length = n) (htop : p.coefficients[n - 1]'(by omega) = GF16.ZERO) :
+    p.multXdiff c = .ok ⟨mulLin c p.coefficients⟩ := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  unfold PolyConst.multXdiff
+  have hn0 : (n == 0) = false := beq_false_of_ne (by omega)
+  rw [hn0]; simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [List.getElem?_eq_getElem (by omega : n - 1 < p.coefficients.length), htop]
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  change Except.ok (PolyConst.mk _) = Except.ok (PolyConst.mk _)
+  congr 2
+  apply List.ext_getElem
+  · simp [mulLin_length, hlen]; omega
+  · intro k hk _
+    have hkn : k < p.coefficients.length := by simp [hlen] at hk; omega
+    rw [List.getElem_map, List.getElem_zip, mulLin_getElem c p.coefficients k hkn]
+    simp only [GF16.constSub, GF16.add, List.getElem_map, constMul_eq_mul]
+    cases k with
+    | zero => simp
+    | succ k1 => simp [List.getElem_take]
+
+private def prodRangeGF (n : Nat) : Nat → List GF16
+  | 0 => GF16.ONE :: List.replicate n GF16.ZERO
+  | j + 1 => mulLin (gfOfNat j) (prodRangeGF n j)
+
+private def prodDiffsGF (i : Nat) : Nat → GF16
+  | 0 => GF16.ONE
+  | j + 1 =>
+    if i == j then prodDiffsGF i j
+    else GF16.mul (prodDiffsGF i j) (GF16.add (gfOfNat i) (gfOfNat j))
+
+private theorem testBit_two_mul (n b : Nat) :
+    Nat.testBit (2 * n) b = match b with | 0 => false | b' + 1 => Nat.testBit n b' := by
+  cases b with
+  | zero => simp [Nat.testBit_zero]
+  | succ b' =>
+    rw [Nat.testBit_succ, show 2 * n / 2 = n by omega]
+
+private theorem testBit_two_mul_succ (n b : Nat) :
+    Nat.testBit (2 * n + 1) b = match b with | 0 => true | b' + 1 => Nat.testBit n b' := by
+  cases b with
+  | zero => simp [Nat.testBit_zero]
+  | succ b' =>
+    rw [Nat.testBit_succ, show (2 * n + 1) / 2 = n by omega]
+
+private theorem xor_pair_eq (k j : Nat) :
+    (2 * k + 1) ^^^ (2 * j) = (2 * k) ^^^ (2 * j + 1) ∧
+    (2 * k + 1) ^^^ (2 * j + 1) = (2 * k) ^^^ (2 * j) := by
+  constructor <;> (apply Nat.eq_of_testBit_eq; intro b; cases b <;>
+    simp [Nat.testBit_xor, testBit_two_mul, testBit_two_mul_succ])
+
+private theorem prodDiffsGF_pair (k : Nat) :
+    ∀ m, prodDiffsGF (2 * k + 1) (2 * m) = prodDiffsGF (2 * k) (2 * m)
+  | 0 => rfl
+  | m + 1 => by
+    open CryptoVerification.SpqrV1Sync.GF16Field in
+    have ih := prodDiffsGF_pair k m
+    change prodDiffsGF (2 * k + 1) (2 * m + 1 + 1) = prodDiffsGF (2 * k) (2 * m + 1 + 1)
+    simp only [prodDiffsGF]
+    by_cases hkm : k = m
+    · subst hkm
+      have h1 : (2 * k + 1 == 2 * k + 1) = true := beq_self_eq_true _
+      have h2 : (2 * k + 1 == 2 * k) = false := beq_false_of_ne (by omega)
+      have h3 : (2 * k == 2 * k + 1) = false := beq_false_of_ne (by omega)
+      have h4 : (2 * k == 2 * k) = true := beq_self_eq_true _
+      simp only [h1, h2, h3, h4, ↓reduceIte, Bool.false_eq_true, ih, add_comm']
+    · have h1 : (2 * k + 1 == 2 * m + 1) = false := beq_false_of_ne (by omega)
+      have h2 : (2 * k + 1 == 2 * m) = false := beq_false_of_ne (by omega)
+      have h3 : (2 * k == 2 * m + 1) = false := beq_false_of_ne (by omega)
+      have h4 : (2 * k == 2 * m) = false := beq_false_of_ne (by omega)
+      simp only [h1, h2, h3, h4, Bool.false_eq_true, ↓reduceIte, ih]
+      have ⟨hx1, hx2⟩ := xor_pair_eq k m
+      have ha1 : GF16.add (gfOfNat (2 * k + 1)) (gfOfNat (2 * m)) =
+          GF16.add (gfOfNat (2 * k)) (gfOfNat (2 * m + 1)) := by
+        rw [← gfOfNat_xor, ← gfOfNat_xor, hx1]
+      have ha2 : GF16.add (gfOfNat (2 * k + 1)) (gfOfNat (2 * m + 1)) =
+          GF16.add (gfOfNat (2 * k)) (gfOfNat (2 * m)) := by
+        rw [← gfOfNat_xor, ← gfOfNat_xor, hx2]
+      rw [ha1, ha2, mul_assoc', mul_assoc', mul_comm' (GF16.add (gfOfNat (2 * k)) (gfOfNat (2 * m + 1)))]
+
+private theorem lagrangeLoop_spec (n : Nat) (hn : 2 ≤ n) (hn16 : n < 2 ^ 16) (i : Nat) (hi : i < n) :
+    ∀ (rem j : Nat), j + rem = n →
+      ∀ (p : PolyConst n) (denom : GF16) (hlen : p.coefficients.length = n),
+        (∀ k, (if j ≤ i then j else j - 1) < k → (hk : k < n) → p.coefficients[k]'(hlen.symm ▸ hk) = GF16.ZERO) →
+        (if j ≤ i then p.coefficients ++ [GF16.ZERO] = prodRangeGF n j
+         else mulLin (gfOfNat i) (p.coefficients ++ [GF16.ZERO]) = prodRangeGF n j) →
+        denom = prodDiffsGF i j →
+        ∃ p' : PolyConst n,
+          PolyConst.lagrangeInterpolatePtLoop n (completeOnes n) (gfOfNat i) j rem p denom =
+            .ok (p', prodDiffsGF i n) ∧
+          p'.coefficients.length = n ∧
+          mulLin (gfOfNat i) (p'.coefficients ++ [GF16.ZERO]) = prodRangeGF n n
+  | 0, j, hj, p, denom, hlen, _, hinv, hden => by
+    have hjn : j = n := by omega
+    subst hjn
+    have hnot : ¬(j ≤ i) := by omega
+    simp only [hnot, ↓reduceIte] at hinv
+    exact ⟨p, by simp [PolyConst.lagrangeInterpolatePtLoop, hden], hlen, hinv⟩
+  | rem + 1, j, hj, p, denom, hlen, hdeg, hinv, hden => by
+    open CryptoVerification.SpqrV1Sync.GF16Field in
+    unfold PolyConst.lagrangeInterpolatePtLoop
+    have hj_lt : j < (completeOnes n).length := by simp [completeOnes]; omega
+    have hget : (completeOnes n)[j]? = some { x := gfOfNat j, y := GF16.ONE } := by
+      rw [List.getElem?_eq_getElem hj_lt]
+      simp [completeOnes, gfOfNat, GF16.new]
+    rw [hget]; dsimp only
+    by_cases heq : i = j
+    · subst heq
+      have hbeq : (gfOfNat i == gfOfNat i) = true := beq_self_eq_true _
+      rw [hbeq]; simp only [↓reduceIte]
+      have hle : i ≤ i := Nat.le_refl i
+      simp only [hle, ↓reduceIte] at hinv
+      apply lagrangeLoop_spec n hn hn16 i hi rem (i + 1) (by omega) p denom hlen
+      · intro k hk hkn
+        have hnot : ¬(i + 1 ≤ i) := by omega
+        simp only [hnot, ↓reduceIte, Nat.add_sub_cancel] at hk
+        exact hdeg k (by simp only [hle, ↓reduceIte]; exact hk) hkn
+      · have hnot : ¬(i + 1 ≤ i) := by omega
+        simp only [hnot, ↓reduceIte, prodRangeGF]
+        rw [hinv]
+      · simp [prodDiffsGF, hden]
+    · have hbeq : (gfOfNat i == gfOfNat j) = false := by
+        apply beq_false_of_ne
+        intro hgf
+        have hv : (BitVec.ofNat 16 i).toNat = (BitVec.ofNat 16 j).toNat :=
+          congrArg (fun g : GF16 => g.value.toNat) hgf
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 16),
+          Nat.mod_eq_of_lt (by omega : j < 2 ^ 16)] at hv
+        exact heq hv
+      rw [hbeq]; simp only [Bool.false_eq_true, ↓reduceIte]
+      have htop : p.coefficients[n - 1]'(by omega) = GF16.ZERO := by
+        apply hdeg (n - 1) _ (by omega)
+        split <;> omega
+      rw [multXdiff_eq_mulLin (by omega) p (gfOfNat j) hlen htop]
+      dsimp only [bind, Except.bind]
+      let p1 : PolyConst n := ⟨mulLin (gfOfNat j) p.coefficients⟩
+      have hlen1 : p1.coefficients.length = n := by simp [p1, mulLin_length, hlen]
+      have htop' : p.coefficients[p.coefficients.length - 1]'(by omega) = GF16.ZERO := by
+        simpa [hlen] using htop
+      apply lagrangeLoop_spec n hn hn16 i hi rem (j + 1) (by omega) p1
+        (GF16.constMul denom (GF16.constSub (gfOfNat i) (gfOfNat j))) hlen1
+      · intro k hk hkn
+        dsimp only [p1]
+        rw [mulLin_getElem (gfOfNat j) p.coefficients k (by omega)]
+        have hkgt1 : (if j ≤ i then j else j - 1) < k := by split at hk <;> split <;> omega
+        have hkgt0 : (if j ≤ i then j else j - 1) < k - 1 := by split at hk <;> split <;> omega
+        have hkne : k ≠ 0 := by omega
+        simp only [hkne, ↓reduceDIte]
+        rw [hdeg (k - 1) hkgt0 (by omega), hdeg k hkgt1 hkn, zero_mul', add_zero']
+      · dsimp only [p1]
+        rw [mulLin_append_zero (gfOfNat j) p.coefficients (by omega) htop']
+        by_cases hlt : j < i
+        · have hle1 : j + 1 ≤ i := by omega
+          have hle0 : j ≤ i := by omega
+          simp only [hle1, ↓reduceIte, prodRangeGF]
+          simp only [hle0, ↓reduceIte] at hinv
+          rw [hinv]
+        · have hgt : i < j := by omega
+          have hnot1 : ¬(j + 1 ≤ i) := by omega
+          have hnot0 : ¬(j ≤ i) := by omega
+          simp only [hnot1, ↓reduceIte, prodRangeGF]
+          simp only [hnot0, ↓reduceIte] at hinv
+          rw [mulLin_comm, hinv]
+      · simp only [prodDiffsGF, beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte,
+          constMul_eq_mul, GF16.constSub, GF16.add, hden]
+
+private def mulLinNatAux (c prev : Nat) : List Nat → List Nat
+  | [] => []
+  | x :: xs => (prev ^^^ gfMulNat x c) :: mulLinNatAux c x xs
+
+private def mulLinNat (c : Nat) (p : List Nat) : List Nat :=
+  mulLinNatAux c 0 p
+
+private theorem mulLinNatAux_sound (c : Nat) (hc : c < 65536) :
+    ∀ (prev : Nat) (_hprev : prev < 65536) (p : List Nat) (_hp : ∀ x ∈ p, x < 65536),
+      (mulLinNatAux c prev p).map gfOfNat = mulLinAux (gfOfNat c) (gfOfNat prev) (p.map gfOfNat)
+  | _, _, [], _ => rfl
+  | prev, _, x :: xs, hp => by
+    have hx : x < 65536 := hp x (List.mem_cons_self ..)
+    have hxs : ∀ y ∈ xs, y < 65536 := fun y hy => hp y (List.mem_cons_of_mem _ hy)
+    simp only [mulLinNatAux, mulLinAux, List.map_cons]
+    rw [gfOfNat_xor, gfOfNat_mul hx hc, mulLinNatAux_sound c hc x hx xs hxs]
+
+private theorem mulLinNatAux_lt (c : Nat) :
+    ∀ (prev : Nat) (_hprev : prev < 65536) (p : List Nat) (_hp : ∀ x ∈ p, x < 65536),
+      ∀ y ∈ mulLinNatAux c prev p, y < 65536
+  | _, _, [], _, _, hy => nomatch hy
+  | prev, hprev, x :: xs, hp, y, hy => by
+    have hx : x < 65536 := hp x (List.mem_cons_self ..)
+    have hxs : ∀ z ∈ xs, z < 65536 := fun z hz => hp z (List.mem_cons_of_mem _ hz)
+    simp only [mulLinNatAux, List.mem_cons] at hy
+    rcases hy with rfl | hy'
+    · exact Nat.xor_lt_two_pow (n := 16) hprev (gfMulNat_lt x c)
+    · exact mulLinNatAux_lt c x hx xs hxs y hy'
+
+private def prodRangeNat (n : Nat) : Nat → List Nat
+  | 0 => 1 :: List.replicate n 0
+  | j + 1 => mulLinNat j (prodRangeNat n j)
+
+private theorem prodRangeNat_lt (n : Nat) :
+    ∀ j, ∀ x ∈ prodRangeNat n j, x < 65536
+  | 0, x, hx => by
+    simp only [prodRangeNat, List.mem_cons, List.mem_replicate] at hx
+    rcases hx with rfl | ⟨_, rfl⟩ <;> decide
+  | j + 1, x, hx =>
+    mulLinNatAux_lt j 0 (by decide) (prodRangeNat n j) (prodRangeNat_lt n j) x hx
+
+private theorem prodRangeNat_sound (n : Nat) :
+    ∀ j, j ≤ 65536 → (prodRangeNat n j).map gfOfNat = prodRangeGF n j
+  | 0, _ => by simp [prodRangeNat, prodRangeGF, gfOfNat, GF16.ONE, GF16.ZERO]
+  | j + 1, hj => by
+    simp only [prodRangeNat, prodRangeGF, mulLinNat, mulLin]
+    rw [mulLinNatAux_sound j (by omega) 0 (by decide) (prodRangeNat n j) (prodRangeNat_lt n j),
+      prodRangeNat_sound n j (by omega)]
+    rfl
+
+private def prodDiffsNat (i : Nat) : Nat → Nat
+  | 0 => 1
+  | j + 1 =>
+    if Nat.beq i j then prodDiffsNat i j
+    else gfMulNat (prodDiffsNat i j) (i ^^^ j)
+
+private theorem prodDiffsNat_lt (i : Nat) : ∀ j, prodDiffsNat i j < 65536
+  | 0 => by unfold prodDiffsNat; decide
+  | j + 1 => by
+    unfold prodDiffsNat
+    split
+    · exact prodDiffsNat_lt i j
+    · exact gfMulNat_lt _ _
+
+private theorem prodDiffsNat_sound (i : Nat) (hi : i < 65536) :
+    ∀ j, j ≤ 65536 → gfOfNat (prodDiffsNat i j) = prodDiffsGF i j
+  | 0, _ => rfl
+  | j + 1, hj => by
+    simp only [prodDiffsNat, prodDiffsGF]
+    have hbeq : Nat.beq i j = (i == j) := rfl
+    rw [hbeq]
+    split
+    · exact prodDiffsNat_sound i hi j (by omega)
+    · rw [gfOfNat_mul (prodDiffsNat_lt i j) (Nat.xor_lt_two_pow (n := 16) hi (by omega)),
+        prodDiffsNat_sound i hi j (by omega), gfOfNat_xor]
+
+private def natListBeq : List Nat → List Nat → Bool
+  | [], [] => true
+  | a :: as, b :: bs => match Nat.beq a b with | true => natListBeq as bs | false => false
+  | _, _ => false
+
+private theorem eq_of_natListBeq : ∀ {xs ys : List Nat}, natListBeq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | _ :: _, [], h => nomatch h
+  | [], _ :: _, h => nomatch h
+  | a :: as, b :: bs, h => by
+    dsimp only [natListBeq] at h
+    cases hb : Nat.beq a b with
+    | false => rw [hb] at h; nomatch h
+    | true => rw [hb] at h; rw [Nat.eq_of_beq_eq_true hb, eq_of_natListBeq h]
+
+private def checkRowLinNat (i : Nat) (scaledMaster : List Nat) (row : List Nat) : Bool :=
+  Nat.beq row.length 30 &&
+  natListBeq (mulLinNat i (row ++ [0])) scaledMaster
+
+private def checkGroup2Nat (master : List Nat) (k : Nat) (r0 r1 : List Nat) : Bool :=
+  let inv := r0.getD 29 0
+  Nat.beq (gfMulNat (prodDiffsNat (2 * k) 30) inv) 1 &&
+  let sm := master.map (fun a => gfMulNat a inv)
+  checkRowLinNat (2 * k) sm r0 &&
+  checkRowLinNat (2 * k + 1) sm r1
+
+private def checkAllRows30Nat (rows : List (List Nat)) : Bool :=
+  let master := prodRangeNat 30 30
+  let rec go (k : Nat) : List (List Nat) → Bool
+    | [] => Nat.beq k 15
+    | r0 :: r1 :: rest =>
+      checkGroup2Nat master k r0 r1 && go (k + 1) rest
+    | _ => false
+  go 0 rows
+
+private theorem row_ok_of_checkRowLinNat {i inv : Nat} (hi : i < 30) (hinv : inv < 65536)
+    (row : PolyConst 30)
+    (hinv_gf : GF16.mul (prodDiffsGF i 30) (gfOfNat inv) = GF16.ONE)
+    (hchk : checkRowLinNat i
+      ((prodRangeNat 30 30).map (fun a => gfMulNat a inv))
+      (row.coefficients.map (fun g => g.value.toNat)) = true) :
+    PolyConst.lagrangeInterpolatePt 30 (completeOnes 30) i = .ok row := by
+  open CryptoVerification.SpqrV1Sync.GF16Field in
+  simp only [checkRowLinNat, Bool.and_eq_true] at hchk
+  obtain ⟨hlenB, hlinB⟩ := hchk
+  have hlenNat := Nat.eq_of_beq_eq_true hlenB
+  have hlen : row.coefficients.length = 30 := by simpa using hlenNat
+  have hlinNat : mulLinNat i (row.coefficients.map (fun g => g.value.toNat) ++ [0]) =
+      (prodRangeNat 30 30).map (fun a => gfMulNat a inv) := eq_of_natListBeq hlinB
+  have hrow_lt : ∀ x ∈ row.coefficients.map (fun g => g.value.toNat) ++ [0], x < 65536 := by
+    intro x hx
+    simp only [List.mem_append, List.mem_map, List.mem_singleton] at hx
+    rcases hx with ⟨g, _, rfl⟩ | rfl
+    · exact g.value.isLt
+    · decide
+  have hrow_map : (row.coefficients.map (fun g => g.value.toNat)).map gfOfNat = row.coefficients := by
+    rw [List.map_map]
+    conv_rhs => rw [← List.map_id row.coefficients]
+    apply List.map_congr_left
+    intro g _; exact gfOfNat_toNat g
+  have hlinGF : mulLin (gfOfNat i) (row.coefficients ++ [GF16.ZERO]) =
+      (prodRangeGF 30 30).map (fun x => GF16.mul x (gfOfNat inv)) := by
+    have h1 := congrArg (List.map gfOfNat) hlinNat
+    rw [mulLinNat, mulLinNatAux_sound i (by omega) 0 (by decide) _ hrow_lt] at h1
+    simp only [List.map_append, hrow_map, List.map_singleton] at h1
+    change mulLin (gfOfNat i) (row.coefficients ++ [GF16.ZERO]) = _ at h1
+    rw [h1, ← prodRangeNat_sound 30 30 (by decide), List.map_map, List.map_map]
+    apply List.map_congr_left
+    intro a ha
+    exact gfOfNat_mul (prodRangeNat_lt 30 30 a ha) hinv
+  have hden_ne : prodDiffsGF i 30 ≠ GF16.ZERO := by
+    intro hz; rw [hz, zero_mul'] at hinv_gf; exact zero_ne_one' hinv_gf
+  have hdiv_eq : GF16.constDiv GF16.ONE (prodDiffsGF i 30) = gfOfNat inv := by
+    rw [constDiv_eq_div]
+    have hc := mul_inv_cancel' (prodDiffsGF i 30) hden_ne
+    calc GF16.div GF16.ONE (prodDiffsGF i 30)
+      _ = GF16.mul GF16.ONE (GF16.div GF16.ONE (prodDiffsGF i 30)) := (one_mul' _).symm
+      _ = GF16.mul (GF16.mul (gfOfNat inv) (prodDiffsGF i 30)) (GF16.div GF16.ONE (prodDiffsGF i 30)) := by
+            rw [mul_comm' (gfOfNat inv), hinv_gf]
+      _ = GF16.mul (gfOfNat inv) (GF16.mul (prodDiffsGF i 30) (GF16.div GF16.ONE (prodDiffsGF i 30))) :=
+            mul_assoc' _ _ _
+      _ = GF16.mul (gfOfNat inv) GF16.ONE := by rw [hc]
+      _ = gfOfNat inv := mul_one' _
+  let p0 : PolyConst 30 := { coefficients := GF16.ONE :: List.replicate 29 GF16.ZERO }
+  have hp0_len : p0.coefficients.length = 30 := by simp [p0]
+  have hp0_deg : ∀ k, (if 0 ≤ i then 0 else 0 - 1) < k → (hk : k < 30) →
+      p0.coefficients[k]'(hp0_len.symm ▸ hk) = GF16.ZERO := by
+    intro k hk hkn
+    have hkpos : 0 < k := by split at hk <;> omega
+    cases k with
+    | zero => omega
+    | succ k1 =>
+      simp only [p0, List.getElem_cons_succ, List.getElem_replicate]
+  have hp0_inv : (if 0 ≤ i then p0.coefficients ++ [GF16.ZERO] = prodRangeGF 30 0
+      else mulLin (gfOfNat i) (p0.coefficients ++ [GF16.ZERO]) = prodRangeGF 30 0) := by
+    simp only [Nat.zero_le, ↓reduceIte, p0, prodRangeGF, List.cons_append]
+    rw [← List.replicate_succ', show (29 : Nat) + 1 = 30 from rfl]
+  obtain ⟨p', hloop, hp'len, hp'inv⟩ :=
+    lagrangeLoop_spec 30 (by decide) (by decide) i hi 30 0 rfl p0 GF16.ONE
+      hp0_len hp0_deg hp0_inv rfl
+  unfold PolyConst.lagrangeInterpolatePt
+  have hi_lt : i < (completeOnes 30).length := by simp [completeOnes]; omega
+  rw [List.getElem?_eq_getElem hi_lt]
+  simp only [completeOnes, List.getElem_map, List.getElem_range, GF16.new]
+  change (do let (p, denominator) ← PolyConst.lagrangeInterpolatePtLoop 30 (completeOnes 30) (gfOfNat i) 0 30 p0 GF16.ONE
+             pure (p.mult (GF16.constDiv GF16.ONE denominator))) = Except.ok row
+  rw [hloop]
+  dsimp only [bind, Except.bind, pure, Except.pure]
+  rw [hdiv_eq]
+  congr 1
+  cases row with
+  | mk rcoeffs =>
+    unfold PolyConst.mult
+    congr 1
+    apply mulLin_pad_inj (gfOfNat i)
+    · simp [hp'len, hlen]
+    · have hmap_eq : p'.coefficients.map (fun c => GF16.constMul c (gfOfNat inv)) ++ [GF16.ZERO] =
+          (p'.coefficients ++ [GF16.ZERO]).map (fun x => GF16.mul x (gfOfNat inv)) := by
+        simp only [constMul_eq_mul, List.map_append, List.map_singleton, zero_mul']
+      rw [hmap_eq, mulLin_scale, hp'inv, ← hlinGF]
+
+private theorem checkAllRows30_len :
+    ∀ (k : Nat) (xs : List (List Nat)),
+      checkAllRows30Nat.go (prodRangeNat 30 30) k xs = true → 2 * k + xs.length = 30
+  | k, [], hb => by simp [checkAllRows30Nat.go] at hb; simp only [List.length_nil]; omega
+  | _, [_], hf => by simp [checkAllRows30Nat.go] at hf
+  | k, _ :: _ :: ts, hf => by
+    simp only [checkAllRows30Nat.go, Bool.and_eq_true] at hf
+    have ih := checkAllRows30_len (k + 1) ts hf.2
+    simp only [List.length_cons] at ih ⊢; omega
+
+private theorem checkAllRows30_go_sound :
+    ∀ (k : Nat) (rem : List (PolyConst 30)),
+      checkAllRows30Nat.go (prodRangeNat 30 30) k
+        (rem.map (fun p => p.coefficients.map (fun g => g.value.toNat))) = true →
+      (List.range' (2 * k) rem.length).mapM
+        (fun i => PolyConst.lagrangeInterpolatePt 30 (completeOnes 30) i) = .ok rem
+  | _, [], _ => rfl
+  | _, [_], hchk => by simp [checkAllRows30Nat.go] at hchk
+  | k, p0 :: p1 :: tail, hchk => by
+    simp only [List.map_cons, checkAllRows30Nat.go, Bool.and_eq_true, checkGroup2Nat] at hchk
+    obtain ⟨⟨hmulB, h0, h1⟩, htail⟩ := hchk
+    have hlen_base : 2 * k + (tail.length + 2) = 30 := by
+      have := checkAllRows30_len (k + 1)
+        (tail.map (fun p => p.coefficients.map (fun g => g.value.toNat))) htail
+      simp only [List.length_map] at this; omega
+    have hinv_lt : (p0.coefficients.map (fun g => g.value.toNat)).getD 29 0 < 65536 := by
+      rw [List.getD_eq_getElem?_getD]
+      cases hopt : (p0.coefficients.map (fun g => g.value.toNat))[29]? with
+      | none => decide
+      | some v =>
+        have hmem := List.mem_of_getElem? hopt
+        simp only [List.mem_map] at hmem
+        obtain ⟨g, _, rfl⟩ := hmem
+        exact g.value.isLt
+    have hmul1 : gfMulNat (prodDiffsNat (2 * k) 30)
+        ((p0.coefficients.map (fun g => g.value.toNat)).getD 29 0) = 1 :=
+      Nat.eq_of_beq_eq_true hmulB
+    have hinv_gf0 : GF16.mul (prodDiffsGF (2 * k) 30)
+        (gfOfNat ((p0.coefficients.map (fun g => g.value.toNat)).getD 29 0)) = GF16.ONE := by
+      have h := congrArg gfOfNat hmul1
+      rw [gfOfNat_mul (prodDiffsNat_lt (2 * k) 30) hinv_lt,
+          prodDiffsNat_sound (2 * k) (by omega) 30 (by decide)] at h
+      exact h
+    have hinv_gf1 : GF16.mul (prodDiffsGF (2 * k + 1) 30)
+        (gfOfNat ((p0.coefficients.map (fun g => g.value.toNat)).getD 29 0)) = GF16.ONE := by
+      have hp : prodDiffsGF (2 * k + 1) 30 = prodDiffsGF (2 * k) 30 := prodDiffsGF_pair k 15
+      rw [hp]; exact hinv_gf0
+    have hr0 := row_ok_of_checkRowLinNat (by omega : 2 * k < 30) hinv_lt p0 hinv_gf0 h0
+    have hr1 := row_ok_of_checkRowLinNat (by omega : 2 * k + 1 < 30) hinv_lt p1 hinv_gf1 h1
+    have hrec := checkAllRows30_go_sound (k + 1) tail htail
+    simp only [List.length_cons, List.range'_succ, List.mapM_cons, hr0, hr1]
+    dsimp only [bind, Except.bind, pure, Except.pure]
+    rw [show 2 * k + 1 + 1 = 2 * (k + 1) by omega, hrec]
+
+private theorem mapM_range_eq_of_checkAllRows30Nat (ps : List (PolyConst 30))
+    (h : checkAllRows30Nat (ps.map (fun p => p.coefficients.map (fun g => g.value.toNat))) = true) :
+    COMPLETE_POINTS_POLYS_30 = .ok ps := by
+  have hmapM : COMPLETE_POINTS_POLYS_30 =
+      (List.range 30).mapM (fun i => PolyConst.lagrangeInterpolatePt 30 (completeOnes 30) i) :=
+    lagrangePolysForCompletePoints_eq_mapM 30
+  rw [hmapM, List.range_eq_range']
+  have hlen30 : ps.length = 30 := by
+    have := checkAllRows30_len 0 _ h
+    simp only [Nat.mul_zero, Nat.zero_add, List.length_map] at this
+    exact this
+  have hres := checkAllRows30_go_sound 0 ps h
+  rw [Nat.mul_zero, hlen30] at hres
+  exact hres
+
 theorem completePointsPolys30_eq : COMPLETE_POINTS_POLYS_30 = .ok cp30Polys :=
-  completePointsPolys_eq_of_fast 30 cp30Polys (by decide +kernel)
+  mapM_range_eq_of_checkAllRows30Nat cp30Polys (by decide +kernel)
 
 end CryptoVerification.SpqrV1.Poly.NextChunk

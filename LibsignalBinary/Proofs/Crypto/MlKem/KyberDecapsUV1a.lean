@@ -281,6 +281,70 @@ private theorem zeroSlots16_eq_ptsTo_replicate (sp : BitVec 64) (off n : Nat)
 
 /-! ## 2. Sub-Atoms (`+0xbfd4 .. +0xc5a8`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winVPrep : List (BitVec 8) :=
+  kyber_slice_bytes% kyberDecapsNeonAtom 0xbfd4 0x05d4
+
+private theorem winVPrep_eq :
+    winVPrep = (kyberDecapsNeonAtom.bytes.drop 0xbfd4).take 0x05d4 :=
+  fast_slice_eq rfl rfl
+
+private theorem winVPrep_len : winVPrep.length = 0x05d4 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem vPrep_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0xbfd4 ≤ start := by decide)
+    (hbnd : start - 0xbfd4 + len ≤ 0x05d4 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0xbfd4) winVPrep)).isSome = true := by rfl) :
+    sub = (kyberDecapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := winVPrep) (start := start - 0xbfd4) (len := len) hlen hm
+  rw [winVPrep_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0xbfd4 + (start - 0xbfd4) = start by omega] at hsub
+  exact hsub
+
+private theorem vPrep_call26_word {off : Nat}
+    (hge : 0xbfd4 ≤ off := by decide)
+    (hbnd : off - 0xbfd4 + 4 ≤ 0x05d4 := by decide)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes (off - 0xbfd4) winVPrep) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake := vPrep_slice_eq (sub := (winVPrep.drop (off - 0xbfd4)).take 4) (start := off) (len := 4)
+    hge hbnd
+    (by rw [AtomSep.Process.fastLenBytes_eq_length, List.length_take, List.length_drop, winVPrep_len]; omega)
+    (by
+      rw [AtomSep.Process.fastDropBytes_eq_drop]
+      have hpre := AtomSep.Process.fastMatchBytes_of_prefix
+        ((winVPrep.drop (off - 0xbfd4)).take 4) ((winVPrep.drop (off - 0xbfd4)).drop 4)
+      rw [List.take_append_drop] at hpre
+      rw [hpre]; rfl)
+  have hw : ∀ (xs : List (BitVec 8)) (k : Nat),
+      Arm64.word32OfBytesLE xs k = Arm64.word32OfBytesLE ((xs.drop k).take 4) 0 := by
+    intro xs k; simp [Arm64.word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw kyberDecapsNeonAtom.bytes off, ← htake]
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at h
+  have hhead : Arm64.word32OfBytesLE ((winVPrep.drop (off - 0xbfd4)).take 4) 0 =
+      AtomSep.ObjLink.headWord4 (winVPrep.drop (off - 0xbfd4)) := by
+    have hlen4 : 4 ≤ (winVPrep.drop (off - 0xbfd4)).length := by rw [List.length_drop, winVPrep_len]; omega
+    rcases hd : winVPrep.drop (off - 0xbfd4) with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩
+    · simp [hd] at hlen4
+    · simp [hd] at hlen4
+    · simp [hd] at hlen4
+    · simp [hd] at hlen4
+    · rfl
+  rw [hhead]; exact h
+
 private def vRCopyBytes : List (BitVec 8) := kyber_slice_bytes% kyberDecapsNeonAtom 0xbfd4 0x1c
 
 private def vPrepAAtom : CodeAtom :=
@@ -535,7 +599,7 @@ private theorem step_v_prep_partC {onExit : ProcessOutcome → Prop} {pl : LinkP
         cases sr; dsimp only at *; subst hrsp hv1 hv2 hv3 hv4; rfl]
   dsimp only [uninitSlots, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   simp only [sepConj_emp, sepConj_assoc]
-  refine enter_dec_subAtom 5663 0xc460 0x148 vPrepCBytes ?_
+  refine enter_dec_subAtom 5663 0xc460 0x148 vPrepCBytes (hbs := vPrep_slice_eq) ?_
   decaps_fast_steps to 0x148
   refine exit_dec_subAtom 5663 0xc460 0x148 0xc5a8 vPrepCBytes rfl ?_
   have hz13 := zeroSlots16_eq_ptsTo_replicate spF 0x930 13
@@ -579,7 +643,7 @@ private theorem step_v_rcopy_prep {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hadd_norm : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   rw [show rb = { rb with sp := spF, x19 := spF + 0x30c0#64, x29 := spF + 0x8830#64 }
       by cases rb; dsimp only at hrb_sp hx19 hx29; subst hrb_sp hx19 hx29; rfl]
-  refine enter_dec_subAtom 5660 0xbfd4 0x1c vRCopyBytes ?_; ntt768_chunk_steps to 0x1c
+  refine enter_dec_subAtom 5660 0xbfd4 0x1c vRCopyBytes (hbs := vPrep_slice_eq) ?_; ntt768_chunk_steps to 0x1c
   refine exit_dec_subAtom 5660 0xbfd4 0x1c 0xbff0 vRCopyBytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
   refine bind_regs_head fun rbC hrbC => ?_
@@ -670,7 +734,7 @@ theorem step_decaps_v_prep {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (memcpyUninitSpec_frameX30 .full (rHat0Bs ++ rHat1Bs ++ rHat2Bs ++ rHat3Bs))
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbff0) rfl
     (kyberCtx_memcpy_uninit_ok hpl .full (rHat0Bs ++ rHat1Bs ++ rHat2Bs ++ rHat3Bs))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_C]; exact hsp_al)
+    (hndef := rfl) (hw0 := vPrep_call26_word) (hsp := by rw [hsp_C]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSpec]

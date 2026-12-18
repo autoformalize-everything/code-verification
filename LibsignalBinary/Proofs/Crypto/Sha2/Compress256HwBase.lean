@@ -105,6 +105,8 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Pure.BlockEquiv (
   ptsToU128 (pl.atomAddr sha2_cst16_offe0Atom.id) .discarded (sha256KQuad 14) ∗
   ptsToU128 (pl.atomAddr sha2_cst16_offf0Atom.id) .discarded (sha256KQuad 15)
 
+#derive_code_word_tree LibsignalBinary.Generated.Crypto.rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom
+
 private theorem roData_cst16_one (atom : ObjDataAtom) (pl : LinkPlacement) (q : Nat)
     (hrel : atom.relocs = [] := by rfl) (hlen : atom.bytes.length = atom.size := by decide)
     (hbytes : atom.bytes = Arm64.leBytes128 (sha256KQuad q) := by decide) :

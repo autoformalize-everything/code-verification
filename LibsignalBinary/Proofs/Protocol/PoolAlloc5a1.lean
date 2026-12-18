@@ -63,11 +63,13 @@ private theorem grow104FreshRange_mono_len (start : Nat) :
     obtain ⟨hp, hs⟩ := grow104FreshRange_mono_len (start + 1) (Nat.le_of_succ_le_succ h)
     exact ⟨Nat.add_le_add_left hp _, Nat.add_le_add_left hs _⟩
 
-private theorem grow104FreshRange_add (start a b : Nat) :
-    grow104FreshRangePhys start (a + b) =
-      grow104FreshRangePhys start a + grow104FreshRangePhys (start + a) b ∧
-    grow104FreshRangeSlots64 start (a + b) =
-      grow104FreshRangeSlots64 start a + grow104FreshRangeSlots64 (start + a) b := by
+private theorem grow104FreshRange_add (start a b ab sa : Nat)
+    (hab : ab = a + b) (hsa : sa = start + a) :
+    grow104FreshRangePhys start ab =
+      grow104FreshRangePhys start a + grow104FreshRangePhys sa b ∧
+    grow104FreshRangeSlots64 start ab =
+      grow104FreshRangeSlots64 start a + grow104FreshRangeSlots64 sa b := by
+  subst hab; subst hsa
   induction a generalizing start with
   | zero => simp [grow104FreshRangePhys, grow104FreshRangeSlots64]
   | succ k ih =>
@@ -92,10 +94,12 @@ private theorem freshVecCap_stay_zero_cost (c : Nat) :
       by unfold grow104FreshRangePhys grow104FreshPoolPhys; simp only [hne, ↓reduceIte, hp, Nat.zero_add],
       by unfold grow104FreshRangeSlots64 grow104FreshPoolSlots64; simp only [hne, ↓reduceIte, hs, Nat.zero_add]⟩
 
-private theorem freshVecCap_double_block {c : Nat} (hc4 : 4 ≤ c) (hcap : freshVecCap c = c) :
-    freshVecCap (2 * c) = 2 * c ∧
-    grow104FreshRangePhys c c = poolAllocPhys (104 * (2 * c)) ∧
-    grow104FreshRangeSlots64 c c = poolAllocSlots64 (104 * (2 * c)) := by
+private theorem freshVecCap_double_block {c c2 : Nat} (hc4 : 4 ≤ c) (hc2 : c2 = 2 * c)
+    (hcap : freshVecCap c = c) :
+    freshVecCap c2 = c2 ∧
+    grow104FreshRangePhys c c = poolAllocPhys (104 * c2) ∧
+    grow104FreshRangeSlots64 c c = poolAllocSlots64 (104 * c2) := by
+  subst hc2
   have hc0 : c ≠ 0 := by omega
   have hc1 : freshVecCap (c + 1) = 2 * c := by rw [freshVecCap]; simp only [hcap, hc0, ↓reduceIte]
   obtain ⟨hcf, hp0, hs0⟩ := freshVecCap_stay_zero_cost (2 * c) (c - 1) (c + 1) hc1 (by omega)
@@ -115,36 +119,44 @@ theorem grow104FreshRange_le_of_le2000 {n : Nat} (hn : n ≤ 2000) :
     grow104FreshRangeSlots64 0 n ≤ 2560 := by
   have h0_4 : freshVecCap 4 = 4 ∧ grow104FreshRangePhys 0 4 = poolAllocPhys (104 * 4) ∧
       grow104FreshRangeSlots64 0 4 = poolAllocSlots64 (104 * 4) := by decide
-  obtain ⟨hc8, hp4, hs4⟩ := freshVecCap_double_block (c := 4) (by decide) h0_4.1
-  obtain ⟨hc16, hp8, hs8⟩ := freshVecCap_double_block (c := 8) (by decide) hc8
-  obtain ⟨hc32, hp16, hs16⟩ := freshVecCap_double_block (c := 16) (by decide) hc16
-  obtain ⟨hc64, hp32, hs32⟩ := freshVecCap_double_block (c := 32) (by decide) hc32
-  obtain ⟨hc128, hp64, hs64⟩ := freshVecCap_double_block (c := 64) (by decide) hc64
-  obtain ⟨hc256, hp128, hs128⟩ := freshVecCap_double_block (c := 128) (by decide) hc128
-  obtain ⟨hc512, hp256, hs256⟩ := freshVecCap_double_block (c := 256) (by decide) hc256
-  obtain ⟨hc1024, hp512, hs512⟩ := freshVecCap_double_block (c := 512) (by decide) hc512
-  obtain ⟨_, hp1024, hs1024⟩ := freshVecCap_double_block (c := 1024) (by decide) hc1024
+  obtain ⟨hc8, hp4, hs4⟩ := freshVecCap_double_block (c := 4) (c2 := 8) (by decide) rfl h0_4.1
+  obtain ⟨hc16, hp8, hs8⟩ := freshVecCap_double_block (c := 8) (c2 := 16) (by decide) rfl hc8
+  obtain ⟨hc32, hp16, hs16⟩ := freshVecCap_double_block (c := 16) (c2 := 32) (by decide) rfl hc16
+  obtain ⟨hc64, hp32, hs32⟩ := freshVecCap_double_block (c := 32) (c2 := 64) (by decide) rfl hc32
+  obtain ⟨hc128, hp64, hs64⟩ := freshVecCap_double_block (c := 64) (c2 := 128) (by decide) rfl hc64
+  obtain ⟨hc256, hp128, hs128⟩ := freshVecCap_double_block (c := 128) (c2 := 256) (by decide) rfl hc128
+  obtain ⟨hc512, hp256, hs256⟩ := freshVecCap_double_block (c := 256) (c2 := 512) (by decide) rfl hc256
+  obtain ⟨hc1024, hp512, hs512⟩ := freshVecCap_double_block (c := 512) (c2 := 1024) (by decide) rfl hc512
+  obtain ⟨_, hp1024, hs1024⟩ := freshVecCap_double_block (c := 1024) (c2 := 2048) (by decide) rfl hc1024
   obtain ⟨hm_p, hm_s⟩ := grow104FreshRange_mono_len 0 (a := n) (b := 2048) (by omega)
-  obtain ⟨e1, f1⟩ := grow104FreshRange_add 0 4 2044
-  obtain ⟨e2, f2⟩ := grow104FreshRange_add 4 4 2040
-  obtain ⟨e3, f3⟩ := grow104FreshRange_add 8 8 2032
-  obtain ⟨e4, f4⟩ := grow104FreshRange_add 16 16 2016
-  obtain ⟨e5, f5⟩ := grow104FreshRange_add 32 32 1984
-  obtain ⟨e6, f6⟩ := grow104FreshRange_add 64 64 1920
-  obtain ⟨e7, f7⟩ := grow104FreshRange_add 128 128 1792
-  obtain ⟨e8, f8⟩ := grow104FreshRange_add 256 256 1536
-  obtain ⟨e9, f9⟩ := grow104FreshRange_add 512 512 1024
-  simp only [Nat.zero_add, Nat.reduceAdd] at e1 f1 e2 f2 e3 f3 e4 f4
-  simp only [Nat.reduceAdd] at e5 f5 e6 f6 e7 f7 e8 f8 e9 f9
-  have hv : poolAllocPhys (104 * 4) + poolAllocPhys (104 * (2 * 4)) + poolAllocPhys (104 * (2 * 8)) +
-      poolAllocPhys (104 * (2 * 16)) + poolAllocPhys (104 * (2 * 32)) + poolAllocPhys (104 * (2 * 64)) +
-      poolAllocPhys (104 * (2 * 128)) + poolAllocPhys (104 * (2 * 256)) + poolAllocPhys (104 * (2 * 512)) +
-      poolAllocPhys (104 * (2 * 1024)) = 1096896 ∧
-      poolAllocSlots64 (104 * 4) + poolAllocSlots64 (104 * (2 * 4)) + poolAllocSlots64 (104 * (2 * 8)) +
-      poolAllocSlots64 (104 * (2 * 16)) + poolAllocSlots64 (104 * (2 * 32)) + poolAllocSlots64 (104 * (2 * 64)) +
-      poolAllocSlots64 (104 * (2 * 128)) + poolAllocSlots64 (104 * (2 * 256)) +
-      poolAllocSlots64 (104 * (2 * 512)) + poolAllocSlots64 (104 * (2 * 1024)) = 2560 := by decide
-  exact ⟨by omega, by omega⟩
+  obtain ⟨e1, f1⟩ := grow104FreshRange_add 0 4 2044 2048 4 rfl rfl
+  obtain ⟨e2, f2⟩ := grow104FreshRange_add 4 4 2040 2044 8 rfl rfl
+  obtain ⟨e3, f3⟩ := grow104FreshRange_add 8 8 2032 2040 16 rfl rfl
+  obtain ⟨e4, f4⟩ := grow104FreshRange_add 16 16 2016 2032 32 rfl rfl
+  obtain ⟨e5, f5⟩ := grow104FreshRange_add 32 32 1984 2016 64 rfl rfl
+  obtain ⟨e6, f6⟩ := grow104FreshRange_add 64 64 1920 1984 128 rfl rfl
+  obtain ⟨e7, f7⟩ := grow104FreshRange_add 128 128 1792 1920 256 rfl rfl
+  obtain ⟨e8, f8⟩ := grow104FreshRange_add 256 256 1536 1792 512 rfl rfl
+  obtain ⟨e9, f9⟩ := grow104FreshRange_add 512 512 1024 1536 1024 rfl rfl
+  have hv : poolAllocPhys (104 * 4) + poolAllocPhys (104 * 8) + poolAllocPhys (104 * 16) +
+      poolAllocPhys (104 * 32) + poolAllocPhys (104 * 64) + poolAllocPhys (104 * 128) +
+      poolAllocPhys (104 * 256) + poolAllocPhys (104 * 512) + poolAllocPhys (104 * 1024) +
+      poolAllocPhys (104 * 2048) = 1096896 ∧
+      poolAllocSlots64 (104 * 4) + poolAllocSlots64 (104 * 8) + poolAllocSlots64 (104 * 16) +
+      poolAllocSlots64 (104 * 32) + poolAllocSlots64 (104 * 64) + poolAllocSlots64 (104 * 128) +
+      poolAllocSlots64 (104 * 256) + poolAllocSlots64 (104 * 512) +
+      poolAllocSlots64 (104 * 1024) + poolAllocSlots64 (104 * 2048) = 2560 := by decide
+  have hp_eq : grow104FreshRangePhys 0 2048 = 1096896 := by
+    rw [e1, e2, e3, e4, e5, e6, e7, e8, e9, h0_4.2.1, hp4, hp8, hp16, hp32, hp64, hp128, hp256,
+      hp512, hp1024]
+    simp only [← Nat.add_assoc]
+    exact hv.1
+  have hs_eq : grow104FreshRangeSlots64 0 2048 = 2560 := by
+    rw [f1, f2, f3, f4, f5, f6, f7, f8, f9, h0_4.2.2, hs4, hs8, hs16, hs32, hs64, hs128, hs256,
+      hs512, hs1024]
+    simp only [← Nat.add_assoc]
+    exact hv.2
+  exact ⟨hp_eq ▸ hm_p, hs_eq ▸ hm_s⟩
 
 /-! ## 2. `Pending*`, `Chain`, `SessionStructure`, & `RecordStructure` Round-Trip -/
 

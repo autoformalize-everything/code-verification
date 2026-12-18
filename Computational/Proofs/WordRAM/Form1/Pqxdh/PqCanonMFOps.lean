@@ -16,6 +16,10 @@ import Computational.Proofs.WordRAM.Compile.CompOpsBLemmas
 import Computational.Proofs.WordRAM.Compile.LenAIRfl
 import Computational.Proofs.WordRAM.Compile.PqOpsLinKeyIndInit
 import Computational.Proofs.WordRAM.Form1.PqOpsShadowAuth
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK
 
 /-!
 # Closed `pqMFOpB` / `pqAuthMFOpB` Op Filters for Canonicalized Hoisted PQXDH Reductions (`PqCanonMFOps`, L5)
@@ -43,25 +47,40 @@ open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps)
 open _root_.SignalPqxdh.Costed (AuthPTag pqAuthPrimIface pqAuthSigAndDdhIface pqPrfHmacIface
   pqPrfMkIface)
 open Computational.Proofs.SignalPqxdh.AtomicLift (embedTy mapComp mapExpr mapOpExpr tlAuthPrim
-  tlPrimKeyInd tlSigDdhKeyInd)
+  tlAuthSigDdh tlPrimKeyInd tlSigDdhKeyInd)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (avlInsertAtPathC
+  avlKvE avlRootE avlSearchB192C avlSearchPair32C avlShapeE avlTy orBoolE)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (runAt2 runAt3
   runAt4 runAt5 runAt6 shcrLiftLegArmK shcrRoArmK roShadowQueryC shcrRoListAtomicE wkTop3)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK (KeyIndKFuels
+  gdhLift1Key liftGdhAtomic roParsedPostPosShadowAtomicC roParsedShadowAtomicC
+  roRawFallbackShadowAtomicC runAt1)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH
   (shcrAccArmPostKH shcrInitArmPostKH shcrInitArmPreKH shcrKindHandlePostCH shcrKindHandlePreCH
    shcrKindResumeCH)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs
-  (gdh1KeyKindInitC initParams1KeyKindC liftSigDdhNoFgArm liftSigDdhSessArm
-   shcr1KeyKindBaseInit shcr1KeyKindInitC sig1KeyKindBaseInit sig1KeyKindInitC)
+  (gdh1KeyKindInitC gdhKindRoArm initParams1KeyKindC liftSigDdhNoFgArm liftSigDdhSessArm
+   shcr1KeyKindBaseInit shcr1KeyKindInitC sig1KeyKindBaseInit sig1KeyKindInitC sigKindRoArm)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH
   (fgKeyInd1KeyGapDhKindAtomicProgH gdh1KeyKindFinishCH gdh1KeyKindHandleCH
+   gdhKindAcceptNoOpkSessLegH gdhKindAcceptOpkSessLegH gdhKindInitiateSessLegH
    shcr1KeyKindHandlePostCH shcr1KeyKindHandlePreCH shcr1KeyKindResumeCH
-   shcrKeyInd1KeyKindAtomicProgH sig1KeyKindHandleCH sigKeyInd1KeyKindAtomicProgH)
+   shcrKeyInd1KeyKindAtomicProgH sig1KeyKindHandleCH sigKeyInd1KeyKindAtomicProgH
+   sigKindAcceptNoOpkSessLegH sigKindAcceptOpkSessLegH sigKindInitiateSessLegH)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (AuthKindFuels
+  liftExpr1 liftExpr2 roBaseShadowArmC roRootBaseShadowArmC)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH
   (liftAuthPrim1 shcrAuth1KeyKindProgH shcrBaseArmC shcrKindHandlePostC shcrKindHandlePreC
-   shcrKindInitC shcrKindResumeC)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (a1g2KindInit)
+   shcrKindInitC shcrKindResumeC syncShcrShadowRespC)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK (a1g2KindFinish
+  a1g2KindInit a1gHaltGuard2E a1gWrapCoreArm a1sCaseAPa2AtomicE a1sDelegateCoreArm a1sIsFrozenE
+  a1sPutSimSigBE a1sSimAtomicE a1sWrapNonSendArm auxFgCtrE auxFgRootCtrE auxFgRootSessE
+  auxFgSessE auxSessSliceE fgCoreArm_corrupt fgCoreArm_genOPK fgCoreArm_initPrin fgCoreArm_recv
+  fgCoreArm_registerKey fgCoreArm_revealDh fgCoreArm_roQuery fgRecvShadowB liftCs0 liftCs1
+  liftGdh0 liftGdh1)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH
-  (a1g2KindHandleH a1g2KindProgH a1s2KindHandleH a1s2KindProgH)
+  (a1g2KindHandleH a1g2KindProgH a1gGenSpk2LegCH a1s2KindHandleH a1s2KindProgH a1sArm_sendH
+   fgCoreArm_genSPKH fgCoreArm_roRootQueryH fgCoreArm_sendH fgSend2ShadowCH roRootBoth32E)
 open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (compOpsB exprOpsB redOpsB)
 open Computational.Proofs.WordRAM.Compile.CompOpsBLemmas (compOpsB_bind compOpsB_caseSum
   compOpsB_iteD compOpsB_rename exprOpsB_rename)
@@ -89,6 +108,68 @@ private abbrev sExprOpsB {S_sig : Sig} {O : Ops S_sig} :=
 private abbrev sCompOpsB {S_sig : Sig} {O : Ops S_sig} {ι : Type} {T : OracleSpec ι}
     {I : Iface S_sig T} :=
   @Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB S_sig O ι T I
+
+private noncomputable def exprOpsRec {S_sig : Sig} {O : Ops S_sig} (p : O.Op → Bool)
+    {Γ : List (Ty S_sig)} {t : Ty S_sig} (e : Expr O Γ t) : Bool :=
+  @Expr.rec S_sig O (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun _ => true)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ _ a => a) (fun _ _ a => a) (fun _ _ a => a)
+    (fun _ _ a b => a && b) (fun _ _ a b => a && b)
+    (fun _ a => a) (fun _ _ a b => a && b)
+    (fun _ _ _ a b c => a && b && c)
+    (fun _ _ a b => a && b) (fun _ a => a) (fun _ a => a)
+    (fun _ a => a) (fun _ a => a) true (fun _ a => a)
+    (fun _ _ _ a b c => a && b && c) (fun _ _ _ a b c => a && b && c)
+    (fun _ _ a b => a && b) (fun o _ a => p o && a)
+    true (fun _ _ a b => a && b) (fun _ a => a) (fun _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ a b => a && b) (fun _ _ _ a b => a && b)
+    (fun _ _ _ a b => a && b) (fun _ _ _ _ a b c => a && b && c)
+    (fun _ a => a) (fun _ _ a b => a && b) (fun _ _ _ a b c => a && b && c)
+    Γ t e
+
+private noncomputable def compOpsRec {S_sig : Sig} {O : Ops S_sig} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S_sig T} (p : O.Op → Bool) {Γ : List (Ty S_sig)} {t : Ty S_sig}
+    (c : Comp O I Γ t) : Bool :=
+  @Comp.rec S_sig ι T O I (fun _ _ _ => Bool)
+    (fun e => exprOpsRec p e)
+    (fun _ _ a b => a && b)
+    (fun b _ _ c d => exprOpsRec p b && c && d)
+    (fun e _ _ n s => exprOpsRec p e && n && s)
+    (fun e _ _ l r => exprOpsRec p e && l && r)
+    (fun _ e => exprOpsRec p e)
+    (fun _ e => exprOpsRec p e)
+    (fun _ e _ b => exprOpsRec p e && b)
+    (fun _ e _ b => exprOpsRec p e && b)
+    (fun _ e _ b => exprOpsRec p e && b)
+    (fun _ e _ b => exprOpsRec p e && b)
+    (fun _ l _ mk q => exprOpsRec p l && q && exprOpsRec p mk)
+    (fun _ l z _ f => exprOpsRec p l && exprOpsRec p z && f)
+    Γ t c
+
+private theorem sExprOpsB_eq_rec {S_sig : Sig} {O : Ops S_sig} (p : O.Op → Bool)
+    {Γ : List (Ty S_sig)} {t : Ty S_sig} (e : Expr O Γ t) :
+    sExprOpsB p e = exprOpsRec p e := by
+  induction e <;> simp only [sExprOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB,
+    exprOpsRec, *]
+
+private theorem sCompOpsB_eq_rec {S_sig : Sig} {O : Ops S_sig} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S_sig T} (p : O.Op → Bool) {Γ : List (Ty S_sig)} {t : Ty S_sig}
+    (c : Comp O I Γ t) :
+    sCompOpsB p c = compOpsRec p c := by
+  induction c <;> simp only [sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    compOpsRec, sExprOpsB_eq_rec, *]
+
+private theorem sExprOpsB_of_rec {S_sig : Sig} {O : Ops S_sig} {p : O.Op → Bool}
+    {Γ : List (Ty S_sig)} {t : Ty S_sig} {e : Expr O Γ t} (h : exprOpsRec p e = true) :
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB p e = true :=
+  (sExprOpsB_eq_rec p e).trans h
+
+private theorem sCompOpsB_of_rec {S_sig : Sig} {O : Ops S_sig} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S_sig T} {p : O.Op → Bool} {Γ : List (Ty S_sig)} {t : Ty S_sig}
+    {c : Comp O I Γ t} (h : compOpsRec p c = true) :
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB p c = true :=
+  (sCompOpsB_eq_rec p c).trans h
 
 private theorem exprOpsB_eq_sites {S_sig : Sig} {O : Ops S_sig} (p : O.Op → Bool)
     {Γ : List (Ty S_sig)} {t : Ty S_sig} (e : Expr O Γ t) :
@@ -132,6 +213,12 @@ theorem redOps2B_of_sites {S_sig : Sig} {O : Ops S_sig} {ι : Type} {T : OracleS
 
 end OpsBridge
 
+local macro "ops_rfl" : tactic =>
+  `(tactic| first
+    | exact sCompOpsB_of_rec (by as_aux_lemma => kernel_rfl)
+    | exact sExprOpsB_of_rec (by as_aux_lemma => kernel_rfl)
+    | (as_aux_lemma => kernel_rfl))
+
 /-! ## 2. Factoring helpers for `LegacyCosted.pqxdhOps` lifts -/
 
 section LegacyLiftHelpers
@@ -160,7 +247,7 @@ private theorem exprOpsB_mapOpExpr_pqAuthMF (o : pqxdhOps.Op) {Γ : List (Ty pqA
     | (dsimp [mapOpExpr, sExprOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB,
          pqAuthMFOpB, pqMFOpB, Computational.Proofs.WordRAM.Compile.PqAuthMFTable.pqAuthExtraOpB,
          legacyLitMFB]
-       simp; try rfl)
+       simp only [Bool.or_false]; rfl)
 
 private theorem exprOpsB_mapExpr_pqMF {Γ : List (Ty pqSig)} {t : Ty pqSig}
     (e : Expr pqxdhOps Γ t) :
@@ -228,6 +315,57 @@ private theorem compOpsB_mapComp_tlAuthPrim_pqAuthMF :
     simp_all [mapComp, sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
       exprOpsB_mapExpr_pqAuthMF]
 
+private theorem compOpsB_mapComp_tlAuthSigDdh_pqAuthMF :
+    ∀ {Γ : List (Ty pqSig)} {t : Ty pqSig}
+      (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface Γ t),
+      sCompOpsB legacyLitMFB c = true →
+      sCompOpsB pqAuthMFOpB (mapComp tlAuthSigDdh c) = true := by
+  intro Γ t c
+  induction c with
+  | sample s _ => intro _; cases s <;> rfl
+  | query g e =>
+    intro h
+    have hq : sCompOpsB pqAuthMFOpB (tlAuthSigDdh.mapQuery g (mapExpr e)) =
+        sExprOpsB pqAuthMFOpB (mapExpr e) := by
+      rcases g with g | (m | _)
+      · cases g <;> rfl
+      · rfl
+      · rfl
+    exact hq.trans ((exprOpsB_mapExpr_pqAuthMF e).trans h)
+  | _ =>
+    simp_all [mapComp, sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      exprOpsB_mapExpr_pqAuthMF]
+
+private theorem compOpsB_liftGdhComp_legacy :
+    ∀ {Γ : List (Ty pqSig)} {t : Ty pqSig}
+      (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t),
+      sCompOpsB legacyLitMFB (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c) =
+        sCompOpsB legacyLitMFB c := by
+  intro Γ t c
+  induction c with
+  | query g e => rcases g with g | _ <;> rfl
+  | _ => simp_all [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp,
+      sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB]
+
+private theorem compOpsB_liftGdhToSigDdh_legacy :
+    ∀ {Γ : List (Ty pqSig)} {t : Ty pqSig}
+      (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface Γ t),
+      sCompOpsB legacyLitMFB (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftGdhToSigDdh c) =
+        sCompOpsB legacyLitMFB c := by
+  intro Γ t c
+  induction c with
+  | query g e => rcases g with g | _ <;> rfl
+  | _ => simp_all [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftGdhToSigDdh,
+      sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB]
+
+private theorem compOpsB_runAt1 {p : pqAtomicOps.Op → Bool} {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)} {A R : Ty pqAtomicSig}
+    {aE : Expr pqAtomicOps Γ A} {c : Comp pqAtomicOps I [A] R}
+    (ha : sExprOpsB p aE = true) (hc : sCompOpsB p c = true) :
+    sCompOpsB p (runAt1 aE c) = true := by
+  simp [runAt1, sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    compOpsB_rename, ha, hc]
+
 private theorem compOpsB_runAt2 {p : pqAtomicOps.Op → Bool} {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)} {A B R : Ty pqAtomicSig}
     {aE : Expr pqAtomicOps Γ A} {bE : Expr pqAtomicOps Γ B} {c : Comp pqAtomicOps I [A, B] R}
@@ -279,67 +417,98 @@ private theorem compOpsB_runAt6 {p : pqAtomicOps.Op → Bool} {ι : Type} {T : O
   simp [runAt6, sCompOpsB, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
     exprOpsB_rename, compOpsB_rename, ha, hb, hcE, hd, he, hf, hc]
 
+private theorem compOpsB_avlSearchB192C {p : pqAtomicOps.Op → Bool} {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} (cap : Nat) {Γ : List (Ty pqAtomicSig)} {V : Ty pqAtomicSig}
+    {tblE : Expr pqAtomicOps Γ (avlTy (_root_.ReductionDsl.B 192) V)}
+    {keyE : Expr pqAtomicOps Γ (_root_.ReductionDsl.B 192)}
+    (hLt : p (.bytesLtOp 192 192) = true) (hEq : p (.bytesEq 192 192) = true)
+    (ht : sExprOpsB p tblE = true) (hk : sExprOpsB p keyE = true) :
+    sCompOpsB p (avlSearchB192C (I := I) cap tblE keyE) = true := by
+  simp [avlSearchB192C, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB,
+    avlRootE, avlShapeE, avlKvE, Expr.v0, Expr.v1, Expr.v2, hLt, hEq, ht, hk]
+
+private theorem compOpsB_avlSearchPair32C {p : pqAtomicOps.Op → Bool} {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} (cap : Nat) {Γ : List (Ty pqAtomicSig)} {V : Ty pqAtomicSig}
+    {tblE : Expr pqAtomicOps Γ (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V)}
+    {keyE : Expr pqAtomicOps Γ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))}
+    (hLt : p (.bytesLtOp 32 32) = true) (hEq : p (.bytesEq 32 32) = true)
+    (ht : sExprOpsB p tblE = true) (hk : sExprOpsB p keyE = true) :
+    sCompOpsB p (avlSearchPair32C (I := I) cap tblE keyE) = true := by
+  simp [avlSearchPair32C, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB,
+    avlRootE, avlShapeE, avlKvE, orBoolE, Expr.v0, Expr.v1, Expr.v2, hLt, hEq, ht, hk]
+
+private theorem compOpsB_avlInsertAtPathC {p : pqAtomicOps.Op → Bool} {ι : Type} {T : OracleSpec ι}
+    {I : Iface pqAtomicSig T} (cap : Nat) {Γ : List (Ty pqAtomicSig)} {K V : Ty pqAtomicSig}
+    {tblE : Expr pqAtomicOps Γ (avlTy K V)} {pathE : Expr pqAtomicOps Γ _}
+    {keyE : Expr pqAtomicOps Γ K} {valE : Expr pqAtomicOps Γ V}
+    (ht : sExprOpsB p tblE = true) (hp : sExprOpsB p pathE = true)
+    (hk : sExprOpsB p keyE = true) (hv : sExprOpsB p valE = true) :
+    sCompOpsB p (avlInsertAtPathC (I := I) cap tblE pathE keyE valE) = true := by
+  unfold avlInsertAtPathC
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, ht, hp, hk, hv]) ?_
+  ops_rfl
+
+private theorem compOpsB_roRawFallbackShadowAtomicC_pqMF (f : KeyIndKFuels) :
+    sCompOpsB pqMFOpB (roRawFallbackShadowAtomicC gdhLift1Key f) = true := by
+  unfold roRawFallbackShadowAtomicC
+  refine compOpsB_bind (compOpsB_avlSearchB192C f.kAvl rfl rfl rfl rfl) ?_
+  refine sCompOpsB_caseOpt rfl ?_ ?_
+  · refine compOpsB_bind rfl ?_
+    refine compOpsB_bind (compOpsB_avlInsertAtPathC f.kAvl rfl rfl rfl rfl) ?_
+    refine compOpsB_bind (compOpsB_runAt3 rfl rfl rfl ?_) rfl
+    exact (exprOpsB_mapExpr_pqMF _).trans (by ops_rfl)
+  · refine compOpsB_bind (compOpsB_runAt3 rfl rfl rfl ?_) rfl
+    exact (exprOpsB_mapExpr_pqMF _).trans (by ops_rfl)
+
+private theorem compOpsB_roParsedPostPosShadowAtomicC_pqMF (f : KeyIndKFuels) :
+    sCompOpsB pqMFOpB (roParsedPostPosShadowAtomicC gdhLift1Key f) = true := by
+  unfold roParsedPostPosShadowAtomicC
+  refine compOpsB_bind (compOpsB_avlSearchB192C f.kAvl rfl rfl rfl rfl) ?_
+  refine compOpsB_bind (compOpsB_runAt3 rfl rfl rfl ?_) ?_
+  · unfold liftGdhAtomic
+    exact compOpsB_mapComp_tlSigDdhKeyInd_pqMF _
+      ((compOpsB_liftGdhComp_legacy _).trans (by ops_rfl))
+  · refine sCompOpsB_caseOpt rfl ?_ ?_
+    · refine sCompOpsB_caseOpt rfl ?_ ?_
+      · refine compOpsB_bind rfl ?_
+        refine compOpsB_bind (compOpsB_avlInsertAtPathC f.kAvl rfl rfl rfl rfl) ?_
+        refine compOpsB_bind (compOpsB_runAt4 rfl rfl rfl rfl ?_) rfl
+        exact (exprOpsB_mapExpr_pqMF _).trans (by ops_rfl)
+      · refine compOpsB_bind (compOpsB_runAt3 rfl rfl rfl ?_) rfl
+        exact (exprOpsB_mapExpr_pqMF _).trans (by ops_rfl)
+    · refine compOpsB_bind (compOpsB_runAt3 ?_ rfl rfl ?_) rfl
+      · dsimp only [sExprOpsB]; rw [exprOpsB_rename]; exact (exprOpsB_mapExpr_pqMF _).trans rfl
+      · exact (exprOpsB_mapExpr_pqMF _).trans (by ops_rfl)
+
+private theorem compOpsB_roParsedShadowAtomicC_pqMF (f : KeyIndKFuels) :
+    sCompOpsB pqMFOpB (roParsedShadowAtomicC gdhLift1Key f) = true := by
+  unfold roParsedShadowAtomicC
+  have hfb := compOpsB_roRawFallbackShadowAtomicC_pqMF f
+  have hpost := compOpsB_roParsedPostPosShadowAtomicC_pqMF f
+  have h160 : sCompOpsB pqMFOpB
+      (liftGdhAtomic gdhLift1Key
+        (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.roParsedPrePos160C
+          (Γ := [_root_.SignalPqxdh.LegacyCosted.B 192]) (Δ := [_root_.SignalPqxdh.LegacyCosted.B 192]) .zero)) = true := by
+    unfold liftGdhAtomic
+    exact compOpsB_mapComp_tlSigDdhKeyInd_pqMF _
+      ((compOpsB_liftGdhComp_legacy _).trans (by ops_rfl))
+  have h192 : sCompOpsB pqMFOpB
+      (liftGdhAtomic gdhLift1Key
+        (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.roParsedPrePos192C
+          (Γ := [_root_.SignalPqxdh.LegacyCosted.B 192]) (Δ := [_root_.SignalPqxdh.LegacyCosted.B 192]) .zero)) = true := by
+    unfold liftGdhAtomic
+    exact compOpsB_mapComp_tlSigDdhKeyInd_pqMF _
+      ((compOpsB_liftGdhComp_legacy _).trans (by ops_rfl))
+  refine compOpsB_iteD (by rw [exprOpsB_rename]; exact (exprOpsB_mapExpr_pqMF _).trans rfl) hfb ?_
+  refine compOpsB_iteD (by rw [exprOpsB_rename]; exact (exprOpsB_mapExpr_pqMF _).trans rfl)
+    (compOpsB_bind (compOpsB_runAt1 rfl h160) (compOpsB_runAt3 rfl rfl rfl hpost)) ?_
+  refine compOpsB_iteD (by rw [exprOpsB_rename]; exact (exprOpsB_mapExpr_pqMF _).trans rfl)
+    (compOpsB_bind (compOpsB_runAt1 rfl h192) (compOpsB_runAt3 rfl rfl rfl hpost)) hfb
+
 /-! ## 3. Closed `redOpsB pqMFOpB` / `redOps2B pqMFOpB` for the 3 hoisted `KeyInd` programs -/
-
-private theorem sigKH_handle_pqMF (S : Setup) (b : QueryBudget) :
-    sCompOpsB pqMFOpB (sigKeyInd1KeyKindAtomicProgH S b).handle = true := by
-  show sCompOpsB pqMFOpB (sig1KeyKindHandleCH S b) = true
-  refine compOpsB_dispatch S rfl ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals as_aux_lemma => kernel_rfl
-
-/-- **1. `sigKeyInd1KeyKindAtomicProgH` passes `redOpsB pqMFOpB`.** -/
-theorem sigKH_pqMFOpB (S : Setup) (b : QueryBudget) :
-    redOpsB pqMFOpB (sigKeyInd1KeyKindAtomicProgH S b) = true := by
-  refine redOpsB_of_sites ?_ (sigKH_handle_pqMF S b) (by as_aux_lemma => kernel_rfl)
-  show sCompOpsB pqMFOpB (sig1KeyKindInitC S b) = true
-  simp only [sig1KeyKindInitC, sig1KeyKindBaseInit,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV]
-  split <;> as_aux_lemma => kernel_rfl
-
-open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (Ext PT bernoulliRatioGdhC chooseArm2C) in
-open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh (liftGdhComp) in
-open _root_.SignalPqxdh.LegacyCosted (pqGapDhIface pqxdhOps) in
-private theorem gdhKH_init_pqMF (S : Setup) (b : QueryBudget) :
-    sCompOpsB pqMFOpB (fgKeyInd1KeyGapDhKindAtomicProgH S b).init = true := by
-  have hBern : ∀ {Δ : List PT} (A B : Nat),
-      sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd (liftGdhComp (bernoulliRatioGdhC (Δ := Δ) A B))) =
-        true := by
-    intro Δ A B; unfold bernoulliRatioGdhC
-    repeat' split
-    all_goals as_aux_lemma => kernel_rfl
-  have hChoose : ∀ {Γ₁ Δ : List PT} {α : PT} [Ext Γ₁ Δ] (w1 w2 : Nat)
-      (c1 c2 : ∀ {Δ' : List PT} [Ext Γ₁ Δ'], Comp pqxdhOps pqGapDhIface Δ' α),
-      (∀ {Δ' : List PT} [Ext Γ₁ Δ'],
-        sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd (liftGdhComp (c1 (Δ' := Δ')))) = true) →
-      (∀ {Δ' : List PT} [Ext Γ₁ Δ'],
-        sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd (liftGdhComp (c2 (Δ' := Δ')))) = true) →
-      sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd
-        (liftGdhComp (chooseArm2C (Γ₁ := Γ₁) (Δ := Δ) w1 w2 c1 c2))) = true := by
-    intro Γ₁ Δ α _ w1 w2 c1 c2 h1 h2; unfold chooseArm2C
-    split
-    · exact h2
-    split
-    · exact h1
-    exact compOpsB_bind (hBern w1 w2) (compOpsB_iteD rfl h1 h2)
-  have hParams : ∀ {Γ₁ Δ : List PT} [Ext Γ₁ Δ]
-      (uv : Var Γ₁ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32)
-        (_root_.SignalPqxdh.LegacyCosted.B 32))),
-      sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd
-        (liftGdhComp (initParams1KeyKindC S b (Δ := Δ) uv))) = true := by
-    intro Γ₁ Δ _ uv; unfold initParams1KeyKindC
-    split
-    · as_aux_lemma => kernel_rfl
-    refine hChoose _ _ _ _ ?_ ?_ <;> intros <;> refine hChoose _ _ _ _ ?_ ?_ <;>
-      intros <;> (split <;> as_aux_lemma => kernel_rfl)
-  show sCompOpsB pqMFOpB (gdh1KeyKindInitC S b) = true
-  unfold gdh1KeyKindInitC
-    Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs.gdh1KeyKindBaseInit
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
-  simp only [mapComp]
-  refine compOpsB_bind
-    (compOpsB_bind rfl (compOpsB_bind (hParams _) (by as_aux_lemma => kernel_rfl)))
-    (by as_aux_lemma => kernel_rfl)
 
 private theorem gdhKH_liftNoFg_pqMF (S : Setup)
     {stTy qPayTy : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.PT}
@@ -374,6 +543,183 @@ private theorem gdhKH_liftSess_pqMF (S : Setup)
     sCompOpsB pqMFOpB (liftSigDdhSessArm S payE arm) = true :=
   compOpsB_bind (compOpsB_runAt2 rfl hp (compOpsB_mapComp_tlSigDdhKeyInd_pqMF arm ha)) rfl
 
+private theorem sigKH_roArm_pqMF (S : Setup) (f : KeyIndKFuels) :
+    sCompOpsB pqMFOpB (sigKindRoArm S f) = true := by
+  unfold sigKindRoArm
+  refine compOpsB_iteD (by ops_rfl) rfl ?_
+  exact compOpsB_bind
+    (compOpsB_runAt2 (by ops_rfl) rfl (compOpsB_roParsedShadowAtomicC_pqMF f))
+    (by ops_rfl)
+
+private theorem gdhKH_roArm_pqMF (S : Setup) (f : KeyIndKFuels) :
+    sCompOpsB pqMFOpB (gdhKindRoArm S f) = true := by
+  unfold gdhKindRoArm
+  exact compOpsB_bind (compOpsB_runAt2 rfl rfl (compOpsB_roParsedShadowAtomicC_pqMF f)) rfl
+
+private theorem ki_acceptOpkGdh2ShadowBH_legacy (S : Setup) (f : KeyIndKFuels)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.PT}
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₃ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₄ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₅ Δ]
+    (pa : Var Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.params2Ty)
+    (sm : Var Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.simTy)
+    (bSt : Var Γ₃ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (fgSc : Var Γ₄ Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgSessCtrTy)
+    (x : Var Γ₅ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accQTy) :
+    sCompOpsB legacyLitMFB
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKH.acceptOpkGdh2ShadowBH
+        (Δ := Δ) S f pa sm bSt fgSc x) = true := by
+  ops_rfl
+
+private theorem ki_acceptNoOpkGdhShadowBH_legacy (S : Setup) (f : KeyIndKFuels)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.PT}
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₃ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₄ Δ]
+    (sm : Var Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.simTy)
+    (bSt : Var Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (fgSc : Var Γ₃ Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgSessCtrTy)
+    (x : Var Γ₄ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accQTy) :
+    sCompOpsB legacyLitMFB
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKH.acceptNoOpkGdhShadowBH
+        (Δ := Δ) S f sm bSt fgSc x) = true := by
+  ops_rfl
+
+private theorem ki_sigInitSessLeg_legacy (S : Setup) (f : KeyIndKFuels) (hasOpk : Bool) :
+    sCompOpsB legacyLitMFB (sigKindInitiateSessLegH S f hasOpk) = true := by
+  unfold sigKindInitiateSessLegH
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_iteD rfl rfl ?_))
+  refine compOpsB_bind rfl (compOpsB_bind (by ops_rfl) ?_)
+  refine compOpsB_iteD rfl rfl ?_
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl ?_)))
+  refine compOpsB_bind ((compOpsB_liftGdhToSigDdh_legacy _).trans ?_) rfl
+  cases hasOpk <;> ops_rfl
+
+private theorem ki_sigAccOpkSessLeg_legacy (S : Setup) (f : KeyIndKFuels) :
+    sCompOpsB legacyLitMFB (sigKindAcceptOpkSessLegH S f) = true := by
+  unfold sigKindAcceptOpkSessLegH
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_iteD rfl rfl ?_))
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl ?_)))
+  exact compOpsB_bind ((compOpsB_liftGdhToSigDdh_legacy _).trans
+    (ki_acceptOpkGdh2ShadowBH_legacy S f _ _ _ _ _)) rfl
+
+private theorem ki_sigAccNoOpkSessLeg_legacy (S : Setup) (f : KeyIndKFuels) :
+    sCompOpsB legacyLitMFB (sigKindAcceptNoOpkSessLegH S f) = true := by
+  unfold sigKindAcceptNoOpkSessLegH
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_iteD rfl rfl ?_))
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl ?_))
+  exact compOpsB_bind ((compOpsB_liftGdhToSigDdh_legacy _).trans
+    (ki_acceptNoOpkGdhShadowBH_legacy S f _ _ _ _)) rfl
+
+private theorem ki_gdhInitSessLeg_legacy (S : Setup) (f : KeyIndKFuels) (hasOpk : Bool) :
+    sCompOpsB legacyLitMFB (gdhKindInitiateSessLegH S f hasOpk) = true := by
+  unfold gdhKindInitiateSessLegH
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl
+    (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl ?_))))))
+  refine compOpsB_bind ((compOpsB_liftGdhComp_legacy _).trans ?_) rfl
+  cases hasOpk <;> ops_rfl
+
+private theorem ki_gdhAccOpkSessLeg_legacy (S : Setup) (f : KeyIndKFuels) :
+    sCompOpsB legacyLitMFB (gdhKindAcceptOpkSessLegH S f) = true := by
+  unfold gdhKindAcceptOpkSessLegH
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl
+    (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl ?_))))))
+  exact compOpsB_bind ((compOpsB_liftGdhComp_legacy _).trans
+    (ki_acceptOpkGdh2ShadowBH_legacy S f _ _ _ _ _)) rfl
+
+private theorem ki_gdhAccNoOpkSessLeg_legacy (S : Setup) (f : KeyIndKFuels) :
+    sCompOpsB legacyLitMFB (gdhKindAcceptNoOpkSessLegH S f) = true := by
+  unfold gdhKindAcceptNoOpkSessLegH
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl
+    (compOpsB_bind rfl (compOpsB_bind rfl ?_)))))
+  exact compOpsB_bind ((compOpsB_liftGdhComp_legacy _).trans
+    (ki_acceptNoOpkGdhShadowBH_legacy S f _ _ _ _)) rfl
+
+private theorem sigKH_handle_pqMF (S : Setup) (b : QueryBudget) :
+    sCompOpsB pqMFOpB (sigKeyInd1KeyKindAtomicProgH S b).handle = true := by
+  show sCompOpsB pqMFOpB (sig1KeyKindHandleCH S b) = true
+  unfold sig1KeyKindHandleCH; dsimp only
+  refine compOpsB_dispatch S rfl
+    (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_liftNoFg_pqMF S ?_ ?_)
+    (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_liftNoFg_pqMF S ?_ ?_)
+    (gdhKH_liftSess_pqMF S ?_ (ki_sigInitSessLeg_legacy S _ true))
+    (gdhKH_liftSess_pqMF S ?_ (ki_sigInitSessLeg_legacy S _ false))
+    (gdhKH_liftSess_pqMF S ?_ (ki_sigAccOpkSessLeg_legacy S _))
+    (gdhKH_liftSess_pqMF S ?_ (ki_sigAccNoOpkSessLeg_legacy S _))
+    (gdhKH_liftNoFg_pqMF S ?_ ?_) (sigKH_roArm_pqMF S _) rfl
+    (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_liftNoFg_pqMF S rfl ?_)
+    (gdhKH_liftNoFg_pqMF S ?_ ?_)
+  all_goals ops_rfl
+
+/-- **1. `sigKeyInd1KeyKindAtomicProgH` passes `redOpsB pqMFOpB`.** -/
+theorem sigKH_pqMFOpB (S : Setup) (b : QueryBudget) :
+    redOpsB pqMFOpB (sigKeyInd1KeyKindAtomicProgH S b) = true := by
+  refine redOpsB_of_sites ?_ (sigKH_handle_pqMF S b) (by ops_rfl)
+  show sCompOpsB pqMFOpB (sig1KeyKindInitC S b) = true
+  simp only [sig1KeyKindInitC, sig1KeyKindBaseInit,
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV]
+  split <;> ops_rfl
+
+open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (Ext PT bernoulliRatioGdhC chooseArm2C) in
+open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh (liftGdhComp) in
+open _root_.SignalPqxdh.LegacyCosted (pqGapDhIface pqxdhOps) in
+private theorem gdhKH_init_pqMF (S : Setup) (b : QueryBudget) :
+    sCompOpsB pqMFOpB (fgKeyInd1KeyGapDhKindAtomicProgH S b).init = true := by
+  have hBern : ∀ {Δ : List PT} (A B : Nat),
+      sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd (liftGdhComp (bernoulliRatioGdhC (Δ := Δ) A B))) =
+        true := by
+    intro Δ A B; unfold bernoulliRatioGdhC
+    repeat' split
+    all_goals ops_rfl
+  have hChoose : ∀ {Γ₁ Δ : List PT} {α : PT} [Ext Γ₁ Δ] (w1 w2 : Nat)
+      (c1 c2 : ∀ {Δ' : List PT} [Ext Γ₁ Δ'], Comp pqxdhOps pqGapDhIface Δ' α),
+      (∀ {Δ' : List PT} [Ext Γ₁ Δ'],
+        sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd (liftGdhComp (c1 (Δ' := Δ')))) = true) →
+      (∀ {Δ' : List PT} [Ext Γ₁ Δ'],
+        sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd (liftGdhComp (c2 (Δ' := Δ')))) = true) →
+      sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd
+        (liftGdhComp (chooseArm2C (Γ₁ := Γ₁) (Δ := Δ) w1 w2 c1 c2))) = true := by
+    intro Γ₁ Δ α _ w1 w2 c1 c2 h1 h2; unfold chooseArm2C
+    split
+    · exact h2
+    split
+    · exact h1
+    exact compOpsB_bind (hBern w1 w2) (compOpsB_iteD rfl h1 h2)
+  have hParams : ∀ {Γ₁ Δ : List PT} [Ext Γ₁ Δ]
+      (uv : Var Γ₁ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32)
+        (_root_.SignalPqxdh.LegacyCosted.B 32))),
+      sCompOpsB pqMFOpB (mapComp tlSigDdhKeyInd
+        (liftGdhComp (initParams1KeyKindC S b (Δ := Δ) uv))) = true := by
+    intro Γ₁ Δ _ uv; unfold initParams1KeyKindC
+    split
+    · ops_rfl
+    refine hChoose _ _ _ _ ?_ ?_ <;> intros <;> refine hChoose _ _ _ _ ?_ ?_ <;>
+      intros <;> (split <;> ops_rfl)
+  show sCompOpsB pqMFOpB (gdh1KeyKindInitC S b) = true
+  unfold gdh1KeyKindInitC
+    Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs.gdh1KeyKindBaseInit
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+  simp only [mapComp]
+  refine compOpsB_bind
+    (compOpsB_bind rfl (compOpsB_bind (hParams _) (by ops_rfl)))
+    (by ops_rfl)
+
 private theorem gdhKH_handle_pqMF (S : Setup) (b : QueryBudget) :
     sCompOpsB pqMFOpB (fgKeyInd1KeyGapDhKindAtomicProgH S b).handle = true := by
   show sCompOpsB pqMFOpB (gdh1KeyKindHandleCH S b) = true
@@ -381,12 +727,14 @@ private theorem gdhKH_handle_pqMF (S : Setup) (b : QueryBudget) :
   refine compOpsB_dispatch S rfl
     (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_liftNoFg_pqMF S ?_ ?_)
     (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_liftNoFg_pqMF S ?_ ?_)
-    (gdhKH_liftSess_pqMF S ?_ ?_) (gdhKH_liftSess_pqMF S ?_ ?_)
-    (gdhKH_liftSess_pqMF S ?_ ?_) (gdhKH_liftSess_pqMF S ?_ ?_)
-    (gdhKH_liftNoFg_pqMF S ?_ ?_) ?_ rfl
+    (gdhKH_liftSess_pqMF S ?_ (ki_gdhInitSessLeg_legacy S _ true))
+    (gdhKH_liftSess_pqMF S ?_ (ki_gdhInitSessLeg_legacy S _ false))
+    (gdhKH_liftSess_pqMF S ?_ (ki_gdhAccOpkSessLeg_legacy S _))
+    (gdhKH_liftSess_pqMF S ?_ (ki_gdhAccNoOpkSessLeg_legacy S _))
+    (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_roArm_pqMF S _) rfl
     (gdhKH_liftNoFg_pqMF S ?_ ?_) (gdhKH_liftNoFg_pqMF S rfl ?_)
     (gdhKH_liftNoFg_pqMF S ?_ ?_)
-  all_goals as_aux_lemma => kernel_rfl
+  all_goals ops_rfl
 
 /-- **2. `fgKeyInd1KeyGapDhKindAtomicProgH` passes `redOpsB pqMFOpB`.** -/
 theorem gdhKH_pqMFOpB (S : Setup) (b : QueryBudget) :
@@ -396,7 +744,7 @@ theorem gdhKH_pqMFOpB (S : Setup) (b : QueryBudget) :
   unfold gdh1KeyKindFinishCH; dsimp only
   refine compOpsB_runAt2 rfl rfl ?_
   unfold Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.liftGdhAtomic
-  exact compOpsB_mapComp_tlSigDdhKeyInd_pqMF _ (by as_aux_lemma => kernel_rfl)
+  exact compOpsB_mapComp_tlSigDdhKeyInd_pqMF _ (by ops_rfl)
 
 private theorem exprOpsB_shcrRoListAtomicE_pqMF {Γ : List (Ty pqAtomicSig)}
     (sE : Expr pqAtomicOps Γ (embedTy _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.shcrStTy))
@@ -411,7 +759,7 @@ private theorem compOpsB_roShadowQueryC_prim_pqMF (cap : Nat) {Γ : List (Ty pqA
     (h1 : sExprOpsB pqMFOpB roListE = true) (h2 : sExprOpsB pqMFOpB tblE = true)
     (h3 : sExprOpsB pqMFOpB secE = true) :
     sCompOpsB pqMFOpB (roShadowQueryC tlPrimKeyInd cap roListE tblE secE) = true := by
-  refine compOpsB_bind ?_ (by as_aux_lemma => kernel_rfl)
+  refine compOpsB_bind ?_ (by ops_rfl)
   simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
     Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, pqMFOpB, h1, h2, h3]
 
@@ -428,24 +776,24 @@ private theorem compOpsB_shcrRoArmK_pqMF (S : Setup) (capRo : Nat) :
   refine compOpsB_bind
     (compOpsB_roShadowQueryC_prim_pqMF _ (exprOpsB_shcrRoListAtomicE_pqMF _ rfl) rfl rfl) ?_
   exact compOpsB_bind (compOpsB_runAt3 rfl rfl rfl
-    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by as_aux_lemma => kernel_rfl))) rfl
+    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by ops_rfl))) rfl
 
 private theorem compOpsB_shcrInitArmPostKH_pqMF (S : Setup) (K_on capRo N_s : Nat) (opk : Bool) :
     sCompOpsB pqMFOpB (shcrInitArmPostKH S K_on capRo N_s opk) = true := by
   unfold shcrInitArmPostKH
-  refine compOpsB_bind (compOpsB_runAt2 rfl (by as_aux_lemma => kernel_rfl)
-    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> as_aux_lemma => kernel_rfl))) ?_
+  refine compOpsB_bind (compOpsB_runAt2 rfl (by ops_rfl)
+    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> ops_rfl))) ?_
   refine compOpsB_caseSum rfl rfl ?_
   refine compOpsB_bind
     (compOpsB_roShadowQueryC_prim_pqMF capRo (exprOpsB_shcrRoListAtomicE_pqMF _ rfl) rfl rfl) ?_
   exact compOpsB_bind (compOpsB_runAt4 rfl rfl rfl rfl
-    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by as_aux_lemma => kernel_rfl))) rfl
+    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by ops_rfl))) rfl
 
 private theorem compOpsB_shcrInitArmPreKH_pqMF (S : Setup) (K_on capRo N_s : Nat) (opk : Bool) :
     sCompOpsB pqMFOpB (shcrInitArmPreKH S K_on capRo N_s opk) = true := by
   unfold shcrInitArmPreKH
-  refine compOpsB_bind (compOpsB_runAt2 rfl (by as_aux_lemma => kernel_rfl)
-    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> as_aux_lemma => kernel_rfl))) ?_
+  refine compOpsB_bind (compOpsB_runAt2 rfl (by ops_rfl)
+    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> ops_rfl))) ?_
   refine sCompOpsB_caseOpt rfl ?_ rfl
   exact compOpsB_bind ((compOpsB_rename _ _ wkTop3).trans
     (compOpsB_shcrInitArmPostKH_pqMF S K_on capRo N_s opk)) rfl
@@ -453,13 +801,13 @@ private theorem compOpsB_shcrInitArmPreKH_pqMF (S : Setup) (K_on capRo N_s : Nat
 private theorem compOpsB_shcrAccArmPostKH_pqMF (S : Setup) (K_on capRo N_o : Nat) (opk : Bool) :
     sCompOpsB pqMFOpB (shcrAccArmPostKH S K_on capRo N_o opk) = true := by
   unfold shcrAccArmPostKH
-  refine compOpsB_bind (compOpsB_runAt2 rfl (by as_aux_lemma => kernel_rfl)
-    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> as_aux_lemma => kernel_rfl))) ?_
+  refine compOpsB_bind (compOpsB_runAt2 rfl (by ops_rfl)
+    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> ops_rfl))) ?_
   refine sCompOpsB_caseOpt rfl rfl ?_
   refine compOpsB_bind
     (compOpsB_roShadowQueryC_prim_pqMF capRo (exprOpsB_shcrRoListAtomicE_pqMF _ rfl) rfl rfl) ?_
-  exact compOpsB_bind (compOpsB_runAt5 rfl rfl rfl rfl (by as_aux_lemma => kernel_rfl)
-    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> as_aux_lemma => kernel_rfl))) rfl
+  exact compOpsB_bind (compOpsB_runAt5 rfl rfl rfl rfl (by ops_rfl)
+    (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by cases opk <;> ops_rfl))) rfl
 
 private theorem shcrKH_handlePre_pqMF (S : Setup) (b : QueryBudget) :
     sCompOpsB pqMFOpB (shcrKeyInd1KeyKindAtomicProgH S b).handlePre = true := by
@@ -480,7 +828,7 @@ private theorem shcrKH_handlePre_pqMF (S : Setup) (b : QueryBudget) :
     (compOpsB_bind (compOpsB_shcrLiftLegArmK_pqMF S ?_ ?_) rfl)
     (compOpsB_bind (compOpsB_shcrLiftLegArmK_pqMF S rfl ?_) rfl)
     (compOpsB_bind (compOpsB_shcrLiftLegArmK_pqMF S ?_ ?_) rfl)
-  all_goals as_aux_lemma => kernel_rfl
+  all_goals ops_rfl
 
 private theorem shcrKH_handlePost_pqMF (S : Setup) (b : QueryBudget) :
     sCompOpsB pqMFOpB (shcrKeyInd1KeyKindAtomicProgH S b).handlePost = true := by
@@ -496,23 +844,23 @@ private theorem shcrKH_handlePost_pqMF (S : Setup) (b : QueryBudget) :
     (compOpsB_shcrLiftLegArmK_pqMF S ?_ ?_) (compOpsB_shcrRoArmK_pqMF S _)
     (compOpsB_shcrLiftLegArmK_pqMF S rfl ?_) (compOpsB_shcrLiftLegArmK_pqMF S ?_ ?_)
     (compOpsB_shcrLiftLegArmK_pqMF S rfl ?_) (compOpsB_shcrLiftLegArmK_pqMF S ?_ ?_)
-  all_goals as_aux_lemma => kernel_rfl
+  all_goals ops_rfl
 
 /-- **3. `shcrKeyInd1KeyKindAtomicProgH` passes `redOps2B pqMFOpB`.** -/
 theorem shcrKH_pqMFOpB (S : Setup) (b : QueryBudget) :
     redOps2B pqMFOpB (shcrKeyInd1KeyKindAtomicProgH S b) = true := by
-  refine redOps2B_of_sites ?_ (shcrKH_handlePre_pqMF S b) (by as_aux_lemma => kernel_rfl) ?_
-    (shcrKH_handlePost_pqMF S b) (by as_aux_lemma => kernel_rfl)
+  refine redOps2B_of_sites ?_ (shcrKH_handlePre_pqMF S b) (by ops_rfl) ?_
+    (shcrKH_handlePost_pqMF S b) (by ops_rfl)
   · simp only [shcrKeyInd1KeyKindAtomicProgH, shcr1KeyKindInitC, shcr1KeyKindBaseInit]
-    split <;> as_aux_lemma => kernel_rfl
+    split <;> ops_rfl
   · show sCompOpsB pqMFOpB (shcr1KeyKindResumeCH S b) = true
     unfold shcr1KeyKindResumeCH shcrKindResumeCH; dsimp only
     refine compOpsB_bind (compOpsB_runAt3 rfl rfl rfl
-      (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by as_aux_lemma => kernel_rfl))) ?_
+      (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by ops_rfl))) ?_
     refine compOpsB_bind
       (compOpsB_roShadowQueryC_prim_pqMF _ (exprOpsB_shcrRoListAtomicE_pqMF _ rfl) rfl rfl) ?_
     exact compOpsB_bind (compOpsB_runAt6 rfl rfl rfl rfl rfl rfl
-      (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by as_aux_lemma => kernel_rfl))) rfl
+      (compOpsB_mapComp_tlPrimKeyInd_pqMF _ (by ops_rfl))) rfl
 
 end LegacyLiftHelpers
 
@@ -520,30 +868,349 @@ end LegacyLiftHelpers
 
 section AuthPrograms
 
+private theorem compOpsB_liftCs1_pqAuthMF {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface [a] out}
+    {argE : Expr pqAtomicOps Γ (embedTy a)}
+    (ha : sExprOpsB pqAuthMFOpB argE = true) (hc : sCompOpsB legacyLitMFB c = true) :
+    sCompOpsB pqAuthMFOpB (liftCs1 c argE) = true :=
+  compOpsB_bind ha
+    ((compOpsB_rename pqAuthMFOpB (mapComp tlAuthSigDdh c) _).trans
+      (compOpsB_mapComp_tlAuthSigDdh_pqAuthMF c hc))
+
+private theorem compOpsB_liftGdh1_pqAuthMF {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface [a] out}
+    {argE : Expr pqAtomicOps Γ (embedTy a)}
+    (ha : sExprOpsB pqAuthMFOpB argE = true) (hc : sCompOpsB legacyLitMFB c = true) :
+    sCompOpsB pqAuthMFOpB (liftGdh1 c argE) = true :=
+  compOpsB_liftCs1_pqAuthMF ha ((compOpsB_liftGdhComp_legacy c).trans hc)
+
+private theorem compOpsB_liftGdh0_pqAuthMF {out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqGapDhIface [] out}
+    (hc : sCompOpsB legacyLitMFB c = true) :
+    sCompOpsB pqAuthMFOpB (liftGdh0 (Γ := Γ) c) = true :=
+  (compOpsB_rename pqAuthMFOpB (mapComp tlAuthSigDdh
+    (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp c)) _).trans
+    (compOpsB_mapComp_tlAuthSigDdh_pqAuthMF _ ((compOpsB_liftGdhComp_legacy c).trans hc))
+
+private theorem exprOpsB_a1gHaltGuard2E_pqAuthMF (K : Nat) {Γ : List (Ty pqAtomicSig)}
+    {paE : Expr pqAtomicOps Γ _} {simE : Expr pqAtomicOps Γ _}
+    (hpa : sExprOpsB pqAuthMFOpB paE = true) (hsim : sExprOpsB pqAuthMFOpB simE = true) :
+    sExprOpsB pqAuthMFOpB (a1gHaltGuard2E K paE simE) = true := by
+  unfold a1gHaltGuard2E liftExpr2
+  simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+    exprOpsB_mapExpr_pqAuthMF, hpa, hsim]
+  ops_rfl
+
+private theorem compOpsB_a1gWrapCoreArm_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {stE : Expr pqAtomicOps Γ _} {core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ _}
+    (hst : sExprOpsB pqAuthMFOpB stE = true) (hc : sCompOpsB pqAuthMFOpB core = true) :
+    sCompOpsB pqAuthMFOpB (a1gWrapCoreArm F stE core) = true := by
+  unfold a1gWrapCoreArm
+  refine compOpsB_iteD (exprOpsB_a1gHaltGuard2E_pqAuthMF F.K_on
+      (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst])
+      (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst]))
+    (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst]; rfl) ?_
+  refine compOpsB_bind
+    (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst])
+    (compOpsB_bind ((compOpsB_rename pqAuthMFOpB core _).trans hc) rfl)
+
+private theorem compOpsB_a1sDelegateCoreArm_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {stE : Expr pqAtomicOps Γ _} {core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ _}
+    (hst : sExprOpsB pqAuthMFOpB stE = true) (hc : sCompOpsB pqAuthMFOpB core = true) :
+    sCompOpsB pqAuthMFOpB (a1sDelegateCoreArm F stE core) = true := by
+  unfold a1sDelegateCoreArm
+  have hpa : sExprOpsB pqAuthMFOpB (a1sCaseAPa2AtomicE (.fst stE)) = true := by
+    unfold a1sCaseAPa2AtomicE liftExpr1
+    simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+      exprOpsB_mapExpr_pqAuthMF, hst]
+  have hsim : sExprOpsB pqAuthMFOpB (a1sSimAtomicE (.fst stE)) = true := by
+    simp [a1sSimAtomicE, Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst]
+  refine compOpsB_iteD (exprOpsB_a1gHaltGuard2E_pqAuthMF F.K_on hpa hsim)
+    (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst]; rfl) ?_
+  refine compOpsB_bind
+    (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst])
+    (compOpsB_bind ((compOpsB_rename pqAuthMFOpB core _).trans hc) ?_)
+  unfold a1sPutSimSigBE liftExpr2
+  simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+    exprOpsB_mapExpr_pqAuthMF, Expr.v0, Expr.v1]
+
+private theorem compOpsB_a1sWrapNonSendArm_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {stE : Expr pqAtomicOps Γ _} {core : Comp pqAtomicOps pqAuthSigAndDdhIface Γ _}
+    (hst : sExprOpsB pqAuthMFOpB stE = true) (hc : sCompOpsB pqAuthMFOpB core = true) :
+    sCompOpsB pqAuthMFOpB (a1sWrapNonSendArm F stE core) = true := by
+  unfold a1sWrapNonSendArm
+  refine compOpsB_iteD ?_
+    (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hst]; rfl)
+    (compOpsB_a1sDelegateCoreArm_pqAuthMF F hst hc)
+  unfold a1sIsFrozenE liftExpr1
+  simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+    exprOpsB_mapExpr_pqAuthMF, hst]
+  ops_rfl
+
+private theorem compOpsB_fgCoreArm_initPrin_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {paE : Expr pqAtomicOps Γ _} {simE : Expr pqAtomicOps Γ _}
+    {sigBE : Expr pqAtomicOps Γ _} {auxE : Expr pqAtomicOps Γ _} {uE : Expr pqAtomicOps Γ _}
+    (hpa : sExprOpsB pqAuthMFOpB paE = true) (hsim : sExprOpsB pqAuthMFOpB simE = true)
+    (hsig : sExprOpsB pqAuthMFOpB sigBE = true) (haux : sExprOpsB pqAuthMFOpB auxE = true)
+    (hu : sExprOpsB pqAuthMFOpB uE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_initPrin F paE simE sigBE auxE uE) = true := by
+  unfold fgCoreArm_initPrin
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsig, haux]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename, hpa, hsim, hu])
+    (by ops_rfl)) rfl
+
+private theorem compOpsB_fgCoreArm_corrupt_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _}
+    {auxE : Expr pqAtomicOps Γ _} {uE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) (hu : sExprOpsB pqAuthMFOpB uE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_corrupt F simE sigBE auxE uE) = true := by
+  unfold fgCoreArm_corrupt
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsig, haux]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename, hsim, hu])
+    (by ops_rfl)) rfl
+
+private theorem compOpsB_fgCoreArm_genSPKH_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {paE : Expr pqAtomicOps Γ _} {simE : Expr pqAtomicOps Γ _}
+    {sigBE : Expr pqAtomicOps Γ _} {auxE : Expr pqAtomicOps Γ _} {xE : Expr pqAtomicOps Γ _}
+    (hpa : sExprOpsB pqAuthMFOpB paE = true) (hsim : sExprOpsB pqAuthMFOpB simE = true)
+    (hsig : sExprOpsB pqAuthMFOpB sigBE = true) (haux : sExprOpsB pqAuthMFOpB auxE = true)
+    (hx : sExprOpsB pqAuthMFOpB xE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_genSPKH F paE simE sigBE auxE xE) = true := by
+  unfold fgCoreArm_genSPKH
+  refine compOpsB_bind haux ?_
+  refine compOpsB_bind (compOpsB_liftCs1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename, hpa, hsim, hsig, hx]) ?_) rfl
+  unfold a1gGenSpk2LegCH _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bindV
+  refine compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl (compOpsB_bind rfl ?_)))
+  refine compOpsB_iteD (by ops_rfl) (by ops_rfl) ?_
+  exact compOpsB_bind ((compOpsB_liftGdhComp_legacy _).trans (by ops_rfl)) rfl
+
+private theorem compOpsB_fgCoreArm_genOPK_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _}
+    {auxE : Expr pqAtomicOps Γ _} {xE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) (hx : sExprOpsB pqAuthMFOpB xE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_genOPK F simE sigBE auxE xE) = true := by
+  unfold fgCoreArm_genOPK
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsig, haux]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename, hsim, hx])
+    (by ops_rfl)) rfl
+
+private theorem compOpsB_fgSend2ShadowCH_legacy (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    sCompOpsB legacyLitMFB (fgSend2ShadowCH S F opk) = true := by
+  cases opk <;> ops_rfl
+
+private theorem compOpsB_fgCoreArm_sendH_pqAuthMF (S : Setup) (F : AuthKindFuels) (opk : Bool)
+    {Γ : List (Ty pqAtomicSig)}
+    {paE : Expr pqAtomicOps Γ _} {simE : Expr pqAtomicOps Γ _}
+    {sigBE : Expr pqAtomicOps Γ _} {auxE : Expr pqAtomicOps Γ _} {xE : Expr pqAtomicOps Γ _}
+    (hpa : sExprOpsB pqAuthMFOpB paE = true) (hsim : sExprOpsB pqAuthMFOpB simE = true)
+    (hsig : sExprOpsB pqAuthMFOpB sigBE = true) (haux : sExprOpsB pqAuthMFOpB auxE = true)
+    (hx : sExprOpsB pqAuthMFOpB xE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_sendH S F opk paE simE sigBE auxE xE) = true := by
+  unfold fgCoreArm_sendH
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsig, haux]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+    auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE, Expr.v0,
+    hpa, hsim, hx]) (compOpsB_fgSend2ShadowCH_legacy S F opk)) (by ops_rfl)
+
+private theorem compOpsB_fgRecvShadowB_legacy (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    sCompOpsB legacyLitMFB (fgRecvShadowB S F opk) = true := by
+  cases opk <;> ops_rfl
+
+private theorem compOpsB_fgCoreArm_recv_pqAuthMF (S : Setup) (F : AuthKindFuels) (opk : Bool)
+    {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _}
+    {auxE : Expr pqAtomicOps Γ _} {xE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) (hx : sExprOpsB pqAuthMFOpB xE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_recv S F opk simE sigBE auxE xE) = true := by
+  unfold fgCoreArm_recv
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsig, haux]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+    auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE, Expr.v0,
+    hsim, hx]) (compOpsB_fgRecvShadowB_legacy S F opk)) (by ops_rfl)
+
+private theorem compOpsB_fgCoreArm_roQuery_pqAuthMF (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _}
+    {auxE : Expr pqAtomicOps Γ _} {secE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) (hsec : sExprOpsB pqAuthMFOpB secE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_roQuery F simE sigBE auxE secE) = true := by
+  unfold fgCoreArm_roQuery
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, pqAuthMFOpB, pqMFOpB,
+    hsim, hsig, haux, hsec]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF rfl (by ops_rfl)) ?_
+  refine sCompOpsB_caseOpt rfl ?_ ?_
+  · refine compOpsB_bind (compOpsB_avlSearchB192C F.K_cap rfl rfl rfl rfl) ?_
+    refine sCompOpsB_caseOpt rfl ?_ (by ops_rfl)
+    refine compOpsB_bind (compOpsB_liftGdh0_pqAuthMF rfl) ?_
+    exact compOpsB_bind (compOpsB_avlInsertAtPathC F.K_cap rfl rfl rfl rfl)
+      (by ops_rfl)
+  · refine compOpsB_bind (compOpsB_avlSearchB192C F.K_cap rfl rfl rfl rfl) ?_
+    refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF rfl (by ops_rfl)) ?_
+    refine sCompOpsB_caseOpt rfl ?_ (by ops_rfl)
+    refine sCompOpsB_caseOpt rfl ?_ (by ops_rfl)
+    refine compOpsB_bind (compOpsB_liftGdh0_pqAuthMF rfl) ?_
+    exact compOpsB_bind (compOpsB_avlInsertAtPathC F.K_cap rfl rfl rfl rfl)
+      (by ops_rfl)
+
+private theorem compOpsB_fgCoreArm_roRootQueryH_pqAuthMF (F : AuthKindFuels)
+    {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _}
+    {auxE : Expr pqAtomicOps Γ _} {inpE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) (hinp : sExprOpsB pqAuthMFOpB inpE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_roRootQueryH F simE sigBE auxE inpE) = true := by
+  unfold fgCoreArm_roRootQueryH
+  refine compOpsB_bind (by
+    simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+      Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, pqAuthMFOpB, pqMFOpB,
+      Expr.v0, hsim, hsig, haux, hinp]) ?_
+  refine compOpsB_bind (compOpsB_iteD rfl
+    (compOpsB_liftGdh1_pqAuthMF rfl (by ops_rfl)) rfl) ?_
+  refine compOpsB_bind (compOpsB_avlSearchPair32C F.K_cap rfl rfl rfl rfl) ?_
+  refine compOpsB_bind (compOpsB_iteD rfl
+    (compOpsB_liftGdh1_pqAuthMF rfl (by ops_rfl)) rfl) ?_
+  refine sCompOpsB_caseOpt rfl ?_ (by ops_rfl)
+  refine sCompOpsB_caseOpt rfl ?_ (by ops_rfl)
+  refine compOpsB_bind (compOpsB_liftGdh0_pqAuthMF (by ops_rfl)) ?_
+  exact compOpsB_bind (compOpsB_avlInsertAtPathC F.K_cap rfl rfl rfl rfl)
+    (by ops_rfl)
+
+private theorem compOpsB_fgCoreArm_revealDh_pqAuthMF {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _} {auxE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_revealDh simE sigBE auxE) = true := by
+  simp [fgCoreArm_revealDh, Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsim, hsig, haux]
+  rfl
+
+private theorem compOpsB_fgCoreArm_registerKey_pqAuthMF {Γ : List (Ty pqAtomicSig)}
+    {simE : Expr pqAtomicOps Γ _} {sigBE : Expr pqAtomicOps Γ _}
+    {auxE : Expr pqAtomicOps Γ _} {skE : Expr pqAtomicOps Γ _}
+    (hsim : sExprOpsB pqAuthMFOpB simE = true) (hsig : sExprOpsB pqAuthMFOpB sigBE = true)
+    (haux : sExprOpsB pqAuthMFOpB auxE = true) (hsk : sExprOpsB pqAuthMFOpB skE = true) :
+    sCompOpsB pqAuthMFOpB (fgCoreArm_registerKey simE sigBE auxE skE) = true := by
+  unfold fgCoreArm_registerKey
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, hsig, haux]) ?_
+  refine compOpsB_bind (compOpsB_liftGdh1_pqAuthMF (by simp [
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename, hsim, hsk])
+    (by ops_rfl)) rfl
+
+private theorem a1sCaseAPa2AtomicE_pqAuthMF {Γ : List (Ty pqAtomicSig)}
+    {sE : Expr pqAtomicOps Γ _} (hs : sExprOpsB pqAuthMFOpB sE = true) :
+    sExprOpsB pqAuthMFOpB (a1sCaseAPa2AtomicE sE) = true := by
+  unfold a1sCaseAPa2AtomicE liftExpr1
+  simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, exprOpsB_rename,
+    exprOpsB_mapExpr_pqAuthMF, hs]
+
 /-- **4. `a1s2KindProgH` passes `redOpsB pqAuthMFOpB`.** -/
 theorem a1s2H_pqAuthMFOpB (S : Setup) (b : QueryBudget) :
     redOpsB pqAuthMFOpB (a1s2KindProgH S b) = true := by
-  refine redOpsB_of_sites (by as_aux_lemma => kernel_rfl) ?_ (by as_aux_lemma => kernel_rfl)
+  refine redOpsB_of_sites (by ops_rfl) ?_ (by ops_rfl)
   show sCompOpsB pqAuthMFOpB (a1s2KindHandleH S b) = true
-  refine compOpsB_dispatchAuthQ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals as_aux_lemma => kernel_rfl
+  unfold a1s2KindHandleH; dsimp only
+  refine compOpsB_dispatchAuthQ rfl
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_initPrin_pqAuthMF _ (a1sCaseAPa2AtomicE_pqAuthMF rfl) rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_corrupt_pqAuthMF _ rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_genSPKH_pqAuthMF _ (a1sCaseAPa2AtomicE_pqAuthMF rfl) rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_genOPK_pqAuthMF _ rfl rfl rfl rfl))
+    ?_ ?_
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_recv_pqAuthMF S _ true rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_recv_pqAuthMF S _ false rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_roQuery_pqAuthMF _ rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_roRootQueryH_pqAuthMF _ rfl rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_revealDh_pqAuthMF rfl rfl rfl))
+    (compOpsB_a1sWrapNonSendArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_registerKey_pqAuthMF rfl rfl rfl rfl))
+  · unfold a1sArm_sendH
+    refine compOpsB_iteD (by ops_rfl) rfl ?_
+    refine compOpsB_bind (compOpsB_liftCs1_pqAuthMF rfl (by ops_rfl)) ?_
+    exact compOpsB_caseSum rfl rfl (compOpsB_a1sDelegateCoreArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_sendH_pqAuthMF S _ true (a1sCaseAPa2AtomicE_pqAuthMF rfl) rfl rfl rfl rfl))
+  · unfold a1sArm_sendH
+    refine compOpsB_iteD (by ops_rfl) rfl ?_
+    refine compOpsB_bind (compOpsB_liftCs1_pqAuthMF rfl (by ops_rfl)) ?_
+    exact compOpsB_caseSum rfl rfl (compOpsB_a1sDelegateCoreArm_pqAuthMF _ rfl
+      (compOpsB_fgCoreArm_sendH_pqAuthMF S _ false (a1sCaseAPa2AtomicE_pqAuthMF rfl) rfl rfl rfl rfl))
 
 /-- **5. `a1g2KindProgH` passes `redOpsB pqAuthMFOpB`.** -/
 theorem a1g2H_pqAuthMFOpB (S : Setup) (b : QueryBudget) :
     redOpsB pqAuthMFOpB (a1g2KindProgH S b) = true := by
-  refine redOpsB_of_sites ?_ ?_ (by as_aux_lemma => kernel_rfl)
-  · simp only [a1g2KindProgH, a1g2KindInit,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.a1g2InitDsl,
+  refine redOpsB_of_sites ?_ ?_ (by
+    show sCompOpsB pqAuthMFOpB
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK.a1g2KindFinish S b) = true
+    unfold Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhK.a1g2KindFinish
+    exact compOpsB_liftGdh1_pqAuthMF rfl (by ops_rfl))
+  · show sCompOpsB pqAuthMFOpB (a1g2KindInit S b) = true
+    unfold a1g2KindInit
+    refine compOpsB_bind (compOpsB_mapComp_tlAuthSigDdh_pqAuthMF _ ?_) (by ops_rfl)
+    simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.a1g2InitDsl,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgInit2Dsl,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sampleRole2C,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sampleSpkPair2C,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bernoulliRatioC,
       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bindV]
     repeat' split
-    all_goals as_aux_lemma => kernel_rfl
+    all_goals ops_rfl
   · show sCompOpsB pqAuthMFOpB (a1g2KindHandleH S b) = true
-    refine compOpsB_dispatchAuthQ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    all_goals as_aux_lemma => kernel_rfl
+    unfold a1g2KindHandleH; dsimp only
+    exact compOpsB_dispatchAuthQ rfl
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_initPrin_pqAuthMF _ rfl rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_corrupt_pqAuthMF _ rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_genSPKH_pqAuthMF _ rfl rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_genOPK_pqAuthMF _ rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_sendH_pqAuthMF S _ true rfl rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_sendH_pqAuthMF S _ false rfl rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_recv_pqAuthMF S _ true rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_recv_pqAuthMF S _ false rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_roQuery_pqAuthMF _ rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_roRootQueryH_pqAuthMF _ rfl rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_revealDh_pqAuthMF rfl rfl rfl))
+      (compOpsB_a1gWrapCoreArm_pqAuthMF _ rfl
+        (compOpsB_fgCoreArm_registerKey_pqAuthMF rfl rfl rfl rfl))
 
 private theorem compOpsB_liftAuthPrim1_pqAuthMF {a r : Ty pqSig}
     {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [a] r}
@@ -554,55 +1221,158 @@ private theorem compOpsB_liftAuthPrim1_pqAuthMF {a r : Ty pqSig}
     ((compOpsB_rename pqAuthMFOpB (mapComp tlAuthPrim c) _).trans
       (compOpsB_mapComp_tlAuthPrim_pqAuthMF c hc))
 
+private theorem compOpsB_syncShcrShadowRespC_pqAuthMF (cap : Nat) {Γ : List (Ty pqAtomicSig)}
+    {scsE : Expr pqAtomicOps Γ _} {roBothE : Expr pqAtomicOps Γ _}
+    (h1 : sExprOpsB pqAuthMFOpB scsE = true) (h2 : sExprOpsB pqAuthMFOpB roBothE = true) :
+    sCompOpsB pqAuthMFOpB (syncShcrShadowRespC cap scsE roBothE) = true := by
+  unfold syncShcrShadowRespC
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, h1, h2]) ?_
+  refine compOpsB_bind ?_ rfl
+  unfold Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.syncRoBothC
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.syncRoHeadB192C
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.syncRoHeadPair32C
+  refine compOpsB_bind (by ops_rfl)
+    (compOpsB_bind ?_ (compOpsB_bind ?_ rfl))
+  · refine compOpsB_bind rfl (sCompOpsB_caseOpt rfl rfl ?_)
+    refine compOpsB_bind rfl (compOpsB_bind (compOpsB_avlSearchB192C cap rfl rfl rfl rfl) ?_)
+    exact sCompOpsB_caseOpt rfl (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl
+  · refine compOpsB_bind rfl (sCompOpsB_caseOpt rfl rfl ?_)
+    refine compOpsB_bind rfl (compOpsB_bind (compOpsB_avlSearchPair32C cap rfl rfl rfl rfl) ?_)
+    exact sCompOpsB_caseOpt rfl (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl
+
+private theorem compOpsB_roBaseShadowArmC_pqAuthMF (cap : Nat) {Γ : List (Ty pqAtomicSig)}
+    {sE : Expr pqAtomicOps Γ _} {secE : Expr pqAtomicOps Γ _}
+    (h1 : sExprOpsB pqAuthMFOpB sE = true) (h2 : sExprOpsB pqAuthMFOpB secE = true) :
+    sCompOpsB pqAuthMFOpB (roBaseShadowArmC
+      Computational.Proofs.SignalPqxdh.AtomicLift.aiAuthPrim cap sE secE) = true := by
+  unfold roBaseShadowArmC
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.roShadowStepC
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, h1, h2]) ?_
+  refine compOpsB_bind ?_ (by ops_rfl)
+  refine compOpsB_bind (by ops_rfl) ?_
+  refine compOpsB_bind (compOpsB_avlSearchB192C cap rfl rfl rfl rfl) ?_
+  refine sCompOpsB_caseOpt rfl ?_ rfl
+  exact compOpsB_bind rfl (compOpsB_bind (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl)
+
+private theorem compOpsB_roRootBaseShadowArmC_pqAuthMF (cap : Nat) {Γ : List (Ty pqAtomicSig)}
+    {sE : Expr pqAtomicOps Γ _} {inpE : Expr pqAtomicOps Γ _}
+    (h1 : sExprOpsB pqAuthMFOpB sE = true) (h2 : sExprOpsB pqAuthMFOpB inpE = true) :
+    sCompOpsB pqAuthMFOpB (roRootBaseShadowArmC
+      Computational.Proofs.SignalPqxdh.AtomicLift.aiAuthPrim cap sE inpE) = true := by
+  unfold roRootBaseShadowArmC
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.roRootShadowStepC
+  refine compOpsB_bind (by simp [Computational.Proofs.WordRAM.Compile.SitesBudgetV.compOpsB,
+    Computational.Proofs.WordRAM.Compile.SitesBudgetV.exprOpsB, h1, h2]) ?_
+  refine compOpsB_bind ?_ (by ops_rfl)
+  refine compOpsB_bind (by ops_rfl) ?_
+  refine compOpsB_bind (compOpsB_avlSearchPair32C cap rfl rfl rfl rfl) ?_
+  refine sCompOpsB_caseOpt rfl ?_ rfl
+  exact compOpsB_bind (by ops_rfl)
+    (compOpsB_bind (compOpsB_avlInsertAtPathC cap rfl rfl rfl rfl) rfl)
+
+private theorem shcrAH_sendLeg_legacy (S : Setup) (K_on K_ro : Nat) (opk : Bool) :
+    sCompOpsB legacyLitMFB
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV
+        (Γ := [.prod _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrStTy
+          _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendQTy])
+        (.fst (.var .zero)) fun s =>
+       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.snd (.var (.succ .zero))) fun x =>
+       Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH.shcrSendKC
+         S K_on K_ro opk s x) = true := by
+  cases opk <;> ops_rfl
+
+private theorem shcrAH_baseArms_pqMF (S : Setup) (F : AuthKindFuels) :
+    let Q := [(_root_.SignalPqxdh.Costed.authCodec S).Q]
+    let St := Ty.prod (embedTy _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrStTy)
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.roBothAvlTy
+    sCompOpsB pqAuthMFOpB (shcrBaseArmC (S := S) (Γ := Q) (fun st u =>
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.initPrin1KeyKB F st u)) = true ∧
+    sCompOpsB pqAuthMFOpB (shcrBaseArmC (S := S) (Γ := Q) (fun st u =>
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.corruptKB F st u)) = true ∧
+    sCompOpsB pqAuthMFOpB (.bind (Γ := .prod .nat .nat :: St :: Q) (liftAuthPrim1
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.var .zero)) fun s =>
+       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.snd (.var (.succ .zero))) fun x =>
+       _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrGenSpkB S F.K_on s x)
+      (.pair (.fst .v1) .v0))
+      (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v2))))) = true ∧
+    sCompOpsB pqAuthMFOpB (shcrBaseArmC (S := S) (Γ := Q) (fun st x =>
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.genOpkKB F st x)) = true ∧
+    (∀ opk, sCompOpsB pqAuthMFOpB (.bind
+      (Γ := Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authSendQAtomicTy :: St :: Q)
+      (liftAuthPrim1
+        (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.var .zero)) fun s =>
+         _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.snd (.var (.succ .zero))) fun x =>
+         Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH.shcrSendKC
+           S F.K_on F.K_ro opk s x)
+        (.pair (.fst .v1) .v0))
+      (syncShcrShadowRespC F.K_cap .v0 (.snd .v2))) = true) ∧
+    (∀ opk, sCompOpsB pqAuthMFOpB (.bind
+      (Γ := Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authRecvQAtomicTy :: St :: Q)
+      (liftAuthPrim1
+        (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.fst (.var .zero)) fun s =>
+         _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.letV (.snd (.var (.succ .zero))) fun x =>
+         Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKArmsH.shcrAcceptKB
+           S F.K_on F.K_ro opk s x)
+        (.pair (.fst .v1) .v0))
+      (syncShcrShadowRespC F.K_cap .v0 (.snd .v2))) = true) ∧
+    sCompOpsB pqAuthMFOpB (shcrBaseArmC (S := S) (Γ := Q) (fun st sk =>
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.registerKB st sk)) = true := by
+  refine ⟨compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl)) rfl,
+    compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl)) rfl,
+    compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl)) rfl,
+    compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl)) rfl,
+    fun opk => compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (shcrAH_sendLeg_legacy S F.K_on F.K_ro opk))
+      (compOpsB_syncShcrShadowRespC_pqAuthMF _ rfl rfl),
+    fun opk => compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by cases opk <;> ops_rfl))
+      (compOpsB_syncShcrShadowRespC_pqAuthMF _ rfl rfl),
+    compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl)) rfl⟩
+
 private theorem shcrAH_handlePre_pqMF (S : Setup) (b : QueryBudget) :
     sCompOpsB pqAuthMFOpB (shcrAuth1KeyKindProgH S b).handlePre = true := by
-  simp only [shcrAuth1KeyKindProgH, shcrKindHandlePreC, shcrBaseArmC]
-  refine compOpsB_dispatchAuthQ rfl
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl) rfl)
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl) rfl)
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl) rfl)
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl) rfl)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_)
+  have h := shcrAH_baseArms_pqMF S (AuthKindFuels.ofBudget S b)
+  simp only [shcrAuth1KeyKindProgH, shcrKindHandlePreC]
+  exact compOpsB_dispatchAuthQ rfl
+    (compOpsB_bind h.1 rfl) (compOpsB_bind h.2.1 rfl)
+    (compOpsB_bind h.2.2.1 rfl) (compOpsB_bind h.2.2.2.1 rfl)
+    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl))
       (sCompOpsB_caseOpt rfl
-        (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_) rfl) rfl))
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_)
+        (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (shcrAH_sendLeg_legacy S _ _ true))
+          (compOpsB_syncShcrShadowRespC_pqAuthMF _ rfl rfl)) rfl) rfl))
+    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl))
       (sCompOpsB_caseOpt rfl
-        (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_) rfl) rfl))
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_) rfl)
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_) rfl)
-    ?_ ?_ ?_
-    (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl) rfl)
-  all_goals as_aux_lemma => kernel_rfl
+        (compOpsB_bind (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl (shcrAH_sendLeg_legacy S _ _ false))
+          (compOpsB_syncShcrShadowRespC_pqAuthMF _ rfl rfl)) rfl) rfl))
+    (compOpsB_bind (h.2.2.2.2.2.1 true) rfl) (compOpsB_bind (h.2.2.2.2.2.1 false) rfl)
+    (compOpsB_bind (compOpsB_bind (compOpsB_roBaseShadowArmC_pqAuthMF _ rfl rfl) rfl) rfl)
+    (compOpsB_bind (compOpsB_bind (compOpsB_roRootBaseShadowArmC_pqAuthMF _ rfl rfl) rfl) rfl)
+    rfl (compOpsB_bind h.2.2.2.2.2.2 rfl)
 
 private theorem shcrAH_handlePost_pqMF (S : Setup) (b : QueryBudget) :
     sCompOpsB pqAuthMFOpB (shcrAuth1KeyKindProgH S b).handlePost = true := by
-  simp only [shcrAuth1KeyKindProgH, shcrKindHandlePostC, shcrBaseArmC]
-  refine compOpsB_dispatchAuthQ rfl
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_)
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) ?_)
-    ?_ ?_ ?_
-    (compOpsB_bind (compOpsB_liftAuthPrim1_pqAuthMF rfl ?_) rfl)
-  all_goals as_aux_lemma => kernel_rfl
+  have h := shcrAH_baseArms_pqMF S (AuthKindFuels.ofBudget S b)
+  simp only [shcrAuth1KeyKindProgH, shcrKindHandlePostC]
+  exact compOpsB_dispatchAuthQ rfl
+    h.1 h.2.1 h.2.2.1 h.2.2.2.1 (h.2.2.2.2.1 true) (h.2.2.2.2.1 false)
+    (h.2.2.2.2.2.1 true) (h.2.2.2.2.2.1 false)
+    (compOpsB_bind (compOpsB_roBaseShadowArmC_pqAuthMF _ rfl rfl) rfl)
+    (compOpsB_bind (compOpsB_roRootBaseShadowArmC_pqAuthMF _ rfl rfl) rfl)
+    rfl h.2.2.2.2.2.2
 
 /-- **6. `shcrAuth1KeyKindProgH` passes `redOps2B pqAuthMFOpB`.** -/
 theorem shcrAH_pqAuthMFOpB (S : Setup) (b : QueryBudget) :
     redOps2B pqAuthMFOpB (shcrAuth1KeyKindProgH S b) = true := by
-  refine redOps2B_of_sites ?_ (shcrAH_handlePre_pqMF S b) (by as_aux_lemma => kernel_rfl) ?_
-    (shcrAH_handlePost_pqMF S b) (by as_aux_lemma => kernel_rfl)
+  refine redOps2B_of_sites ?_ (shcrAH_handlePre_pqMF S b) (by ops_rfl) ?_
+    (shcrAH_handlePost_pqMF S b) (by ops_rfl)
   · simp only [shcrAuth1KeyKindProgH, shcrKindInitC]
-    refine compOpsB_bind (compOpsB_mapComp_tlAuthPrim_pqAuthMF _ ?_) (by as_aux_lemma => kernel_rfl)
+    refine compOpsB_bind (compOpsB_mapComp_tlAuthPrim_pqAuthMF _ ?_) (by ops_rfl)
     simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.shcrInit1KeyC]
-    split <;> as_aux_lemma => kernel_rfl
+    split <;> ops_rfl
   · simp only [shcrAuth1KeyKindProgH, shcrKindResumeC]
     exact compOpsB_bind
-      (compOpsB_liftAuthPrim1_pqAuthMF rfl (by as_aux_lemma => kernel_rfl))
-      (by as_aux_lemma => kernel_rfl)
+      (compOpsB_liftAuthPrim1_pqAuthMF rfl (by ops_rfl))
+      (compOpsB_syncShcrShadowRespC_pqAuthMF _ rfl rfl)
 
 end AuthPrograms
 

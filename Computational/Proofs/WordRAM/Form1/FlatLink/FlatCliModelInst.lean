@@ -1294,8 +1294,9 @@ private theorem flatLink_clause2_of_kiInner {Pt : Type} [DecidableEq Pt] [Zero P
         pqxdhKeyIndMPrimInSecBoundδ ℓ Pt S MP b_ki δ_kem w T_prim D_prim cAdvK := by
   intro T_prim D_sig D_gdh D_shcr
   have ⟨hw64, _⟩ := hWin; have hPow := G_geom.pow_eq
-  have hPow64 : 2 ^ 64 ≤ 2 ^ w := by bound_solve
-  have hBank60 : 2 ^ 60 ≤ bankSz w := by unfold bankSz; bound_solve
+  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
+  have hBank60 : 2 ^ 60 ≤ bankSz w :=
+    Nat.pow_le_pow_right (by decide) (by clear * - hw64; omega)
   have hSideC := unboundedSide_clampBudget (unboundedSide_of_pqxdhAddrBudget hS hWin hnMin hnMax hWPq)
   have hbC := keyIndBudgetClamped_clampBudget b_ki
   let H := (keyIndCanonExecHypsT_closed S).toPhaseHyps
@@ -1308,19 +1309,21 @@ private theorem flatLink_clause2_of_kiInner {Pt : Type} [DecidableEq Pt] [Zero P
   have hWVal := ramWidthOK_lt_two_pow hWPq
   set A_bud := pqxdhAddrBudget S b_ki T_ki_addr (NIO n)
   have hAddrBank : A_bud ≤ bankSz w := by
-    have : 16 * A_bud < (16 * A_bud + NIO n + 1) * (w + 1) := by bound_solve
-    omega
+    have h1 : 16 * A_bud < (16 * A_bud + NIO n + 1) * (w + 1) :=
+      lt_of_lt_of_le (Nat.lt_succ_of_le (Nat.le_add_right _ _)) (Nat.le_mul_of_pos_right _ (Nat.succ_pos w))
+    clear * - h1 hWVal hPow; omega
   have hWAddr : w * A_bud + 1 < 2 ^ w := by
     have h1 : A_bud * w + 1 ≤ (16 * A_bud + NIO n + 1) * (w + 1) :=
       calc A_bud * w + 1 ≤ (A_bud + 1) * (w + 1) := by
-            have : (A_bud + 1) * (w + 1) = A_bud * w + A_bud + w + 1 := by nat_ring
-            omega
-        _ ≤ (16 * A_bud + NIO n + 1) * (w + 1) := by bound_solve
-    rw [Nat.mul_comm] at h1; omega
+            have hmul : (A_bud + 1) * (w + 1) = A_bud * w + A_bud + w + 1 := by
+              rw [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one, ← Nat.add_assoc]
+            clear * - hmul; omega
+        _ ≤ (16 * A_bud + NIO n + 1) * (w + 1) := Nat.mul_le_mul_right _ (by clear * -; omega)
+    rw [Nat.mul_comm] at h1; clear * - h1 hWVal; omega
   have hRtLeAddr := pqxdhRAMTimeMin_le_addrBudget S b_ki (Nat.le_add_right b_ki.q_ro b_ki.q_roRoot) T_ki_addr (NIO n)
   have hBankOf : ∀ {t M}, t ≤ M → M ≤ A_bud → t ≤ bankSz w := fun ht hM => le_trans ht (le_trans hM hAddrBank)
   have hWOf : ∀ {t M}, t ≤ M → M ≤ A_bud → w * t + 1 < 2 ^ w := fun {t _} ht hM =>
-    lt_of_le_of_lt (show w * t + 1 ≤ w * A_bud + 1 by bound_solve) hWAddr
+    lt_of_le_of_lt (Nat.add_le_add_right (Nat.mul_le_mul_left w (le_trans ht hM)) 1) hWAddr
   have hLtW : ∀ {a}, a < 2 ^ 64 → a < 2 ^ w := fun ha => lt_of_lt_of_le ha hPow64
   have hLeW : ∀ {a b}, a ≤ b → b < 2 ^ 64 → a < 2 ^ w := fun hab hb => lt_of_le_of_lt hab (hLtW hb)
   have hSpBank : ∀ T_u T_s, 2 * T_u + 64 ≤ pqxdhRAMTime S b_ki (NIO n) →
@@ -1331,23 +1334,27 @@ private theorem flatLink_clause2_of_kiInner {Pt : Type} [DecidableEq Pt] [Zero P
         (le_trans (Nat.mul_le_mul_left 2 (Nat.min_le_left _ _)) (le_trans (Nat.le_add_right _ 64) hTu))
         (le_trans (Nat.mul_le_mul_left 2 (Nat.min_le_right _ _)) (le_trans (Nat.le_add_right _ 64) hTs)))
         (le_trans hRtLeAddr hAddrBank)
-    have : 2 * (NIO n + 2) ≤ bankSz w := by
-      have : n ≤ 2 ^ 20 := hnMax; have : NIO n = n + 2 ^ 18 := rfl; omega
-    omega
+    have h2n : 2 * (NIO n + 2) ≤ bankSz w := by
+      have hn20 : n ≤ 2 ^ 20 := hnMax; have hnio : NIO n = n + 2 ^ 18 := rfl
+      clear * - hn20 hnio hBank60; omega
+    clear * - hMin2 h2n; omega
   have hInBank2 : 2 + wordsFor w ramWireMin ≤ bankSz w := by
-    have := wordsFor_le_self w ramWireMin; have : ramWireMin = 65536 := rfl; omega
+    have hwle := wordsFor_le_self w ramWireMin; have hrwm : ramWireMin = 65536 := rfl
+    clear * - hwle hrwm hBank60; omega
   have hFitN : Fits w n := hLtW (lt_of_le_of_lt hnMax (by decide))
   have hFitQF : Fits w b_ki.q_total := by
-    have h1 : b_ki.q_total + 1 ≤ (b_ki.q_total + 1) * (NIO n + 1) := by bound_solve
+    have h1 : b_ki.q_total + 1 ≤ (b_ki.q_total + 1) * (NIO n + 1) :=
+      Nat.le_mul_of_pos_right _ (Nat.succ_pos _)
     have h2 : (b_ki.q_total + 1) * (NIO n + 1) ≤ A_bud := by
-      unfold A_bud pqxdhAddrBudget pqxdhTimeH linkOverhead; dsimp only; omega
+      unfold A_bud pqxdhAddrBudget pqxdhTimeH linkOverhead; dsimp only
+      generalize (b_ki.q_total + 1) * (NIO n + 1) = x; clear * -; omega
     unfold Fits; clear * - h1 h2 hAddrBank hPow; omega
   have hFitC0 : Fits w (KK b_ki 0) := lt_of_le_of_lt (Nat.min_le_right _ _) hFitQF
   have hFitC1 : Fits w (KK b_ki 1) := lt_of_le_of_lt (Nat.min_le_right _ _) hFitQF
   have hFitCap1 : Fits w cExec := by unfold Fits; clear * - hCExecBank hPow hBank60; omega
   have hSubCallFitSD : Fits w sub_sigDdh.numCallers := hLtW (by clear * - hCallSD hCallBLe6; omega)
   have hSubCallFitSC : Fits w sub_shcr.numCallers := hLtW (by clear * - hCallSC hCallBLe6; omega)
-  have hn1 : 1 ≤ n := by have : ramWireMin = 65536 := rfl; omega
+  have hn1 : 1 ≤ n := by have hrwm : ramWireMin = 65536 := rfl; clear * - hnMin hrwm; omega
   let B : BoundedAdv (KeyIndAdversary S) b_ki := ⟨⟨simulateQ (simMPrimAdv ℓ Pt MP (keyIndSpec S)) g_kind⟩, hQB⟩
   have hMPrimQBSD : IsQueryBoundP
       (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + keyIndSpec S)
@@ -1385,7 +1392,7 @@ private theorem flatLink_clause2_of_kiInner {Pt : Type} [DecidableEq Pt] [Zero P
     have hQFits := fits_of_q_le_min_addr_flat hQe hRtLeAddr hAddrBank hPow
     exact ⟨hPt, hP, hSpqr, hj7, hInitP0, hcExec, hFit, rfl, hAInSD, by rw [hCompSD]; rfl,
       by convert hMPrimQBSD; rename_i q; rcases q with _ | (_ | _) <;> rfl,
-      by omega, hSlotN, hnMin, hFitN, hFitQF, hFitC0, hFitC1,
+      by clear * - hInBank2; omega, hSlotN, hnMin, hFitN, hFitQF, hFitC0, hFitC1,
       lt_of_le_of_lt hQPL hQFits, lt_of_le_of_lt hQSL hQFits, lt_of_le_of_lt hQDL hQFits,
       by rw [hQPMin]; exact fits_min_add_of_q_cExec_flat hQe hRtLeAddr hAddrBank hCExecBank hPow,
       hFitCap1, hSubCallFitSD, by clear * - hCallSD hCallBLe6; omega,
@@ -1421,7 +1428,14 @@ private theorem flatLink_clause2_of_kiInner {Pt : Type} [DecidableEq Pt] [Zero P
       (le_trans hSigQ3 (Nat.add_le_add_right (Nat.min_le_left _ _) cAdvK))))
   have hSigRAM' : GapSigMPrimRAMWithin ℓ Pt MP.sP w T_prim D_sig cAdvK sigNat :=
     gapSigMPrimRAMWithin_mono_D
-      (by clear * - hSigR hBitsSD hCallSD; dsimp only [D_sig, R_sig, reds] at hSigR ⊢; omega) hSigRAM
+      (by
+        dsimp only [D_sig]
+        generalize RelocTight.relocTransducer1BitsTight R_sig = rt at hSigR ⊢
+        generalize natFieldBits r_A = nf at hBitsSD ⊢
+        generalize sub_sigDdh.instrBitsBound = ib at hBitsSD ⊢
+        generalize sub_sigDdh.numCallers = nc at hCallSD ⊢
+        clear * - hSigR hBitsSD hCallSD
+        omega) hSigRAM
   -- (2) GapDh
   have hRedGdh0 : RAMRedForAbstract (2 ^ 35) S b_ki w n (NIO n) b_ki.q_ro
       (KK b_ki) pqChalAnsBudget GdhInHonest SigDdhAnsHonest gdhChalPreds
@@ -1445,7 +1459,14 @@ private theorem flatLink_clause2_of_kiInner {Pt : Type} [DecidableEq Pt] [Zero P
       (le_trans hGdhQ3 (Nat.add_le_add_right (Nat.min_le_left _ _) cAdvK))))
   have hGdhRAM' : GapDhMPrimRAMWithin ℓ Pt MP.sP w T_prim D_gdh cAdvK gdhNat :=
     gapDhMPrimRAMWithin_mono_D
-      (by clear * - hGdhR hBitsSD hCallSD; dsimp only [D_gdh, R_gdh, reds] at hGdhR ⊢; omega) hGdhRAM
+      (by
+        dsimp only [D_gdh]
+        generalize RelocTight.relocTransducer1BitsTight R_gdh = rt at hGdhR ⊢
+        generalize natFieldBits r_A = nf at hBitsSD ⊢
+        generalize sub_sigDdh.instrBitsBound = ib at hBitsSD ⊢
+        generalize sub_sigDdh.numCallers = nc at hCallSD ⊢
+        clear * - hGdhR hBitsSD hCallSD
+        omega) hGdhRAM
   -- (3) KemShCr (2-stage, extracted to stay well under default 200k heartbeats)
   obtain ⟨shcrNat, hShcrQ, hShcrRAM', hShcrAdvLe⟩ :=
     flatLink_clause2_shcr_part hPt hP hSpqr hWin hnMin hn1 hcExec hCExecBank j hj7 G_geom

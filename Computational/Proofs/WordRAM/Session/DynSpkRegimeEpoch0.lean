@@ -178,104 +178,103 @@ local notation "EOps" => e2eOps ℓ zeroPqxdhPrims C K decT encT
 local notation "LE" => liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
   (encT := encT) (decT := decT) (lam := lam)
 
-private abbrev epX (ℓ : ℕ) : Ty (e2eSig ℓ) := .prod (e2eGsTy ℓ) (.prod .bool .bool)
+omit [BitCodec Pt] in
+private theorem eval_ite_le {Γ : List (Ty ESig)} {t : Ty ESig}
+    (c : Expr EOps Γ .bool) (a b : Expr EOps Γ t) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (LE (.ite c a b)).eval ρ = if (LE c).eval ρ = true then (LE a).eval ρ else (LE b).eval ρ := rfl
 
-private def epBody (Δ qep : ℕ) {Γ : List (Ty ESig)} :
-    Expr EOps (epX ℓ :: Γ) (.opt (e2eGsTy ℓ)) :=
-  let s0 : Expr EOps _ (e2eGsTy ℓ) := .fst .v0
-  let p0 : Expr EOps _ .bool := .fst (.snd .v0)
-  let bad0 : Expr EOps _ .bool := .snd (.snd .v0)
-  let epP : Expr EOps _ .nat := pGet (e2eGsEpoch s0) p0
-  let epNext : Expr EOps _ .nat := .add epP (.nat 1)
-  .ite (sendsInE p0 epNext)
-    (.ite (.lt (.nat qep) epNext) .none
-      (.letE (.ite (.and bad0 (.not (e2eSafeChE Δ s0 p0))) (e2eLeakE s0 epNext) s0)
-        (let s1 : Expr EOps _ (e2eGsTy ℓ) := .v0
-         let p1 : Expr EOps _ .bool := .fst (.snd .v1)
-         let ep1 : Expr EOps _ .nat := .add (pGet (e2eGsEpoch s1) p1) (.nat 1)
-         .some (e2eGsMk (e2eGsSt s1) (e2eGsB s1) (e2eGsWin s1)
-           (pSet (e2eGsEpoch s1) p1 ep1) (pSet (e2eGsIdx s1) p1 (.nat 0))
-           (e2eGsTL s1) (e2eGsTrans s1) (e2eGsChall s1) (e2eGsComp s1)
-           (e2eGsMaxAcc s1) (e2eGsLeaks s1) (e2eGsCorrs s1)))))
-    (.ite (.lt (.nat qep) epP) .none (.some s0))
+omit [BitCodec Pt] in
+private theorem eval_letE_le {Γ : List (Ty ESig)} {t₁ t₂ : Ty ESig}
+    (a : Expr EOps Γ t₁) (b : Expr EOps (t₁ :: Γ) t₂) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (LE (.letE a b)).eval ρ = (LE b).eval (.cons ((LE a).eval ρ) ρ) := rfl
 
-set_option hygiene false in
-local macro "ep_open" : tactic => `(tactic| (
+private theorem fw_triv (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} {t : Ty ESig}
+    (e : Expr EOps Γ t) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (h : exprTrivFits (LE e) = true := by rfl) :
+    exprFitsW w (aEnc ℓ Pt) (LE e) ρ :=
+  exprFitsW_of_trivFits hw64 (aEnc ℓ Pt) (LE e) h ρ
+
+private theorem fw_pGet {Γ : List (Ty ESig)} {t : Ty ESig}
+    (m : Expr EOps Γ (.prod t t)) (p : Expr EOps Γ .bool) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hm : exprFitsW w (aEnc ℓ Pt) (LE m) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (LE (pGet m p)) ρ := by
+  unfold pGet; exact ⟨⟨hm, hp⟩, trivial, by split <;> trivial⟩
+
+private theorem fw_pSet {Γ : List (Ty ESig)} {t : Ty ESig}
+    (m : Expr EOps Γ (.prod t t)) (p : Expr EOps Γ .bool) (v : Expr EOps Γ t)
+    (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hm : exprFitsW w (aEnc ℓ Pt) (LE m) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ)
+    (hv : exprFitsW w (aEnc ℓ Pt) (LE v) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (LE (pSet m p v)) ρ := by
+  unfold pSet; exact ⟨⟨hm, hp, hv⟩, trivial, by split <;> exact ⟨trivial, trivial⟩⟩
+
+private theorem fw_sendsInE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
+    (p : Expr EOps Γ .bool) (t : Expr EOps Γ .nat) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ) (ht : exprFitsW w (aEnc ℓ Pt) (LE t) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (LE (sendsInE p t)) ρ := by
+  have h0 : Fits w 0 := fits_le41 hw64 (by norm_num)
+  have h1 : Fits w 1 := fits_le41 hw64 (by norm_num)
+  have h2 : Fits w 2 := fits_le41 hw64 (by norm_num)
+  unfold sendsInE; exact ⟨⟨hp, ht⟩, trivial, by split <;> exact ⟨⟨h2, trivial⟩, by assumption⟩⟩
+
+private theorem fw_e2eLeakE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
+    (s : Expr EOps Γ (e2eGsTy ℓ)) (l : Expr EOps Γ .nat) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hs : exprFitsW w (aEnc ℓ Pt) (LE s) ρ) (hl : exprFitsW w (aEnc ℓ Pt) (LE l) ρ)
+    {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N ((LE s).eval ρ))
+    (hlv : (LE l).eval ρ ≤ N + 1) :
+    exprFitsW w (aEnc ℓ Pt) (LE (e2eLeakE s l)) ρ ∧
+      ((LE (e2eLeakE s l)).eval ρ).2.2.2.1 = ((LE s).eval ρ).2.2.2.1 ∧
+      E0GsFit ℓ Pt e (N + 1) ((LE (e2eLeakE s l)).eval ρ) := by
   have hF : ∀ n, n ≤ 2 ^ 41 → Fits w n := fun n h => fits_le41 hw64 h
-  have hg1 : E0GsFit ℓ Pt e (N + 1) x.1 := hg.mono le_rfl (Nat.le_succ N)
-  rcases x with ⟨⟨⟨sA, sB⟩, b, win, ⟨eA, eB⟩, ⟨iA, iB⟩, tL, tr, ch, cm, ma, lk, cr⟩, pv, bv⟩
-  dsimp only at hpv; subst hpv
-  obtain ⟨hA, hB, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩ := hg
-  obtain ⟨-, -, -, -, -, -, -, -, h7', -, h9', -, h11', h12', h13', -, -, -, h17'⟩ := hg1
-  have h1n : @LE.le ℕ _ eA N := h1; have h2n : @LE.le ℕ _ eB N := h2
-  have h3n : @LE.le ℕ _ iA N := h3; have h4n : @LE.le ℕ _ iB N := h4
-  cases bv <;> rcases tL with _ | x
-  all_goals (
-    dsimp only at hA hB h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h7' h9' h11' h12' h13' h17'
-    try have hx : @LE.le ℕ _ x N := h5 x rfl
-    simp only [epBody, liftExpr, exprFitsW, Expr.eval, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin,
-      e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-      e2eGsCorrs, e2eSafeChE, e2eLeakE, pGet, pSet, sendsInE, healedByE, leN, maxOptE, maxN,
-      Expr.v0, Expr.v1, liftVar, Env.get, ↓reduceIte, Bool.false_eq_true,
-      decide_eq_true_eq, Bool.false_and, Bool.not_true, true_and, and_true])))
+  set sv := (LE s).eval ρ
+  set lv := (LE l).eval ρ
+  have hmax_fw : exprFitsW w (aEnc ℓ Pt) (LE (maxOptE (e2eGsTL (.fst .v0)) (.snd .v0)))
+      (.cons (sv, lv) ρ) := by
+    unfold maxOptE maxN leN; refine ⟨⟨trivial, trivial⟩, trivial, ?_⟩
+    split
+    · trivial
+    · exact ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩, by split <;> trivial⟩
+  have h14 := hg.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hmv : (LE (maxOptE (e2eGsTL (.fst .v0)) (.snd .v0))).eval (.cons (sv, lv) ρ) ≤ N + 1 := by
+    unfold maxOptE maxN leN e2eGsTL
+    simp only [liftExpr, Expr.eval, liftVar, Env.get, Expr.v0, Expr.v1]
+    rcases htL : sv.2.2.2.2.2.1 with _ | x
+    · exact hlv
+    · have hx : x ≤ N := hg.2.2.2.2.2.2.1 x htL
+      dsimp only
+      split_ifs
+      · exact hlv
+      · exact Nat.le_trans hx (Nat.le_succ N)
+  refine ⟨?_, rfl, ?_⟩
+  · unfold e2eLeakE e2eGsMk
+    exact ⟨⟨hs, hl⟩, hmax_fw, trivial, trivial, trivial, trivial, trivial, trivial,
+      trivial, trivial, trivial, trivial, ⟨trivial, trivial, hF _ (show sv.2.2.2.2.2.2.2.2.2.2.1.length + 1 ≤ 2 ^ 41 by omega)⟩, trivial⟩
+  · have hg1 := hg.mono le_rfl (Nat.le_succ N)
+    obtain ⟨hA, hB, h1, h2, h3, h4, _, h6, h7, h8, h9, h10, h11, h12, h13, _, h15, h16, h17⟩ := hg1
+    set m := (LE (maxOptE (e2eGsTL (.fst .v0)) (.snd .v0))).eval (.cons (sv, lv) ρ)
+    change E0GsFit ℓ Pt e (N + 1) (sv.1, sv.2.1, sv.2.2.1, sv.2.2.2.1, sv.2.2.2.2.1, some m,
+      sv.2.2.2.2.2.2.1, sv.2.2.2.2.2.2.2.1, sv.2.2.2.2.2.2.2.2.1, sv.2.2.2.2.2.2.2.2.2.1,
+      m :: sv.2.2.2.2.2.2.2.2.2.2.1, sv.2.2.2.2.2.2.2.2.2.2.2)
+    refine ⟨hA, hB, h1, h2, h3, h4, ?_, h6, h7, h8, h9, h10, h11, h12, h13, ?_, ?_, h16, h17⟩
+    · intro t ht; cases Option.some.inj ht; exact hmv
+    · simp only [List.length_cons]; omega
+    · intro n hn; simp only [List.mem_cons] at hn
+      rcases hn with rfl | hn
+      · exact hmv
+      · exact h15 n hn
 
-set_option hygiene false in
-local macro "ep_fits" : tactic => `(tactic| (
-  all_goals
-    repeat' (first | exact True.intro | (refine And.intro ?_ ?_) |
-      (apply hF; (try dsimp only); omega) | split)))
-
-set_option hygiene false in
-local macro "ep_eval" : tactic => `(tactic| (
-  all_goals intro v hv; repeat' (first | (split_ifs at hv) | split at hv)
-  all_goals try exact Option.noConfusion hv
-  all_goals
-    obtain rfl := Option.some.inj hv
-    refine ⟨hA, hB, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals first
-      | omega | ((try dsimp only); show @LE.le ℕ _ _ _; omega) | assumption
-      | exact h7' | exact h9' | exact h11' | exact h12' | exact h13' | exact h17'
-      | exact fun n hn => (h15 n hn).trans (Nat.le_succ N)
-      | (intro t ht; cases ht; done)
-      | (intro t ht; simp only [Option.some.injEq] at ht; subst ht
-         (try split_ifs) <;> (show @LE.le ℕ _ _ _; omega))
-      | (simp only [List.length_cons]; omega)
-      | (intro n hn; simp only [List.mem_cons] at hn
-         rcases hn with rfl | hn <;> first
-           | exact (h15 n hn).trans (Nat.le_succ N)
-           | ((try split_ifs) <;> (show @LE.le ℕ _ _ _; omega)))))
-
-private theorem fw_epBody_fT (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ qep : ℕ)
-    (hΔ : Δ ≤ 2 ^ 39) (hqep : qep < 2 ^ 39) (x : (liftTy (Pt := Pt) (epX ℓ)).denote)
-    (ρ : Env (liftCtx (Pt := Pt) Γ)) {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1)
-    (hpv : x.2.1 = true) :
-    exprFitsW w (aEnc ℓ Pt) (LE (epBody (C := C) (K := K) (encT := encT) (decT := decT)
-      Δ qep (Γ := Γ))) (.cons x ρ) := by
-  ep_open; ep_fits
-
-private theorem fw_epBody_fF (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ qep : ℕ)
-    (hΔ : Δ ≤ 2 ^ 39) (hqep : qep < 2 ^ 39) (x : (liftTy (Pt := Pt) (epX ℓ)).denote)
-    (ρ : Env (liftCtx (Pt := Pt) Γ)) {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1)
-    (hpv : x.2.1 = false) :
-    exprFitsW w (aEnc ℓ Pt) (LE (epBody (C := C) (K := K) (encT := encT) (decT := decT)
-      Δ qep (Γ := Γ))) (.cons x ρ) := by
-  ep_open; ep_fits
-
-private theorem fw_epBody_eT (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ qep : ℕ)
-    (_hΔ : Δ ≤ 2 ^ 39) (_hqep : qep < 2 ^ 39) (x : (liftTy (Pt := Pt) (epX ℓ)).denote)
-    (ρ : Env (liftCtx (Pt := Pt) Γ)) {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1)
-    (hpv : x.2.1 = true) :
-    ∀ v, (LE (epBody (C := C) (K := K) (encT := encT) (decT := decT)
-      Δ qep (Γ := Γ))).eval (.cons x ρ) = some v → E0GsFit ℓ Pt e (N + 1) v := by
-  ep_open; ep_eval
-
-private theorem fw_epBody_eF (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ qep : ℕ)
-    (_hΔ : Δ ≤ 2 ^ 39) (_hqep : qep < 2 ^ 39) (x : (liftTy (Pt := Pt) (epX ℓ)).denote)
-    (ρ : Env (liftCtx (Pt := Pt) Γ)) {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1)
-    (hpv : x.2.1 = false) :
-    ∀ v, (LE (epBody (C := C) (K := K) (encT := encT) (decT := decT)
-      Δ qep (Γ := Γ))).eval (.cons x ρ) = some v → E0GsFit ℓ Pt e (N + 1) v := by
-  ep_open; ep_eval
+theorem fw_e2eSafeChE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ : ℕ) (hΔ : Δ ≤ 2 ^ 39)
+    (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hs : exprFitsW w (aEnc ℓ Pt) (LE s) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ)
+    (htL : ∀ t, ((LE s).eval ρ).2.2.2.2.2.1 = some t → t ≤ 2 ^ 40) :
+    exprFitsW w (aEnc ℓ Pt) (LE (e2eSafeChE Δ s p)) ρ := by
+  unfold e2eSafeChE healedByE leN
+  refine ⟨⟨hs, hp⟩, ⟨trivial, fw_pGet _ _ _ trivial trivial⟩, trivial, ?_⟩
+  split
+  · trivial
+  · rename_i x hx
+    exact ⟨trivial, trivial, fits_le41 hw64 (show Δ ≤ 2 ^ 41 by omega),
+      fits_le41 hw64 (show x + Δ ≤ 2 ^ 41 from le_trans (Nat.add_le_add (htL x hx) hΔ) (by norm_num))⟩
 
 theorem fw_e2eEpMgmtE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ qep : ℕ)
     (hΔ : Δ ≤ 2 ^ 39) (hqep : qep < 2 ^ 39)
@@ -285,34 +284,106 @@ theorem fw_e2eEpMgmtE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ qep : ℕ)
     {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N ((LE s).eval ρ)) :
     exprFitsW w (aEnc ℓ Pt) (LE (e2eEpMgmtE Δ qep s p bad)) ρ ∧
       ∀ v, (LE (e2eEpMgmtE Δ qep s p bad)).eval ρ = some v → E0GsFit ℓ Pt e (N + 1) v := by
-  have heq : e2eEpMgmtE Δ qep s p bad =
-      .letE (.pair s (.pair p bad)) (epBody (C := C) (K := K) (encT := encT) (decT := decT) Δ qep) :=
-    rfl
-  rw [heq]
-  let x := (LE (.pair s (.pair p bad))).eval ρ
-  cases hpv : x.2.1
-  · exact ⟨⟨⟨hs, hp, hbad⟩, fw_epBody_fF (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw64 Δ qep hΔ hqep x ρ hN hg hpv⟩,
-      fw_epBody_eF (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw64 Δ qep hΔ hqep x ρ hN hg hpv⟩
-  · exact ⟨⟨⟨hs, hp, hbad⟩, fw_epBody_fT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw64 Δ qep hΔ hqep x ρ hN hg hpv⟩,
-      fw_epBody_eT (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw64 Δ qep hΔ hqep x ρ hN hg hpv⟩
-
-theorem fw_e2eSafeChE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (Δ : ℕ) (hΔ : Δ ≤ 2 ^ 39)
-    (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hs : exprFitsW w (aEnc ℓ Pt) (LE s) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ)
-    (htL : ∀ t, ((LE s).eval ρ).2.2.2.2.2.1 = some t → t ≤ 2 ^ 40) :
-    exprFitsW w (aEnc ℓ Pt) (LE (e2eSafeChE Δ s p)) ρ := by
-  unfold e2eSafeChE healedByE leN
-  refine ⟨⟨hs, hp⟩, ⟨ep0_fit hw64,
-    ep0_fit hw64⟩, trivial, ?_⟩
-  split
-  · trivial
-  · rename_i x hx
-    exact ⟨trivial, trivial, fits_le41 hw64 (show Δ ≤ 2 ^ 41 by omega),
-      fits_le41 hw64 (show x + Δ ≤ 2 ^ 41 from le_trans (Nat.add_le_add (htL x hx) hΔ) (by norm_num))⟩
+  have hF : ∀ n, n ≤ 2 ^ 41 → Fits w n := fun n h => fits_le41 hw64 h
+  set sv := (LE s).eval ρ
+  set pv := (LE p).eval ρ
+  set bv := (LE bad).eval ρ
+  set ρ₁ : Env (liftCtx (Pt := Pt) (.prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ)) :=
+    .cons (sv, pv, bv) ρ
+  have hepP : (LE (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0)))).eval ρ₁ ≤ N := by
+    have h1 := hg.2.2.1; have h2 := hg.2.2.2.1
+    change (if pv then sv.2.2.2.1.2 else sv.2.2.2.1.1) ≤ N
+    cases pv <;> [exact h1; exact h2]
+  have hfw_epP : exprFitsW w (aEnc ℓ Pt) (LE (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0)))) ρ₁ :=
+    fw_pGet _ _ ρ₁ (fw_triv hw64 _ _) (fw_triv hw64 _ _)
+  have hfw_epNext : exprFitsW w (aEnc ℓ Pt)
+      (LE (.add (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))) ρ₁ :=
+    ⟨hfw_epP, hF 1 (by norm_num), hF _ (Nat.le_trans (Nat.add_le_add_right hepP 1) (by omega))⟩
+  have hfw_sends : exprFitsW w (aEnc ℓ Pt)
+      (LE (sendsInE (.fst (.snd .v0)) (.add (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))) ρ₁ :=
+    fw_sendsInE hw64 _ _ ρ₁ (fw_triv hw64 _ _) hfw_epNext
+  have hfw_safe : exprFitsW w (aEnc ℓ Pt) (LE (e2eSafeChE Δ (.fst .v0) (.fst (.snd .v0)))) ρ₁ :=
+    fw_e2eSafeChE hw64 Δ hΔ _ _ ρ₁ (fw_triv hw64 _ _) (fw_triv hw64 _ _)
+      (fun t ht => (hg.2.2.2.2.2.2.1 t ht).trans (Nat.le_of_lt hN))
+  have hleak := fw_e2eLeakE hw64 (.fst .v0) (.add (pGet (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
+    ρ₁ (fw_triv hw64 _ _) hfw_epNext hN hg (Nat.add_le_add_right hepP 1)
+  have hstep : ∀ s1v : (liftTy (Pt := Pt) (e2eGsTy ℓ)).denote,
+      s1v.2.2.2.1 = sv.2.2.2.1 → E0GsFit ℓ Pt e (N + 1) s1v →
+      let ρ₂ : Env (liftCtx (Pt := Pt) (e2eGsTy ℓ :: .prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ)) :=
+        .cons s1v ρ₁
+      let s1E : Expr EOps _ (e2eGsTy ℓ) := .v0
+      let p1E : Expr EOps _ .bool := .fst (.snd .v1)
+      let ep1E : Expr EOps _ .nat := .add (pGet (e2eGsEpoch s1E) p1E) (.nat 1)
+      let outE : Expr EOps _ (.opt (e2eGsTy ℓ)) :=
+        .some (e2eGsMk (e2eGsSt s1E) (e2eGsB s1E) (e2eGsWin s1E)
+          (pSet (e2eGsEpoch s1E) p1E ep1E) (pSet (e2eGsIdx s1E) p1E (.nat 0))
+          (e2eGsTL s1E) (e2eGsTrans s1E) (e2eGsChall s1E) (e2eGsComp s1E)
+          (e2eGsMaxAcc s1E) (e2eGsLeaks s1E) (e2eGsCorrs s1E))
+      exprFitsW w (aEnc ℓ Pt) (LE outE) ρ₂ ∧
+        ∀ v, (LE outE).eval ρ₂ = some v → E0GsFit ℓ Pt e (N + 1) v := by
+    intro s1v hs1ep hs1fit ρ₂ s1E p1E ep1E outE
+    have hep1 : (LE (pGet (e2eGsEpoch s1E) p1E)).eval ρ₂ ≤ N := by
+      change (if pv then s1v.2.2.2.1.2 else s1v.2.2.2.1.1) ≤ N
+      rw [hs1ep]; exact hepP
+    have hfw_ep1 : exprFitsW w (aEnc ℓ Pt) (LE ep1E) ρ₂ :=
+      ⟨fw_pGet _ _ ρ₂ (fw_triv hw64 _ _) (fw_triv hw64 _ _), hF 1 (by norm_num),
+       hF _ (Nat.le_trans (Nat.add_le_add_right hep1 1) (by omega))⟩
+    constructor
+    · exact ⟨trivial, trivial, trivial,
+        fw_pSet _ _ _ ρ₂ (fw_triv hw64 _ _) (fw_triv hw64 _ _) hfw_ep1,
+        fw_pSet _ _ _ ρ₂ (fw_triv hw64 _ _) (fw_triv hw64 _ _) (hF 0 (by norm_num)),
+        trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
+    · intro v hv
+      have hv' : v = (s1v.1, s1v.2.1, s1v.2.2.1,
+          (if pv then (s1v.2.2.2.1.1, (if pv then s1v.2.2.2.1.2 else s1v.2.2.2.1.1) + 1)
+           else ((if pv then s1v.2.2.2.1.2 else s1v.2.2.2.1.1) + 1, s1v.2.2.2.1.2)),
+          (if pv then (s1v.2.2.2.2.1.1, 0) else (0, s1v.2.2.2.2.1.2)),
+          s1v.2.2.2.2.2.1, s1v.2.2.2.2.2.2.1, s1v.2.2.2.2.2.2.2.1, s1v.2.2.2.2.2.2.2.2.1,
+          s1v.2.2.2.2.2.2.2.2.2.1, s1v.2.2.2.2.2.2.2.2.2.2.1, s1v.2.2.2.2.2.2.2.2.2.2.2) :=
+        (Option.some.inj hv).symm
+      rw [hv']
+      obtain ⟨hA, hB, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩ := hs1fit
+      refine ⟨hA, hB, ?_, ?_, ?_, ?_, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
+      · cases pv
+        · dsimp only [Bool.false_eq_true, ↓reduceIte]
+          have h1' := hg.2.2.1; change s1v.2.2.2.1.1 + 1 ≤ N + 1; rw [hs1ep]; exact Nat.add_le_add_right h1' 1
+        · exact h1
+      · cases pv
+        · exact h2
+        · dsimp only [↓reduceIte]
+          have h2' := hg.2.2.2.1; change s1v.2.2.2.1.2 + 1 ≤ N + 1; rw [hs1ep]; exact Nat.add_le_add_right h2' 1
+      · cases pv; exact Nat.zero_le _; exact h3
+      · cases pv; exact h4; exact Nat.zero_le _
+  unfold e2eEpMgmtE
+  constructor
+  · refine ⟨⟨hs, hp, hbad⟩, hfw_sends, ?_⟩
+    split
+    · refine ⟨⟨hF qep (by omega), hfw_epNext⟩, ?_⟩
+      split
+      · trivial
+      · refine ⟨⟨⟨trivial, hfw_safe⟩, ?_⟩, ?_⟩
+        · split
+          · exact hleak.1
+          · trivial
+        · rw [eval_ite_le]
+          split_ifs
+          · exact (hstep _ hleak.2.1 hleak.2.2).1
+          · exact (hstep _ rfl (hg.mono le_rfl (Nat.le_succ N))).1
+    · exact ⟨⟨hF qep (by omega), hfw_epP⟩, by split <;> trivial⟩
+  · intro v hv
+    rw [eval_letE_le, eval_ite_le] at hv
+    split_ifs at hv with h1
+    · rw [eval_ite_le] at hv
+      split_ifs at hv with h2
+      · cases hv
+      · rw [eval_letE_le, eval_ite_le] at hv
+        split_ifs at hv with h3
+        · exact (hstep _ hleak.2.1 hleak.2.2).2 v hv
+        · exact (hstep _ rfl (hg.mono le_rfl (Nat.le_succ N))).2 v hv
+    · rw [eval_ite_le] at hv
+      split_ifs at hv with h2
+      · cases hv
+      · cases Option.some.inj hv; exact hg.mono le_rfl (Nat.le_succ N)
 
 theorem fits_e2eRecordE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (q Δ : ℕ) (hq : q < 2 ^ 39)
     (hΔ : Δ ≤ 2 ^ 39) (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool)
@@ -334,36 +405,26 @@ theorem fits_e2eRecordE (hw64 : 64 ≤ w) {Γ : List (Ty ESig)} (q Δ : ℕ) (hq
     ⟨fw_e2eSafeChE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh) (encPt := encPt)
        (lam := lam) hw64 (Γ := _ :: Γ) Δ hΔ (.fst .v0) (.fst (.snd .v0))
        (.cons ((LE (.pair s (.pair p (.pair st' (.pair pos (.pair msg (.pair ct ch))))))).eval ρ) ρ)
-      (ep0_fit hw64)
-      (ep0_fit hw64)
-      (fun t ht => (htL t ht).trans hN),
+      (fw_triv hw64 _ _) (fw_triv hw64 _ _) (fun t ht => (htL t ht).trans hN),
      ep0_fit hw64⟩,
-    ep0_fit hw64,
-    ep0_fit hw64,
-    ep0_fit hw64,
-    ep0_fit hw64,
-    ep0_fit hw64,
-    ep0_fit hw64,
-    ⟨ep0_fit hw64,
+    fw_pSet _ _ _ _ (fw_triv hw64 _ _) (fw_triv hw64 _ _) (fw_triv hw64 _ _),
+    fw_triv hw64 _ _, fw_triv hw64 _ _, fw_triv hw64 _ _,
+    fw_pSet _ _ _ _ (fw_triv hw64 _ _) (fw_triv hw64 _ _) (fw_triv hw64 _ _),
+    fw_triv hw64 _ _,
+    ⟨⟨trivial, trivial, trivial, trivial, by split <;> trivial⟩,
      ep0_fit hw64, ?_⟩, ?_, ?_,
-    ep0_fit hw64,
-    ep0_fit hw64,
-    ep0_fit hw64⟩
+    fw_triv hw64 _ _, fw_triv hw64 _ _, fw_triv hw64 _ _⟩
   · apply hF
     simp only [liftExpr, Expr.eval, e2eGsTrans, Expr.v1, liftVar, Env.get, List.length_map,
       List.length_take]; omega
-  · refine ⟨ep0_fit hw64, ?_⟩
+  · refine ⟨fw_triv hw64 _ _, ?_⟩
     split
-    · exact ⟨ep0_fit hw64,
-        ep0_fit hw64,
-        hF _ (Nat.le_trans (Nat.add_le_add_right h8 1) (by omega))⟩
-    · exact ep0_fit hw64
-  · refine ⟨ep0_fit hw64, ?_⟩
+    · exact ⟨fw_triv hw64 _ _, fw_triv hw64 _ _, hF _ (Nat.le_trans (Nat.add_le_add_right h8 1) (by omega))⟩
+    · exact fw_triv hw64 _ _
+  · refine ⟨fw_triv hw64 _ _, ?_⟩
     split
-    · exact ep0_fit hw64
-    · exact ⟨ep0_fit hw64,
-        ep0_fit hw64,
-        hF _ (Nat.le_trans (Nat.add_le_add_right h10 1) (by omega))⟩
+    · exact fw_triv hw64 _ _
+    · exact ⟨fw_triv hw64 _ _, fw_triv hw64 _ _, hF _ (Nat.le_trans (Nat.add_le_add_right h10 1) (by omega))⟩
 
 theorem e0Fit_e2eRecordE {Γ : List (Ty ESig)} (q Δ : ℕ)
     (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool)

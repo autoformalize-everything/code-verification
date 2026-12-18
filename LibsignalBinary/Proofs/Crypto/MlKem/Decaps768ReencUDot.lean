@@ -99,6 +99,7 @@ private abbrev hdrAtom : CodeAtom := subAtom 640
   (slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x9af8 0x0010)
 private abbrev loopAtom : CodeAtom := subAtom 641
   (slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x9b08 0x034c)
+#derive_code_word_tree loopAtom
 
 /-! ## 1. Inner Iteration (`0x090 .. 0x1bc`) & Outer Iteration (`0x000 .. 0x348`) -/
 

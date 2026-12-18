@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base -- proof-setup: al
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvUnrolledSpec -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoInvNttEngine
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0
 meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
@@ -25,6 +26,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvSlice
 meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoInvNttEngine
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0
 
 /-!
 # Kyber-1024 `decapsulate` Re-Encrypt `v'` Unrolled `InvNTT` (`len = 8..128 + Barrett`) (`Ntt1024InvV1`)
@@ -75,38 +77,13 @@ theorem DecVUnrolledRegsPreserved_trans {a b c : MachineRegs}
     (h1 : DecVUnrolledRegsPreserved a b) (h2 : DecVUnrolledRegsPreserved b c) : DecVUnrolledRegsPreserved a c := by
   simp only [DecVUnrolledRegsPreserved] at h1 h2 ⊢; simp only [h2, h1, and_self]
 
-private def segAAtom : AtomSep.ObjLink.CodeAtom :=
-  subAtom 4210 (lit_slice_bytes% kyberDecapsNeonAtom 0xca74 0x40c)
-private theorem segAAtom_len : segAAtom.bytes.length = 0x40c := by decide +kernel
-private theorem segAAtom_norel : segAAtom.relocs = [] := rfl
-private theorem segAAtom_align : Nat.max segAAtom.align 4 % 4 = 0 := rfl
-private def segBAtom : AtomSep.ObjLink.CodeAtom :=
-  subAtom 4211 (lit_slice_bytes% kyberDecapsNeonAtom 0xce80 0x3e0)
-private theorem segBAtom_len : segBAtom.bytes.length = 0x3e0 := by decide +kernel
-private theorem segBAtom_norel : segBAtom.relocs = [] := rfl
-private theorem segBAtom_align : Nat.max segBAtom.align 4 % 4 = 0 := rfl
-private def segCAtom : AtomSep.ObjLink.CodeAtom :=
-  subAtom 4212 (lit_slice_bytes% kyberDecapsNeonAtom 0xd260 0x398)
-private theorem segCAtom_len : segCAtom.bytes.length = 0x398 := by decide +kernel
-private theorem segCAtom_norel : segCAtom.relocs = [] := rfl
-private theorem segCAtom_align : Nat.max segCAtom.align 4 % 4 = 0 := rfl
-private def segDAtom : AtomSep.ObjLink.CodeAtom :=
-  subAtom 4213 (lit_slice_bytes% kyberDecapsNeonAtom 0xd5f8 0x49c)
-private theorem segDAtom_len : segDAtom.bytes.length = 0x49c := by decide +kernel
-private theorem segDAtom_norel : segDAtom.relocs = [] := rfl
-private theorem segDAtom_align : Nat.max segDAtom.align 4 % 4 = 0 := rfl
-private def segEAtom : AtomSep.ObjLink.CodeAtom :=
-  subAtom 4214 (lit_slice_bytes% kyberDecapsNeonAtom 0xda94 0x40c)
-private theorem segEAtom_len : segEAtom.bytes.length = 0x40c := by decide +kernel
-private theorem segEAtom_norel : segEAtom.relocs = [] := rfl
-private theorem segEAtom_align : Nat.max segEAtom.align 4 % 4 = 0 := rfl
-private def segFAtom : AtomSep.ObjLink.CodeAtom :=
-  subAtom 4215 (lit_slice_bytes% kyberDecapsNeonAtom 0xdea0 0x434)
-private theorem segFAtom_len : segFAtom.bytes.length = 0x434 := by decide +kernel
-private theorem segFAtom_norel : segFAtom.relocs = [] := rfl
-private theorem segFAtom_align : Nat.max segFAtom.align 4 % 4 = 0 := rfl
+private def decVAllAtom : AtomSep.ObjLink.CodeAtom :=
+  subAtom 4210 (lit_slice_bytes% kyberDecapsNeonAtom 0xca74 0x1860)
+private theorem decVAllAtom_len : decVAllAtom.bytes.length = 0x1860 := by decide +kernel
+private theorem decVAllAtom_norel : decVAllAtom.relocs = [] := rfl
+private theorem decVAllAtom_align : Nat.max decVAllAtom.align 4 % 4 = 0 := rfl
 
-set_option maxHeartbeats 2400000 in
+set_option maxHeartbeats 1600000 in
 /-- Full 1560-instruction unrolled `InvNTT` (`len = 8..128 + Barrett`) specification
     at `kyberDecapsNeonAtom +0xca74..+0xe2d4` on arbitrary `s0 : Vec32`. -/
 theorem decVUnrolledVec32_spec
@@ -137,18 +114,34 @@ theorem decVUnrolledVec32_spec
   dsimp only [vec32Slots, uninitSlots]
   simp only [BitVec.add_assoc, BitVec.reduceAdd, Nat.reduceAdd, AtomSep.sepConj_emp]
   mlkem_inv_unpack_rb rb
-  mlkem_inv_seg kyberDecapsNeonAtom_bytes_len segAAtom segAAtom_len segAAtom_norel segAAtom_align
-    0xca74 0x40c 0xce80 [x0, x1, x2, x19, v7, v10, v12, v14, v30, v31]
-  mlkem_inv_seg kyberDecapsNeonAtom_bytes_len segBAtom segBAtom_len segBAtom_norel segBAtom_align
-    0xce80 0x3e0 0xd260 [x1, x2, x19, v5, v9, v11, v12, v14, v27, v31]
-  mlkem_inv_seg kyberDecapsNeonAtom_bytes_len segCAtom segCAtom_len segCAtom_norel segCAtom_align
-    0xd260 0x398 0xd5f8 [v1, v8, v10, v13, v14, v26, v30]
-  mlkem_inv_seg kyberDecapsNeonAtom_bytes_len segDAtom segDAtom_len segDAtom_norel segDAtom_align
-    0xd5f8 0x49c 0xda94 [v4, v5, v8, v9, v10, v11, v12, v13, v14, v17, v20, v28]
-  mlkem_inv_seg kyberDecapsNeonAtom_bytes_len segEAtom segEAtom_len segEAtom_norel segEAtom_align
-    0xda94 0x40c 0xdea0 [v5, v8, v9, v10, v11, v12, v13, v14, v26, v27, v28]
-  mlkem_inv_seg kyberDecapsNeonAtom_bytes_len segFAtom segFAtom_len segFAtom_norel segFAtom_align
-    0xdea0 0x434 0xe2d4 [x8, x9, allV]
+  refine reaches_cps_subslice_inline kyberDecapsNeonAtom_bytes_len (sub := decVAllAtom)
+    (start := 0xca74) (len := 0x1860) (endOff := 0xe2d4)
+    rfl (by decide +kernel) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (fun _plAll _hbackAll => ?_)
+  mlkem_bal_mem
+  sym_inv_fast decVAllAtom decVAllAtom_len decVAllAtom_norel decVAllAtom_align hsp to 0x40c
+  mlkem_gen_dead [x0, x1, x2, x19, v7, v10, v12, v14, v30, v31]
+  simp_inv_auto
+  mlkem_clear_inv_lets
+  sym_inv_fast decVAllAtom decVAllAtom_len decVAllAtom_norel decVAllAtom_align hsp to 0x7ec
+  mlkem_gen_dead [x1, x2, x19, v5, v9, v11, v12, v14, v27, v31]
+  simp_inv_auto
+  sym_inv_fast decVAllAtom decVAllAtom_len decVAllAtom_norel decVAllAtom_align hsp to 0xb84
+  mlkem_gen_dead [v1, v8, v10, v13, v14, v26, v30]
+  simp_inv_auto
+  sym_inv_fast decVAllAtom decVAllAtom_len decVAllAtom_norel decVAllAtom_align hsp to 0x1020
+  mlkem_gen_dead [v4, v5, v8, v9, v10, v11, v12, v13, v14, v17, v20, v28]
+  simp_inv_auto
+  mlkem_clear_inv_lets
+  sym_inv_fast decVAllAtom decVAllAtom_len decVAllAtom_norel decVAllAtom_align hsp to 0x142c
+  mlkem_gen_dead [v5, v8, v9, v10, v11, v12, v13, v14, v26, v27, v28]
+  simp_inv_auto
+  mlkem_clear_inv_lets
+  sym_inv_fast decVAllAtom decVAllAtom_len decVAllAtom_norel decVAllAtom_align hsp to 0x1860
+  mlkem_gen_dead [x8, x9, allV]
+  simp_inv_auto
+  mlkem_clear_inv_lets
+  mlkem_exit_cps _hbackAll _plAll
   refine reaches_bupd_body ?_ (hnext _ (by simp [DecVUnrolledRegsPreserved]) rfl rfl rfl rfl)
   rw [hs6_eq]
   dsimp only [vec32Slots, uninitSlots]

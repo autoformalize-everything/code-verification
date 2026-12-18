@@ -1710,8 +1710,29 @@ theorem fsRecvExpr_cost (B0 B : ℕ) :
   have hb1 : bits 1 = 1 := rfl
   have hmax13 : max 1 3 = 3 := rfl
   rw [show (2 : ℕ) ^ 15 = 32768 by norm_num] at hpow
-  simp only [fsRecvExpr, appAux_cost, Expr.cost, hmfj, hb1, bits_25000, Nat.reduceAdd, hmax13] at hlpub hcg1 hcg2 ⊢
-  omega
+  dsimp only [fsRecvExpr]
+  dsimp only [Expr.cost] at hlpub hcg1 hcg2 ⊢
+  rw [appAux_cost]
+  dsimp only [Expr.cost]
+  rw [hmfj, hb1, bits_25000, hmax13]
+  generalize (lPubOfExpr ℓ Pt C Dh encPt encT lam (.snd (.snd (.snd (.var .zero))))).cost = clpub at hlpub ⊢
+  generalize (unitsPowExpr ℓ Pt C Dh encPt encT lam 15 (Γ := Γ₁)).cost = cpow at hpow ⊢
+  generalize (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))) (Γ := .unit :: fsRecvStT :: Γ₁)).cost = ccg1 at hcg1 ⊢
+  generalize (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var .zero)) (Γ := fsRecvStT :: Γ₁)).cost = ccg2 at hcg2 ⊢
+  generalize (aeadDecExpr ℓ Pt C Dh encPt encT lam).cost = cadec at hadec ⊢
+  generalize bits B0 = bB0 at hbB0 ⊢
+  generalize bits B = bB
+  generalize ℓ / 32 = qℓ at hlpub hadec ⊢
+  clear * - hlpub hpow hcg1 hcg2 hadec hbB0
+  simp only [Nat.reduceAdd, Nat.reduceMul] at hlpub hpow hcg1 hcg2 hadec ⊢
+  have hmax1L : ∀ n : ℕ, max 1 (n + 1) = n + 1 := fun n => Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le n))
+  have hmax1R : ∀ n : ℕ, max (n + 1) 1 = n + 1 := fun n => Nat.max_eq_left (Nat.succ_le_succ (Nat.zero_le n))
+  simp only [hmax1L, hmax1R]
+  have hmax_add_le : ∀ a b c : ℕ, a + max b c ≤ a + (b + c) := fun a b c =>
+    Nat.add_le_add_left (Nat.max_le.mpr ⟨Nat.le_add_right b c, Nat.le_add_left c b⟩) a
+  have hmax_le_l : ∀ a b c : ℕ, max a b ≤ c ↔ a ≤ c ∧ b ≤ c := fun _ _ _ => Nat.max_le
+  simp only [add_max, max_add, hmax_le_l]
+  and_intros <;> omega
 
 theorem fsRecvExpr_size (B0 B : ℕ) :
     (fsRecvExpr ℓ Pt C Dh encPt encT lam B0 B).size ≤ 3 * bits B0 + 2 * bits B + 1200 := by

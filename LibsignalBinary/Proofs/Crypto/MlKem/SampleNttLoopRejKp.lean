@@ -73,6 +73,7 @@ abbrev generateKeypairAtom : CodeAtom :=
 
 /-- Relocation-free `772`-byte `rej_uniform` sub-atom (`idx = 100`). -/
 @[expose] def rejKpSubAtom : CodeAtom := subAtom 100 rejKpBytes
+#derive_code_word_tree rejKpSubAtom
 
 theorem rejKpSubAtom_bytes_len : rejKpSubAtom.bytes.length = 772 := by decide +kernel
 private theorem genKp_len : generateKeypairAtom.bytes.length = 30864 := by decide +kernel

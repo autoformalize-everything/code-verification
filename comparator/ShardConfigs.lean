@@ -617,15 +617,41 @@ def chooseRamBudgetGiB (memAvailGiB : Nat) : IO Nat := do
       if v > 0 then return v
   return max 16 ((memAvailGiB * 80) / 100)
 
-def chooseExternalJobs (nproc : Nat) : IO Nat := do
+def chooseExternalJobs (memAvailGiB : Nat) (nproc : Nat) : IO Nat := do
   if let some raw ← IO.getEnv "COMPARATOR_JOBS" then
     if let some v := raw.trimAscii.toString.toNat? then
       if v > 0 then return v
-  return max 1 (min 8 (nproc / 2))
+  let cap := if memAvailGiB >= 96 then 16 else 8
+  return max 1 (min cap (nproc / 2))
 
 def buildExportTargets (thms : Array String) (defNames? : Option (Array String))
     (axioms : Array String) : Array String :=
   dedupStrings (quotBuiltins ++ thms ++ axioms ++ primitiveTargets ++ (defNames?.getD #[]))
+
+private def shardModeFromEnv : IO (Except String String) := do
+  let mode := (← IO.getEnv "COMPARATOR_SHARD_MODE").getD "closure"
+  if mode != "closure" && mode != "theorem" && mode != "none" then
+    return .error s!"unsupported COMPARATOR_SHARD_MODE='{mode}' (expected closure, theorem, or none)"
+  return .ok mode
+
+/-- Export challenges before building solutions. Only closure clustering (or `theorem` mode with
+    extra `definition_names`) can select either a narrowed child module or the full root module
+    when targets span multiple modules. -/
+private def challengeExportModules (cfg : InputConfig) (mode : String)
+    (mods : Array String) : Array String :=
+  if mods.size == 1 then mods
+  else if mode == "none" then #[cfg.challengeModule]
+  else if mode == "theorem" && (cfg.definitionNames.getD #[]).isEmpty then mods
+  else dedupStrings (mods.push cfg.challengeModule)
+
+/-- When `cm` is the root `challenge_module` and targets span multiple modules in a mode that may
+    fall back to the root module, export all config targets (`expAll`) even if `cm` also declares
+    a subset of targets directly. -/
+private def challengeExportNeedsAllTargets (cfg : InputConfig) (mode : String)
+    (mods : Array String) (cm : String) (inModToThms : Bool) : Bool :=
+  !inModToThms ||
+    (cm == cfg.challengeModule && mods.size > 1 &&
+      (mode != "theorem" || !(cfg.definitionNames.getD #[]).isEmpty))
 
 def makeShardId (cfg : InputConfig) (groupThms : Array String) (solMod : String)
     (singleGroup : Bool) (usedIds : Std.HashSet String) : String := Id.run do
@@ -753,7 +779,27 @@ def runUnitTests : IO Unit := do
   if clusters != #[#[0, 1, 3], #[2]] then
     throw (IO.userError s!"unit-test FAILED: unexpected containment clusters (disjoint big cones bridged?): {repr clusters}")
 
-  IO.println "ShardConfigs unit-test OK (7/7 checks passed)."
+  -- 8. Pre-export only the challenge modules a shard can select, keeping `expAll` for multi-module root fallbacks.
+  let cfg := { (default : InputConfig) with challengeModule := "Root" }
+  let cfgWithDefs := { cfg with definitionNames := some #["D"] }
+  let mods := #["Root.A", "Root.B"]
+  let both := mods.push "Root"
+  let rootAndChild := #["Root", "Root.B"]
+  if challengeExportModules cfg "none" mods != #["Root"] ||
+      challengeExportModules cfg "theorem" mods != mods ||
+      challengeExportModules cfg "closure" mods != both ||
+      challengeExportModules cfg "closure" #["Root.A"] != #["Root.A"] ||
+      challengeExportModules cfg "none" #["Root.A"] != #["Root.A"] ||
+      challengeExportModules cfgWithDefs "theorem" mods != both ||
+      !challengeExportNeedsAllTargets cfg "none" rootAndChild "Root" true ||
+      !challengeExportNeedsAllTargets cfg "closure" rootAndChild "Root" true ||
+      challengeExportNeedsAllTargets cfg "theorem" rootAndChild "Root" true ||
+      !challengeExportNeedsAllTargets cfgWithDefs "theorem" rootAndChild "Root" true ||
+      challengeExportNeedsAllTargets cfg "closure" rootAndChild "Root.B" true ||
+      !challengeExportNeedsAllTargets cfg "closure" mods "Root" false then
+    throw (IO.userError "unit-test FAILED: incorrect challenge export modules or target selection")
+
+  IO.println "ShardConfigs unit-test OK (8/8 checks passed)."
 
 structure CliOpts where
   mode : String := "plan" -- "unit-test" | "validate-targets" | "challenge-plan" | "analyze-one" | "plan"
@@ -879,15 +925,16 @@ def runPlanMode (opts : CliOpts) (scriptPath : String) : IO UInt32 := do
   for p in cfgPaths do
     inputs := inputs.push (← loadInputConfig p reqPrefix? reqStd3)
 
-  let shardMode := (← IO.getEnv "COMPARATOR_SHARD_MODE").getD "closure"
-  if shardMode != "closure" && shardMode != "theorem" && shardMode != "none" then
-    IO.eprintln s!"error: unsupported COMPARATOR_SHARD_MODE='{shardMode}' (expected closure, theorem, or none)"
-    return 1
+  let shardMode ← match ← shardModeFromEnv with
+    | .ok m => pure m
+    | .error e =>
+      IO.eprintln s!"error: {e}"
+      return 1
 
   let memAvailGiB ← readMemAvailableGiB
   let parallelShards ← chooseParallelShards memAvailGiB opts.nproc
   let ramBudgetGiB ← chooseRamBudgetGiB memAvailGiB
-  let extJobs ← chooseExternalJobs opts.nproc
+  let extJobs ← chooseExternalJobs memAvailGiB opts.nproc
 
   let nowMs ← IO.monoMsNow
   let baseWorkDir : System.FilePath :=
@@ -1169,6 +1216,11 @@ def runChallengePlanMode (opts : CliOpts) : IO UInt32 := do
   let reqPrefix? := opts.requireChallengePrefix? <|>
     (if isDefaultHeadlines then some "ComparatorChallenge." else none)
   let reqStd3 := opts.requireStd3Axioms || isDefaultHeadlines
+  let shardMode ← match ← shardModeFromEnv with
+    | .ok m => pure m
+    | .error e =>
+      IO.eprintln s!"error: {e}"
+      return 1
   let sysroot ← findSysroot
   initSearchPath sysroot
   let cache ← IO.mkRef ({} : Std.HashMap Name PublicModInfo)
@@ -1178,24 +1230,20 @@ def runChallengePlanMode (opts : CliOpts) : IO UInt32 := do
     let cfg ← loadInputConfig p reqPrefix? reqStd3
     let (resolved, _) ← analyzeChallengeOnly cfg cache regions
     let expAll := buildExportTargets cfg.theoremNames cfg.definitionNames cfg.permittedAxioms
-    if cfg.sliceId.isSome then
-      let (reg', _) := reg.register cfg.challengeModule expAll
+    let effectiveMode := if cfg.sliceId.isSome then "none" else shardMode
+    let mut modToThms : Std.HashMap String (Array String) := {}
+    let mut modOrder : Array String := #[]
+    for (t, cm) in resolved do
+      if !modToThms.contains cm then modOrder := modOrder.push cm
+      modToThms := modToThms.insert cm ((modToThms.getD cm #[]).push t)
+    for cm in challengeExportModules cfg effectiveMode modOrder do
+      let targets :=
+        if challengeExportNeedsAllTargets cfg effectiveMode modOrder cm (modToThms.contains cm) then
+          expAll
+        else
+          buildExportTargets (modToThms.getD cm #[]) cfg.definitionNames cfg.permittedAxioms
+      let (reg', _) := reg.register cm targets
       reg := reg'
-    else
-      -- Register both the full challenge module and every narrowed direct-import child module so
-      -- challenge exports are completed BEFORE solution modules are built!
-      let mut modToThms : Std.HashMap String (Array String) := {}
-      let mut modOrder : Array String := #[]
-      for (t, cm) in resolved do
-        if !modToThms.contains cm then modOrder := modOrder.push cm
-        modToThms := modToThms.insert cm ((modToThms.getD cm #[]).push t)
-      for cm in modOrder do
-        let targets := buildExportTargets (modToThms.getD cm #[]) cfg.definitionNames cfg.permittedAxioms
-        let (reg', _) := reg.register cm targets
-        reg := reg'
-      if !modToThms.contains cfg.challengeModule then
-        let (reg', _) := reg.register cfg.challengeModule expAll
-        reg := reg'
   let specs := reg.toSpecs
   let j := Json.mkObj [
     ("challenges", Json.arr (specs.map fun c => Json.mkObj [

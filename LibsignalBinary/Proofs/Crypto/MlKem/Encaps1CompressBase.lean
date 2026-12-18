@@ -100,12 +100,26 @@ theorem rw_slot {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom
   0x7744 0x430
 
-set_option maxRecDepth 262144 in
-private theorem p5RegionBytes_eq :
-    p5RegionBytes = (encapsulate1SerializedAtom.bytes.drop 0x7744).take 0x430 := rfl
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
 
-set_option maxRecDepth 262144 in
-private theorem serAtom_bytes_len : 0x7b74 ≤ encapsulate1SerializedAtom.bytes.length := by decide
+private theorem p5RegionBytes_eq :
+    p5RegionBytes = (encapsulate1SerializedAtom.bytes.drop 0x7744).take 0x430 :=
+  fast_slice_eq rfl rfl
+
+private theorem serAtom_bytes_len : 0x7b74 ≤ encapsulate1SerializedAtom.bytes.length := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]
+  have h : AtomSep.Process.fastLenBytes encapsulate1SerializedAtom.bytes = 31732 := rfl
+  omega
 
 private theorem ser_slice_eq {start sub len : Nat} {bs : List (BitVec 8)}
     (hstart : 0x7744 + sub = start) (hbnd : sub + len ≤ 0x430)

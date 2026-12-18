@@ -13,7 +13,7 @@
 # Re-pinned after the Lean module-system port (#831): `module` / `public import` / `import all` header lines and `@[expose] public section` added; l.NNN references below shifted accordingly; no pinned constant changed.
 # Re-pinned after the `lake shake` import narrowing: header import lines only (LibsignalTripleRatchetRepr: `-- shake: keep` comment on 1 import; LibsignalTripleRatchet: 2 `public import` lines removed, so l.NNN references below shift by −2); no pinned constant changed (GK ledger rows 84/85: statement hashes identical).
 # Re-pinned after merging #846 onto the import-narrowed main; proof-side definitions moved to *ProofDefs and unused open removed (l.NNN references below remapped by declaration); no pinned constant changed.
-# Pinned engine submodule commit for the `AsmCore.*` entries (AsmCore/Linux/State.lean): engine submodule 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f
+# Pinned engine submodule commit for the `AsmCore.*` entries (AsmCore/Linux/State.lean): engine submodule e241816d66514b41d6686345626d0b4a7e95624a
 # Re-pinned after the C2 trust-banner edit of LibsignalTripleRatchet.lean (second stock `ld.lld` cutover: `zeroizeSecretHook` left the hook table): comment-only, 5 docstring lines rewritten, no line added or removed, l.NNN references unchanged, no pinned constant changed.
 # Re-pinned after the Stage B (#1431) B2→B3 trust-banner edit of LibsignalAesCbc.lean: comment-only docstring edit, code lines shift +3 (toLEBytes remapped to l.61), no pinned constant changed (.olean.hash unchanged).
 # Re-pinned after retiring dead fixed-image tripleRatchetProg / entryOf / fixed-image specs in Phase 3 (D1.A): l.NNN reference below remapped (682->565), no pinned constant changed.
@@ -33,6 +33,8 @@
 # Re-pinned after engine bump to 0df672e75567c7c17377418dd6d14d2dc8afa5bf (arm64-semantics v0.87.0 + #2279-#2296; TraceEvent.readStdinByte + StdioKind + FsState stdio fields added in AsmCore/Linux/State.lean): l.NNN references remapped below, no pinned constant changed.
 # Re-pinned after engine bump to 21b4ff13ae35caf5f9a8ce0f152f4a6dd98cc451 (arm64-semantics v0.89.0; TtyWinsize + TtyTermios + defaultTermiosCc + FsState tty/flags fields added in #2298 and dead defaultWinsizeBytes/defaultTermiosBytes dropped in #2302 in AsmCore/Linux/State.lean): l.NNN references remapped below, no pinned constant changed.
 # Re-pinned after engine bump to 1a2692d52b7188aac7c2bdb51ff6d9a189300f5f (arm64-semantics v0.90.1; AsmCore/Linux/State.lean unchanged): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to f4c09727348d4d39b329a65a101af6c7443265ba (arm64-semantics v0.90.2; 0-TCB backport of #2369 in VerifiedLibraries/{MuslRust,Mallocng}, AsmCore/Linux/State.lean unchanged): l.NNN references unchanged, no pinned constant changed.
+# Re-pinned after engine bump to e241816d66514b41d6686345626d0b4a7e95624a (arm64-semantics v0.90.3; 0-TCB backport of #2418 in ProofLib/VDec, AsmCore/Linux/State.lean unchanged): l.NNN references unchanged, no pinned constant changed.
 # require-tag: [MODEL]
 
 # --- Realized lemmas of signed parents (Q1 addendum, GK row 138) ---

@@ -73,6 +73,7 @@ abbrev displayRefStrAtom := rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtC
 abbrev displayRefU32Atom := rNvXs1i_NtCs2kXltWtc1W_4core3fmtRmNtB6_7Display3fmtCs9vWyNfiRYgx_4spqrAtom
 abbrev displayRefU64Atom := rNvXs1i_NtCs2kXltWtc1W_4core3fmtRyNtB6_7Display3fmtCs9vWyNfiRYgx_4spqrAtom
 abbrev spqrErrorFmtAtom := rNvXsc_Cs9vWyNfiRYgx_4spqrNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt7Display3fmtAtom
+#derive_code_word_tree spqrErrorFmtAtom
 abbrev spqrErrorFmtJtAtom := spqr_rNvXsc_Cs9vWyNfiRYgx_4spqrNtB5_5ErrorNtNtCs2kXltWtc1W_4core3fmt7Display3fmtAtom
 
 structure SpqrErrorFmtPlacement (pl : LinkPlacement) : Prop where

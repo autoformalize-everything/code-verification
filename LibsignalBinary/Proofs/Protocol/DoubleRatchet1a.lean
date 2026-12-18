@@ -103,6 +103,7 @@ abbrev ratchetFindRecvChainKeyAtom :=
 
 abbrev ratchetConsumeMessageKeyAtom :=
   rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_keyAtom
+#derive_code_word_tree ratchetConsumeMessageKeyAtom
 
 @[expose] def ratchetFindRecvChainKeySym : String :=
   "_RNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState23find_receiver_chain_key"

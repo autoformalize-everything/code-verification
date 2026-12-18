@@ -110,35 +110,65 @@ theorem segEncFinE_len : segEncFinE.bytes.length = 0x0010 := rfl
 theorem segEncFinE_norel : segEncFinE.relocs = [] := rfl
 theorem segEncFinE_al : Nat.max segEncFinE.align 4 % 4 = 0 := rfl
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def encFinWin : List (BitVec 8) := kyber_slice_bytes% kyberEncapsNeonAtom 0xabe8 0x00dc
+
+private theorem encFinWin_eq :
+    encFinWin = (kyberEncapsNeonAtom.bytes.drop 0xabe8).take 0x00dc :=
+  fast_slice_eq rfl rfl
+
+private theorem encFin_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0xabe8 ≤ start := by decide)
+    (hbnd : start - 0xabe8 + len ≤ 0x00dc := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0xabe8) encFinWin)).isSome = true := by rfl) :
+    sub = (kyberEncapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := encFinWin) (start := start - 0xabe8) (len := len) hlen hm
+  rw [encFinWin_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0xabe8 + (start - 0xabe8) = start by omega] at hsub
+  exact hsub
+
 theorem subslice_finA (pl : LinkPlacement) :
     CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
       CodeAtomLoaded segEncFinA (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xabe8#64)) :=
   codeAtomLoaded_subslice_noRelocs (start := 0xabe8) (len := 0x0020)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+    kyberEncapsNeonAtom_bytes_len encFin_slice_eq (hrel := by decide +kernel)
 
 theorem subslice_finB (pl : LinkPlacement) :
     CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
       CodeAtomLoaded segEncFinB (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xac0c#64)) :=
   codeAtomLoaded_subslice_noRelocs (start := 0xac0c) (len := 0x0014)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+    kyberEncapsNeonAtom_bytes_len encFin_slice_eq (hrel := by decide +kernel)
 
 theorem subslice_finC (pl : LinkPlacement) :
     CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
       CodeAtomLoaded segEncFinC (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xac24#64)) :=
   codeAtomLoaded_subslice_noRelocs (start := 0xac24) (len := 0x0038)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+    kyberEncapsNeonAtom_bytes_len encFin_slice_eq (hrel := by decide +kernel)
 
 theorem subslice_finD (pl : LinkPlacement) :
     CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
       CodeAtomLoaded segEncFinD (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xac60#64)) :=
   codeAtomLoaded_subslice_noRelocs (start := 0xac60) (len := 0x0050)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+    kyberEncapsNeonAtom_bytes_len encFin_slice_eq (hrel := by decide +kernel)
 
 theorem subslice_finE (pl : LinkPlacement) :
     CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
       CodeAtomLoaded segEncFinE (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xacb4#64)) :=
   codeAtomLoaded_subslice_noRelocs (start := 0xacb4) (len := 0x0010)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+    kyberEncapsNeonAtom_bytes_len encFin_slice_eq (hrel := by decide +kernel)
 
 /-! ## 2. Straight-Line Segments `FinA .. FinE` (`+0xabe8 .. +0xacc4`) -/
 
@@ -378,7 +408,8 @@ private theorem word32_of_slice {block slice : List (BitVec 8)} {off len sub off
 
 private def encFinCallSlice : List (BitVec 8) := kyber_slice_bytes% kyberEncapsNeonAtom 0xac08 172
 private theorem encFinCallSlice_eq :
-    (kyberEncapsNeonAtom.bytes.drop 0xac08).take 172 = encFinCallSlice := by decide +kernel
+    (kyberEncapsNeonAtom.bytes.drop 0xac08).take 172 = encFinCallSlice :=
+  (encFin_slice_eq (sub := encFinCallSlice) (start := 0xac08) (len := 172)).symm
 
 private theorem enc_rel_ac08 :
     relocSiteAt kyberEncapsNeonAtom.relocs 0xac08 =

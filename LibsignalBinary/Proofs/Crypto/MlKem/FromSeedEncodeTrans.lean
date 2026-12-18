@@ -29,6 +29,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpStep
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttRules
+import ProofLib.Process.FastElfRelocCore
 
 /-!
 # Track D Matrix Transpose & `tHat` Serialization (`FromSeedEncodeTrans`)
@@ -281,6 +282,38 @@ private theorem merge_3x384 (base : BitVec 64) (b0 b1 b2 : List (BitVec 8))
 
 attribute [local irreducible] byteEncode poly32Bytes PolyVec128 FromSeedLoadedCtx
 
+private def transRegionBytes : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x6a6c 0x4a4
+
+private theorem transRegionBytes_eq :
+    transRegionBytes = (generateKeypairAtom.bytes.drop 0x6a6c).take 0x4a4 := by
+  rw [← FastElfCore.fastDropBytes_eq_drop, ← FastElfCore.fastTake_eq_take]
+  exact FastElfCore.fastBytesEq_sound rfl
+
+private theorem trans_subBytes_eq {bs : List (BitVec 8)} (start rel len : Nat)
+    (hstart : start = 0x6a6c + rel := by rfl)
+    (hbnd : rel + len ≤ 0x4a4 := by decide)
+    (h : FastElfCore.fastBytesEq bs
+      (FastElfCore.fastTake len (FastElfCore.fastDropBytes rel transRegionBytes)) = true := by rfl) :
+    bs = (generateKeypairAtom.bytes.drop start).take len := by
+  subst hstart
+  have hbs : bs = (transRegionBytes.drop rel).take len := by
+    rw [← FastElfCore.fastDropBytes_eq_drop, ← FastElfCore.fastTake_eq_take]
+    exact FastElfCore.fastBytesEq_sound h
+  rw [hbs, transRegionBytes_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega)]
+
+private theorem trans_bl_word_ok (off rel : Nat)
+    (hoff : off = 0x6a6c + rel := by rfl)
+    (hbnd : rel + 4 ≤ 0x4a4 := by decide)
+    (h : word32OfBytesLE (FastElfCore.fastDropBytes rel transRegionBytes) 0 &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    word32OfBytesLE generateKeypairAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  subst hoff
+  rw [← AtomSep.ObjLink.word32OfBytesLE_drop_take generateKeypairAtom.bytes hbnd,
+      ← transRegionBytes_eq, AtomSep.ObjLink.word32OfBytesLE_eq_drop_zero,
+      ← FastElfCore.fastDropBytes_eq_drop]
+  exact h
+
 private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : FromSeedPlacement pl)
     {sp seedPtr outPtr : BitVec 64} {cap : Nat} {rho : List (BitVec 8)}
@@ -322,7 +355,8 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
     rw [show (0x20 : Nat) = 16 + 16 from rfl, ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [hsplit_hdr, hsplit_rho_dst]
-  refine reaches_enter_kp_subAtom (start := 0x6a6c) (len := 0x34) pkTransInitSubAtom rfl (by decide +kernel) ?_
+  refine reaches_enter_kp_subAtom (start := 0x6a6c) (len := 0x34) pkTransInitSubAtom rfl
+    (trans_subBytes_eq 0x6a6c 0x0 0x34) ?_
   intro pl' hlink
   cases rb; rename_i simd; cases simd
   dsimp only at hrb_sp hrb_fp ⊢
@@ -355,7 +389,8 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
     (dst := sp + 0x4410#64) (src := sp + 0x0ed0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6aa0 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x4410 512) (sp_off_len_bound hsp_bnd 0x0ed0 512) (hcont := fun rb1 hk1 => ?_)
+    (sp_off_len_bound hsp_bnd 0x4410 512) (sp_off_len_bound hsp_bnd 0x0ed0 512)
+    (hw := trans_bl_word_ok 0x6aa0 0x34) (hcont := fun rb1 hk1 => ?_)
   rcases hk1 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb1; rename_i simd1; cases simd1
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 3
@@ -363,7 +398,8 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
     (dst := sp + 0x4610#64) (src := sp + 0x14d0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6ab0 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x4610 512) (sp_off_len_bound hsp_bnd 0x14d0 512) (hcont := fun rb2 hk2 => ?_)
+    (sp_off_len_bound hsp_bnd 0x4610 512) (sp_off_len_bound hsp_bnd 0x14d0 512)
+    (hw := trans_bl_word_ok 0x6ab0 0x44) (hcont := fun rb2 hk2 => ?_)
   rcases hk2 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb2; rename_i simd2; cases simd2
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 4
@@ -371,7 +407,8 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
     (dst := sp + 0x4810#64) (src := sp + 0x1ad0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6ac4 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x4810 512) (sp_off_len_bound hsp_bnd 0x1ad0 512) (hcont := fun rb3 hk3 => ?_)
+    (sp_off_len_bound hsp_bnd 0x4810 512) (sp_off_len_bound hsp_bnd 0x1ad0 512)
+    (hw := trans_bl_word_ok 0x6ac4 0x58) (hcont := fun rb3 hk3 => ?_)
   rcases hk3 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb3; rename_i simd3; cases simd3
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 3
@@ -379,7 +416,8 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
     (dst := sp + 0x4a10#64) (src := sp + 0x10d0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6ad4 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x4a10 512) (sp_off_len_bound hsp_bnd 0x10d0 512) (hcont := fun rb4 hk4 => ?_)
+    (sp_off_len_bound hsp_bnd 0x4a10 512) (sp_off_len_bound hsp_bnd 0x10d0 512)
+    (hw := trans_bl_word_ok 0x6ad4 0x68) (hcont := fun rb4 hk4 => ?_)
   rcases hk4 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb4; rename_i simd4; cases simd4
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 3
@@ -387,7 +425,8 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
     (dst := sp + 0x4c10#64) (src := sp + 0x16d0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6ae4 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x4c10 512) (sp_off_len_bound hsp_bnd 0x16d0 512) (hcont := fun rb5 hk5 => ?_)
+    (sp_off_len_bound hsp_bnd 0x4c10 512) (sp_off_len_bound hsp_bnd 0x16d0 512)
+    (hw := trans_bl_word_ok 0x6ae4 0x78) (hcont := fun rb5 hk5 => ?_)
   refine Reaches.mono_pre (by unfold aMat9Sep; sep_frame) (hcont rb5 hk5)
 
 theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -420,7 +459,8 @@ theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (dst := sp + 0x4e10#64) (src := sp + 0x1cd0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6af8 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x4e10 512) (sp_off_len_bound hsp_bnd 0x1cd0 512) (hcont := fun rb6 hk6 => ?_)
+    (sp_off_len_bound hsp_bnd 0x4e10 512) (sp_off_len_bound hsp_bnd 0x1cd0 512)
+    (hw := trans_bl_word_ok 0x6af8 0x8c) (hcont := fun rb6 hk6 => ?_)
   rcases hk6 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb6; rename_i simd6; cases simd6
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 3
@@ -428,7 +468,8 @@ theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (dst := sp + 0x5010#64) (src := sp + 0x12d0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6b08 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x5010 512) (sp_off_len_bound hsp_bnd 0x12d0 512) (hcont := fun rb7 hk7 => ?_)
+    (sp_off_len_bound hsp_bnd 0x5010 512) (sp_off_len_bound hsp_bnd 0x12d0 512)
+    (hw := trans_bl_word_ok 0x6b08 0x9c) (hcont := fun rb7 hk7 => ?_)
   rcases hk7 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb7; rename_i simd7; cases simd7
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 3
@@ -436,7 +477,8 @@ theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (dst := sp + 0x5210#64) (src := sp + 0x18d0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6b18 hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x5210 512) (sp_off_len_bound hsp_bnd 0x18d0 512) (hcont := fun rb8 hk8 => ?_)
+    (sp_off_len_bound hsp_bnd 0x5210 512) (sp_off_len_bound hsp_bnd 0x18d0 512)
+    (hw := trans_bl_word_ok 0x6b18 0xac) (hcont := fun rb8 hk8 => ?_)
   rcases hk8 with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb8; rename_i simd8; cases simd8
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
   kp_steps 4
@@ -444,7 +486,8 @@ theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (dst := sp + 0x5410#64) (src := sp + 0x1ed0#64) (len := 512)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6b2c hsp16 (poly32Bytes_length _)
-    (sp_off_len_bound hsp_bnd 0x5410 512) (sp_off_len_bound hsp_bnd 0x1ed0 512) (hcont := fun rb9 hk9 => ?_)
+    (sp_off_len_bound hsp_bnd 0x5410 512) (sp_off_len_bound hsp_bnd 0x1ed0 512)
+    (hw := trans_bl_word_ok 0x6b2c 0xc0) (hcont := fun rb9 hk9 => ?_)
   let aTransBs :=
     poly32Bytes (PolyVec128 (aMat16 0 0)) ++ (poly32Bytes (PolyVec128 (aMat16 1 0)) ++
     (poly32Bytes (PolyVec128 (aMat16 2 0)) ++ (poly32Bytes (PolyVec128 (aMat16 0 1)) ++
@@ -473,7 +516,8 @@ theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (dst := sp + 0x0ed0#64) (src := sp + 0x4410#64) (len := 0x1200)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6b40 hsp16 haTrans_len
-    (sp_off_len_bound hsp_bnd 0x0ed0 0x1200) (sp_off_len_bound hsp_bnd 0x4410 0x1200) (hcont := fun rb10 hk10 => ?_)
+    (sp_off_len_bound hsp_bnd 0x0ed0 0x1200) (sp_off_len_bound hsp_bnd 0x4410 0x1200)
+    (hw := trans_bl_word_ok 0x6b40 0xd4) (hcont := fun rb10 hk10 => ?_)
   refine reaches_forget_at haTrans_len (addr := sp + 0x4410#64) ?_
   refine Reaches.mono_pre
     (P' := CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn rb10 ∗ FromSeedLoadedCtx pl ∗
@@ -485,7 +529,8 @@ theorem step_pk_transpose {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   kp_steps 5
   refine step_kp_memset_uninit hpl (dst := sp + 0x28b0#64) (len := 0x320)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x08d0#64) (x21v := sp + 0x4410#64) (x22v := sp + 0x0ed0#64)
-    hpl.ven_6b58 hsp16 (sp_off_len_bound hsp_bnd 0x28b0 0x320) (hcont := fun rb11 hk11 => ?_)
+    hpl.ven_6b58 hsp16 (sp_off_len_bound hsp_bnd 0x28b0 0x320)
+    (hw := trans_bl_word_ok 0x6b58 0xec) (hcont := fun rb11 hk11 => ?_)
   refine reaches_forget_at (bs := List.replicate 0x320 0#8) List.length_replicate (addr := sp + 0x28b0#64) ?_
   exact Reaches.mono_pre (by sep_frame) (hcont rb11 aTransBs hk11 haTrans_len)
 
@@ -568,7 +613,8 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   unfold polyVec3Sep; simp only [BitVec.add_assoc, BitVec.reduceAdd]; rw [hsplit_2730, ptsToUninit_384_eq_slots24 (sp + 0x6cf0#64)]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  refine reaches_enter_kp_subAtom (start := 0x6b5c) (len := 0x7c) pkZero0SubAtom rfl (by decide +kernel) fun pl0 hlink0 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6b5c) (len := 0x7c) pkZero0SubAtom rfl
+    (trans_subBytes_eq 0x6b5c 0xf0 0x7c) fun pl0 hlink0 => ?_
   rcases hkeep with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rb; rename_i simd0; cases simd0
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; cases h22.symm; subst hfp h19 h20
   kp_sub_steps to 0x7c
@@ -586,7 +632,8 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
   · rw [← slots24_zero_eq_ptsTo_384 (sp + 0x6cf0#64)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame
   -- Loop `tHat0` (`+0x6bd8 .. +0x6c70`):
-  refine reaches_enter_kp_subAtom (start := 0x6bd8) (len := 0x98) tHat0SubAtom rfl (by decide +kernel) fun plL0 hlinkL0 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6bd8) (len := 0x98) tHat0SubAtom rfl
+    (trans_subBytes_eq 0x6bd8 0x16c 0x98) fun plL0 hlinkL0 => ?_
   refine with_kp_regs ?_; intro rbCur0
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (step_tHat0_loop (pl' := plL0) (sp := sp) (x21v := x21v) (x22v := x22v) (rb0 := rbCur0)
@@ -610,7 +657,8 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
     (dst := sp + 0x7190#64) (src := sp + 0x6cf0#64) (len := 384)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x6cf0#64) (x21v := x21v) (x22v := x22v)
     hpl.ven_6c8c hsp16 (byteEncode_length 12 _)
-    (sp_off_len_bound hsp_bnd 0x7190 384) (sp_off_len_bound hsp_bnd 0x6cf0 384) (hcont := fun rbC0a hkC0a => ?_)
+    (sp_off_len_bound hsp_bnd 0x7190 384) (sp_off_len_bound hsp_bnd 0x6cf0 384)
+    (hw := trans_bl_word_ok 0x6c8c 0x220) (hcont := fun rbC0a hkC0a => ?_)
   rcases hkC0a with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rbC0a; rename_i simdC0a; cases simdC0a
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; cases h22.symm; subst hfp h19 h20
   kp_steps 5
@@ -618,13 +666,15 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
     (dst := sp + 0x2730#64) (src := sp + 0x7190#64) (len := 384)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x6cf0#64) (x21v := x21v) (x22v := x22v)
     hpl.ven_6ca4 hsp16 (byteEncode_length 12 _)
-    (sp_off_len_bound hsp_bnd 0x2730 384) (sp_off_len_bound hsp_bnd 0x7190 384) (hcont := fun rbC0b hkC0b => ?_)
+    (sp_off_len_bound hsp_bnd 0x2730 384) (sp_off_len_bound hsp_bnd 0x7190 384)
+    (hw := trans_bl_word_ok 0x6ca4 0x238) (hcont := fun rbC0b hkC0b => ?_)
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x6cf0#64) ?_
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x7190#64) ?_
   -- 2. Preamble 1 (`+0x6ca8 .. +0x6d20`):
   rw [ptsToUninit_384_eq_slots24 (sp + 0x6cf0#64)]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
-    (reaches_enter_kp_subAtom (start := 0x6ca8) (len := 0x78) pkZero1SubAtom rfl (by decide +kernel) fun pl1 hlink1 => ?_)
+    (reaches_enter_kp_subAtom (start := 0x6ca8) (len := 0x78) pkZero1SubAtom rfl
+      (trans_subBytes_eq 0x6ca8 0x23c 0x78) fun pl1 hlink1 => ?_)
   rcases hkC0b with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rbC0b; rename_i simd1; cases simd1
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; cases h22.symm; subst hfp h19 h20
   kp_sub_steps to 0x78
@@ -644,7 +694,8 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
   -- Loop `tHat1` (`+0x6d20 .. +0x6db8`):
   have hx10_1 : sp + 0x08d0#64 = (sp + 0x0ad0#64) - 0x200#64 := by
     simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.reduceNeg, BitVec.reduceAdd]
-  refine reaches_enter_kp_subAtom (start := 0x6d20) (len := 0x98) tHat1SubAtom rfl (by decide +kernel) fun plL1 hlinkL1 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6d20) (len := 0x98) tHat1SubAtom rfl
+    (trans_subBytes_eq 0x6d20 0x2b4 0x98) fun plL1 hlinkL1 => ?_
   refine with_kp_regs ?_; intro rbCur1
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (step_tHat1_loop (pl' := plL1) (sp := sp) (x21v := x21v) (x22v := x22v) (rb0 := rbCur1)
@@ -667,7 +718,8 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
     (dst := sp + 0x7190#64) (src := sp + 0x6cf0#64) (len := 384)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x6cf0#64) (x21v := x21v) (x22v := x22v)
     hpl.ven_6dcc hsp16 (byteEncode_length 12 _)
-    (sp_off_len_bound hsp_bnd 0x7190 384) (sp_off_len_bound hsp_bnd 0x6cf0 384) (hcont := fun rbC1a hkC1a => ?_)
+    (sp_off_len_bound hsp_bnd 0x7190 384) (sp_off_len_bound hsp_bnd 0x6cf0 384)
+    (hw := trans_bl_word_ok 0x6dcc 0x360) (hcont := fun rbC1a hkC1a => ?_)
   rcases hkC1a with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rbC1a; rename_i simdC1a; cases simdC1a
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; cases h22.symm; subst hfp h19 h20
   kp_steps 6
@@ -675,7 +727,8 @@ private theorem step_pk_ser_tHat_01 {onExit : ProcessOutcome → Prop} {pl : Lin
     (dst := sp + 0x28b0#64) (src := sp + 0x7190#64) (len := 384)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x6cf0#64) (x21v := x21v) (x22v := x22v)
     hpl.ven_6de8 hsp16 (byteEncode_length 12 _)
-    (sp_off_len_bound hsp_bnd 0x28b0 384) (sp_off_len_bound hsp_bnd 0x7190 384) (hcont := fun rbC1b hkC1b => ?_)
+    (sp_off_len_bound hsp_bnd 0x28b0 384) (sp_off_len_bound hsp_bnd 0x7190 384)
+    (hw := trans_bl_word_ok 0x6de8 0x37c) (hcont := fun rbC1b hkC1b => ?_)
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x6cf0#64) ?_
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x7190#64) ?_
   exact Reaches.mono_pre (by sep_frame) (hcont rbC1b hkC1b)
@@ -720,7 +773,8 @@ theorem step_pk_ser_tHat {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   -- 3. Preamble 2 (`+0x6dec .. +0x6e44`):
   rw [ptsToUninit_384_eq_slots24 (sp + 0x6cf0#64)]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  refine reaches_enter_kp_subAtom (start := 0x6dec) (len := 0x58) pkZero2SubAtom rfl (by decide +kernel) fun pl2 hlink2 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6dec) (len := 0x58) pkZero2SubAtom rfl
+    (trans_subBytes_eq 0x6dec 0x380 0x58) fun pl2 hlink2 => ?_
   rcases hkC1b with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rbC1b; rename_i simd2; cases simd2
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; cases h22.symm; subst hfp h19 h20
   kp_sub_steps to 0x58
@@ -741,7 +795,8 @@ theorem step_pk_ser_tHat {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   -- Loop `tHat2` (`+0x6e44 .. +0x6edc`):
   have hx10_2 : sp + 0x08d0#64 = (sp + 0x0cd0#64) - 0x400#64 := by
     simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.reduceNeg, BitVec.reduceAdd]
-  refine reaches_enter_kp_subAtom (start := 0x6e44) (len := 0x98) tHat2SubAtom rfl (by decide +kernel) fun plL2 hlinkL2 => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6e44) (len := 0x98) tHat2SubAtom rfl
+    (trans_subBytes_eq 0x6e44 0x3d8 0x98) fun plL2 hlinkL2 => ?_
   refine with_kp_regs ?_; intro rbCur2
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
     (step_tHat2_loop (pl' := plL2) (sp := sp) (x21v := x21v) (x22v := x22v) (rb0 := rbCur2)
@@ -765,7 +820,8 @@ theorem step_pk_ser_tHat {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (dst := sp + 0x7190#64) (src := sp + 0x6cf0#64) (len := 384)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x6cf0#64) (x21v := x21v) (x22v := x22v)
     hpl.ven_6ef0 hsp16 (byteEncode_length 12 _)
-    (sp_off_len_bound hsp_bnd 0x7190 384) (sp_off_len_bound hsp_bnd 0x6cf0 384) (hcont := fun rbC2a hkC2a => ?_)
+    (sp_off_len_bound hsp_bnd 0x7190 384) (sp_off_len_bound hsp_bnd 0x6cf0 384)
+    (hw := trans_bl_word_ok 0x6ef0 0x484) (hcont := fun rbC2a hkC2a => ?_)
   rcases hkC2a with ⟨hsp, hfp, h19, h20, h21, h22⟩; cases rbC2a; rename_i simdC2a; cases simdC2a
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; cases h21.symm; cases h22.symm; subst hfp h19 h20
   kp_steps 6
@@ -773,7 +829,8 @@ theorem step_pk_ser_tHat {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (dst := sp + 0x2a30#64) (src := sp + 0x7190#64) (len := 384)
     (x19v := sp + 0x20d0#64) (x20v := sp + 0x2730#64) (x21v := x21v) (x22v := x22v)
     hpl.ven_6f0c hsp16 (byteEncode_length 12 _)
-    (sp_off_len_bound hsp_bnd 0x2a30 384) (sp_off_len_bound hsp_bnd 0x7190 384) (hcont := fun rbC2b hkC2b => ?_)
+    (sp_off_len_bound hsp_bnd 0x2a30 384) (sp_off_len_bound hsp_bnd 0x7190 384)
+    (hw := trans_bl_word_ok 0x6f0c 0x4a0) (hcont := fun rbC2b hkC2b => ?_)
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x6cf0#64) ?_
   refine reaches_forget_at (byteEncode_length 12 _) (addr := sp + 0x7190#64) ?_
   let pk2 := ((List.range 3).map fun i => byteEncode 12 (tHat.getD i zeroPoly)).flatten

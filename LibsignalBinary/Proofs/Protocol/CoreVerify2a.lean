@@ -488,6 +488,28 @@ private theorem beWord64_toBEBytes8 (w : BitVec 64) :
   change beU64OfBytes (Arm64.leBytes64 (rev64 w)) = w
   rw [← rev64_eq_beU64_leBytes64, rev64_involutive]
 
+private theorem beWord64_flatMap_toBEBytes8 :
+    ∀ (ws : List (BitVec 64)) (k : Nat) (hk : k < ws.length),
+      beWord 64 (ws.flatMap (toBEBytes 8)) k = ws[k]
+  | [], _, hk => absurd hk (Nat.not_lt_zero _)
+  | w :: rest, 0, _ => by
+    have hl8 : (toBEBytes 8 w).length = 8 := toBEBytes_8_length w
+    have hbw := beWord64_toBEBytes8 w
+    unfold beWord at hbw ⊢
+    simp only [List.flatMap_cons, Nat.zero_mul, List.drop_zero, show 64 / 8 = 8 from rfl] at hbw ⊢
+    rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    rw [List.take_of_length_le (by omega)] at hbw
+    exact hbw
+  | w :: rest, k + 1, hk => by
+    have hl8 : (toBEBytes 8 w).length = 8 := toBEBytes_8_length w
+    have ih := beWord64_flatMap_toBEBytes8 rest k (Nat.lt_of_succ_lt_succ hk)
+    unfold beWord at ih ⊢
+    simp only [List.flatMap_cons, show 64 / 8 = 8 from rfl] at ih ⊢
+    rw [show (k + 1) * 8 = (toBEBytes 8 w).length + k * 8 by omega,
+      List.drop_append, List.drop_eq_nil_of_le (Nat.le_add_right _ _), List.nil_append,
+      Nat.add_sub_cancel_left]
+    exact ih
+
 private theorem sha512StateOf_sha512StateBytesBE (st : List.Vector (BitVec 64) 8) :
     sha512StateOf (sha512StateBytesBE st) = st := by
   rcases st with ⟨l, hl⟩
@@ -496,35 +518,19 @@ private theorem sha512StateOf_sha512StateBytesBE (st : List.Vector (BitVec 64) 8
   apply Subtype.ext
   unfold sha512StateOf sha512StateBytesBE
   rw [ofU8_toU8]
-  have hl8 (w : BitVec 64) : (toBEBytes 8 w).length = 8 := toBEBytes_8_length w
-  have hw (k : Nat) (w : BitVec 64) (pref suf : List (BitVec 8))
-      (hp : pref.length = 8 * k) (hwl : (toBEBytes 8 w).length = 8) :
-      beWord 64 (pref ++ toBEBytes 8 w ++ suf) k = w := by
-    unfold beWord
-    rw [show k * (64 / 8) = pref.length by omega, List.append_assoc,
-        List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (by omega),
-        List.nil_append, List.take_append_of_le_length (by omega)]
-    exact beWord64_toBEBytes8 w
-  dsimp only [List.Vector.ofFn, List.ofFn, Fin.val_zero, Fin.val_succ, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil]
-  refine congrArg₂ List.cons (hw 0 w0 [] _ rfl (hl8 w0)) ?_
-  refine congrArg₂ List.cons (hw 1 w1 (toBEBytes 8 w0) _ (by simp [hl8]) (hl8 w1)) ?_
-  refine congrArg₂ List.cons
-    (hw 2 w2 (toBEBytes 8 w0 ++ toBEBytes 8 w1) _ (by simp [hl8]) (hl8 w2)) ?_
-  refine congrArg₂ List.cons
-    (hw 3 w3 (toBEBytes 8 w0 ++ toBEBytes 8 w1 ++ toBEBytes 8 w2) _ (by simp [hl8]) (hl8 w3)) ?_
-  refine congrArg₂ List.cons
-    (hw 4 w4 (toBEBytes 8 w0 ++ toBEBytes 8 w1 ++ toBEBytes 8 w2 ++ toBEBytes 8 w3) _
-      (by simp [hl8]) (hl8 w4)) ?_
-  refine congrArg₂ List.cons
-    (hw 5 w5 (toBEBytes 8 w0 ++ toBEBytes 8 w1 ++ toBEBytes 8 w2 ++ toBEBytes 8 w3 ++
-      toBEBytes 8 w4) _ (by simp [hl8]) (hl8 w5)) ?_
-  refine congrArg₂ List.cons
-    (hw 6 w6 (toBEBytes 8 w0 ++ toBEBytes 8 w1 ++ toBEBytes 8 w2 ++ toBEBytes 8 w3 ++
-      toBEBytes 8 w4 ++ toBEBytes 8 w5) _ (by simp [hl8]) (hl8 w6)) ?_
-  refine congrArg₂ List.cons
-    (hw 7 w7 (toBEBytes 8 w0 ++ toBEBytes 8 w1 ++ toBEBytes 8 w2 ++ toBEBytes 8 w3 ++
-      toBEBytes 8 w4 ++ toBEBytes 8 w5 ++ toBEBytes 8 w6) [] (by simp [hl8]) (hl8 w7)) rfl
+  dsimp only [List.Vector.ofFn, List.ofFn, Fin.val_zero, Fin.val_succ, List.Vector.cons_val,
+    List.Vector.nil, List.Vector.toList, Nat.reduceAdd]
+  let ws : List (BitVec 64) := [w0, w1, w2, w3, w4, w5, w6, w7]
+  have hws : ws.length = 8 := hl
+  have h := beWord64_flatMap_toBEBytes8 ws
+  exact congrArg₂ List.cons (h 0 (by omega))
+    (congrArg₂ List.cons (h 1 (by omega))
+      (congrArg₂ List.cons (h 2 (by omega))
+        (congrArg₂ List.cons (h 3 (by omega))
+          (congrArg₂ List.cons (h 4 (by omega))
+            (congrArg₂ List.cons (h 5 (by omega))
+              (congrArg₂ List.cons (h 6 (by omega))
+                (congrArg₂ List.cons (h 7 (by omega)) rfl)))))))
 
 private theorem sha512InitState_eq :
     SignalPqxdh.sha512InitState = sha512StateBytesBE sha512IV := by decide
