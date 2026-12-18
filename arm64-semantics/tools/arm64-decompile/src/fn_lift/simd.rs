@@ -283,19 +283,23 @@ pub(crate) enum SimdInsDupKind {
     MoveToGpr { is64: bool },
 }
 
+fn simd_ins_dup_esize(imm5: u8) -> usize {
+    if imm5 & 1 != 0 {
+        8
+    } else if imm5 & 2 != 0 {
+        16
+    } else if imm5 & 4 != 0 {
+        32
+    } else {
+        64
+    }
+}
+
 pub(crate) fn classify_simd_ins_dup(q: bool, op: bool, imm5: u8, imm4: u8) -> Option<SimdInsDupKind> {
     if (imm5 & 0xf) == 0 {
         return None;
     }
-    let esize: usize = if (imm5 & 1) != 0 {
-        8
-    } else if (imm5 & 2) != 0 {
-        16
-    } else if (imm5 & 4) != 0 {
-        32
-    } else {
-        64
-    };
+    let esize = simd_ins_dup_esize(imm5);
     if !op && imm4 == 0b0001 && !(esize == 64 && !q) {
         Some(SimdInsDupKind::DupGpr)
     } else if !op && imm4 == 0b0000 && !(esize == 64 && !q) {
@@ -1005,7 +1009,8 @@ impl FnLiftState {
         let pure_op = PureOp::SimdInsDup { q, op, imm5, imm4 };
         match classify_simd_ins_dup(q, op, imm5, imm4) {
             Some(SimdInsDupKind::DupGpr) => {
-                let rn_id = self.read_reg64(lay, Reg::from_zr(rn as u32))?;
+                let rn_id =
+                    self.read_reg_low_bits64(lay, Reg::from_zr(rn as u32), simd_ins_dup_esize(imm5))?;
                 let res = self.emit1(pure_op, rn_id);
                 self.write_vreg(rd, res)
             }
@@ -1015,7 +1020,8 @@ impl FnLiftState {
                 self.write_vreg(rd, res)
             }
             Some(SimdInsDupKind::InsGpr) => {
-                let rn_id = self.read_reg64(lay, Reg::from_zr(rn as u32))?;
+                let rn_id =
+                    self.read_reg_low_bits64(lay, Reg::from_zr(rn as u32), simd_ins_dup_esize(imm5))?;
                 let vd = self.read_vreg(rd)?;
                 let res = self.emit2(pure_op, rn_id, vd);
                 self.write_vreg(rd, res)

@@ -1509,13 +1509,8 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                         bit,
                         imm,
                     } => {
-                        let v_id = match st.read_reg64(&hints.layout, rt) {
-                            Err(_) if bit < 32 => {
-                                let word_id = st.read_reg32(&hints.layout, rt)?;
-                                st.emit1(PureOp::Zext32to64, word_id)
-                            }
-                            result => result?,
-                        };
+                        let v_id =
+                            st.read_reg_low_bits64(&hints.layout, rt, usize::from(bit) + 1)?;
                         let t_bid = find_fn_block_by_off(cfg, branch_target(term_off, imm))?;
                         let f_bid = find_fn_block_by_off(cfg, term_off + 4)?;
                         let t_args = st.lift_jump_args(hints, t_bid)?;

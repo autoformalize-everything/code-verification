@@ -300,19 +300,19 @@ impl FnLiftState {
                         self.emit1(PureOp::Sext32to64, rm32)
                     }
                     ExtendType::UXTB => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 8)?;
                         self.emit1(PureOp::Zext8to64, rm64)
                     }
                     ExtendType::UXTH => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 16)?;
                         self.emit1(PureOp::Zext16to64, rm64)
                     }
                     ExtendType::SXTB => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 8)?;
                         self.emit1(PureOp::Sext8to64, rm64)
                     }
                     ExtendType::SXTH => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 16)?;
                         self.emit1(PureOp::Sext16to64, rm64)
                     }
                     ExtendType::UXTX | ExtendType::SXTX => self.read_reg64(lay, rm)?,

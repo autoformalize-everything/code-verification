@@ -178,8 +178,9 @@ the target's call sites. Missing arguments at shorter sites use explicit undefin
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
 functions and at private save slots. The lifter truncates an existing alloca address or
-emits `entrySp32` using the tracked offset from entry SP. Arithmetic, zero tests, and
-stores can consume the word. A later X-register read zero-extends the W-register result.
+emits `entrySp32` using the tracked offset from entry SP. Arithmetic, tests, stores,
+and the W-source forms of `DUP` and `INS` can consume the word. A later X-register
+read zero-extends the W-register result.
 
 ### Key CLI Flags
 

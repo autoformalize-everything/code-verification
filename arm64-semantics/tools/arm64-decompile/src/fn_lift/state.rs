@@ -305,6 +305,22 @@ impl FnLiftState {
         }
     }
 
+    /// Read an i64 operand for a consumer that only observes its low bits.
+    pub(super) fn read_reg_low_bits64(
+        &mut self,
+        lay: &FrameLayout,
+        r: Reg,
+        bits: usize,
+    ) -> Result<usize> {
+        match self.read_reg64(lay, r) {
+            Err(_) if bits <= 32 => {
+                let word = self.read_reg32(lay, r)?;
+                Ok(self.emit1(PureOp::Zext32to64, word))
+            }
+            result => result,
+        }
+    }
+
     pub(super) fn read_reg64_or_undef(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const64(0))),

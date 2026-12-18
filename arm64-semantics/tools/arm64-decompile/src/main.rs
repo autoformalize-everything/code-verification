@@ -9918,6 +9918,69 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_supplies_simd_gpr_operands() {
+        use lift::{Op::Pure, PureOp::*};
+        // Each fixture starts with "mov x1, sp" in a frameless function.
+        for (word, imm5, imm4, args) in [
+            (0x4e01_0c20, 1, 1, vec![0]),     // dup v0.16b, w1
+            (0x0e02_0c20, 2, 1, vec![0]),     // dup v0.4h, w1
+            (0x4e04_0c20, 4, 1, vec![0]),     // dup v0.4s, w1
+            (0x4e1f_1c20, 31, 3, vec![0, 2]), // ins v0.b[15], w1
+            (0x4e1e_1c20, 30, 3, vec![0, 2]), // ins v0.h[7], w1
+            (0x4e1c_1c20, 28, 3, vec![0, 2]), // ins v0.s[3], w1
+        ] {
+            let words = [0x9100_03e1, word, 0xd65f_03c0];
+            let mut mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let vregs = if imm4 == 3 { &[0][..] } else { &[] };
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, &[], vregs, &[], &[0],
+            ).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            // V2 can split before a partial vector write to carry the destination in.
+            assert_eq!(ir.blocks.last().unwrap().ops, [
+                Pure(EntrySp32(0, 0), vec![]),
+                Pure(Zext32to64, vec![0]),
+                Pure(SimdInsDup { q: word & (1 << 30) != 0, op: false, imm5, imm4 }, args),
+            ]);
+        }
+    }
+
+    #[test]
+    fn low_stack_word_supplies_byte_and_halfword_extensions() {
+        use lift::{Op::Pure, PureOp::*};
+        // mov x1, sp; add x0, x0, w1, <extend> #<shift>; ret
+        for (word, ext_op, shift) in [
+            (0x8b21_0000, Zext8to64, 0),
+            (0x8b21_2400, Zext16to64, 1),
+            (0x8b21_8800, Sext8to64, 2),
+            (0x8b21_b000, Sext16to64, 4),
+        ] {
+            let words = [0x9100_03e1, word, 0xd65f_03c0];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let mut expected = vec![
+                Pure(EntrySp32(0, 0), vec![]),
+                Pure(Zext32to64, vec![0]),
+                Pure(ext_op, vec![0]),
+            ];
+            if shift != 0 {
+                expected.push(Pure(Shl64Imm(shift), vec![0]));
+            }
+            expected.push(Pure(Add64, vec![expected.len(), 0]));
+            assert_eq!(ir.blocks[0].ops, expected);
+        }
+    }
+
+    #[test]
     fn saved_d_is_clobbered_before_spilling_computed_fp_value() {
         let words = [
             0xd100_43ff, // sub sp, sp, #16
