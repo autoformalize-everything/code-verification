@@ -544,10 +544,7 @@ theorem allocaBaseOf_eq_of_region {lay : FrameLayout} {sp0 : BitVec 64}
         simp only [List.cons_append] at hchk ⊢
         unfold checkFramePartitionAux at hchk; simp only [Bool.and_eq_true] at hchk
         exact ih _ _ _ hchk.2
-  unfold allocaBaseOf
-  rw [hregs]
-  rw [hlookup 0 0 0 regsPre (hregs ▸ hpart)]
-  rfl
+  simp only [allocaBaseOf, hregs, hlookup 0 0 0 regsPre (hregs ▸ hpart)]
 
 /-- The address at the first index after the real allocas is the concrete entry SP. -/
 theorem allocaBaseOf_entrySp {lay : FrameLayout} (sp0 : BitVec 64)
