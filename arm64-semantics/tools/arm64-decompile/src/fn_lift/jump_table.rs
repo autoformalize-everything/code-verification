@@ -1391,6 +1391,8 @@ fn step_jt_inst(
         | Instr::FpDataProc1 { .. }
         | Instr::FpDataProc2 { .. }
         | Instr::SimdIntToFpScalar { .. }
+        | Instr::FmulElemScalar { .. }
+        | Instr::GprFixedToFp { .. }
         | Instr::SimdThreeSame { .. }
         | Instr::SimdTwoRegMisc { .. }
         | Instr::SimdAcrossLanes { .. }
@@ -2119,6 +2121,8 @@ fn record_written_gprs(inst: Instr, written: &mut BTreeSet<u8>) {
         | Instr::FpDataProc1 { .. }
         | Instr::FpDataProc2 { .. }
         | Instr::SimdIntToFpScalar { .. }
+        | Instr::FmulElemScalar { .. }
+        | Instr::GprFixedToFp { .. }
         | Instr::SimdInsDup { op: true, .. }
         | Instr::SimdThreeSame { .. }
         | Instr::SimdTwoRegMisc { .. }

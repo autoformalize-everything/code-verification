@@ -1499,6 +1499,7 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
             src64,
             dst64,
             unsigned,
+            fbits,
         } => {
             let a = expect_args(op, args, 1)?;
             let input = if src_vec {
@@ -1507,7 +1508,13 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
                 get64(a[0])?
             };
             Ok((ParamTy::V128, format!(
-                "evalIntToFpVal {} {} {} {}", src64, dst64, unsigned, input
+                "evalIntToFpVal {src64} {dst64} {unsigned} {fbits} ({input})"
+            )))
+        }
+        PureOp::FmulElem { is64, index } => {
+            let a = expect_args(op, args, 2)?;
+            Ok((ParamTy::V128, format!(
+                "(evalFmulElem {} {}#3 {} {}).1", is64, index, get128(a[0])?, get128(a[1])?
             )))
         }
         PureOp::FpDataProc1 { ftype, opcode } => {

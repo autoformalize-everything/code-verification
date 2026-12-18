@@ -781,12 +781,21 @@ impl FnLiftState {
                     rn,
                     rd,
                 } => self.lift_fp_data_proc2(ftype, rm, opcode, rn, rd),
+                Instr::GprFixedToFp { src64, dst64, unsigned, fbits, rn, rd } =>
+                    self.lift_gpr_to_fp(lay, src64, dst64, unsigned, fbits, rn, rd),
+                Instr::FmulElemScalar { is64, index, rm, rn, rd } => {
+                    let vn = self.read_vreg(rn)?;
+                    let vm = self.read_vreg(rm)?;
+                    let res = self.emit2(PureOp::FmulElem { is64, index }, vn, vm);
+                    self.write_vreg(rd, res)
+                }
                 Instr::SimdIntToFpScalar {
                     unsigned,
+                    fbits,
                     is64,
                     rn,
                     rd,
-                } => self.lift_simd_int_to_fp_scalar(unsigned, is64, rn, rd),
+                } => self.lift_simd_int_to_fp_scalar(unsigned, is64, fbits, rn, rd),
                 Instr::SimdImmShift {
                     q,
                     op,

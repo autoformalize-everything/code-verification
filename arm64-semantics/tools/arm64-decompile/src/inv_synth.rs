@@ -1539,6 +1539,7 @@ fn eval_pure_op(op: &PureOp, args: &[usize], env: &[Val], mem: &FlatMem) -> Resu
             Ok(Val::V128(vd | hi))
         }
         PureOp::IntToFp { .. }
+        | PureOp::FmulElem { .. }
         | PureOp::FpDataProc1 { .. }
         | PureOp::FpDataProc2 { .. }
         | PureOp::SimdThreeSame { .. }

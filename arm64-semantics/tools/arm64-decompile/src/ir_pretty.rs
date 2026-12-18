@@ -1333,13 +1333,16 @@ fn format_pure_op_rhs(
         PureOp::FmovSFrom32 => format!("fmov_s_w({})", g(0)),
         PureOp::Fmov64FromHiD => format!("fmov_x_hi_d({})", g(0)),
         PureOp::FmovHiDFrom64 => format!("fmov_hi_d_x({}, {})", g(0), g(1)),
-        PureOp::IntToFp { src_vec, src64, dst64, unsigned } => format!(
-            "{}_to_f{}({}i{}; {})",
+        PureOp::IntToFp { src_vec, src64, dst64, unsigned, fbits } => format!(
+            "{}_to_f{}({}i{},fbits={fbits}; {})",
             if unsigned { "u" } else { "i" },
             if dst64 { 64 } else { 32 },
             if src_vec { "v." } else { "" },
             if src64 { 64 } else { 32 },
             g(0)
+        ),
+        PureOp::FmulElem { is64, index } => format!(
+            "fmul.{}({}, {}[{index}])", if is64 { "d" } else { "s" }, g(0), g(1)
         ),
         PureOp::FpDataProc1 { ftype, opcode } => {
             format!("fp1(t={},op={}; {})", ftype, opcode, g(0))

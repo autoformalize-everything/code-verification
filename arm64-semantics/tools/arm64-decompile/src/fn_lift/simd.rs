@@ -863,42 +863,42 @@ impl FnLiftState {
                 dst64,
                 unsigned,
             }) => {
-                let src = Reg::from_zr(rn as u32);
-                let rn_id = if src64 {
-                    self.read_reg64(lay, src)?
-                } else {
-                    self.read_reg32(lay, src)?
-                };
-                let res = self.emit1(
-                    PureOp::IntToFp {
-                        src_vec: false,
-                        src64,
-                        dst64,
-                        unsigned,
-                    },
-                    rn_id,
-                );
-                self.write_vreg(rd, res)
+                self.lift_gpr_to_fp(lay, src64, dst64, unsigned, 0, rn, rd)
             }
             None => bail!("unsupported fmovGprVec"),
         }
+    }
+
+    pub(super) fn lift_gpr_to_fp(
+        &mut self,
+        lay: &FrameLayout,
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+        fbits: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        let src = Reg::from_zr(rn as u32);
+        let id = if src64 { self.read_reg64(lay, src)? } else { self.read_reg32(lay, src)? };
+        let res = self.emit1(
+            PureOp::IntToFp { src_vec: false, src64, dst64, unsigned, fbits },
+            id,
+        );
+        self.write_vreg(rd, res)
     }
 
     pub(super) fn lift_simd_int_to_fp_scalar(
         &mut self,
         unsigned: bool,
         is64: bool,
+        fbits: u8,
         rn: u8,
         rd: u8,
     ) -> Result<()> {
         let vn = self.read_vreg(rn)?;
         let res = self.emit1(
-            PureOp::IntToFp {
-                src_vec: true,
-                src64: is64,
-                dst64: is64,
-                unsigned,
-            },
+            PureOp::IntToFp { src_vec: true, src64: is64, dst64: is64, unsigned, fbits },
             vn,
         );
         self.write_vreg(rd, res)

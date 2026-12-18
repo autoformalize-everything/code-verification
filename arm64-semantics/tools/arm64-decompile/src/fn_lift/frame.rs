@@ -281,7 +281,8 @@ pub fn infer_frame_layout_with_dwarf(
                             Instr::FmovGprVec { opcode, rd, .. } if opcode == 0b110 => {
                                 st.clobber_gpr(Reg::from_zr(rd as u32));
                             }
-                            Instr::FmovGprVec { opcode, rd, .. } if opcode == 0b111 => {
+                            Instr::FmovGprVec { opcode: 2 | 3 | 7, rd, .. }
+                            | Instr::GprFixedToFp { rd, .. } => {
                                 st.clobber_vreg(rd);
                             }
                             Instr::SimdInsDup {
@@ -299,7 +300,11 @@ pub fn infer_frame_layout_with_dwarf(
                                     st.clobber_vreg(rd);
                                 }
                             },
-                            Instr::SimdImmShift { rd, .. }
+                            Instr::FpDataProc1 { rd, .. }
+                            | Instr::FpDataProc2 { rd, .. }
+                            | Instr::FmulElemScalar { rd, .. }
+                            | Instr::SimdIntToFpScalar { rd, .. }
+                            | Instr::SimdImmShift { rd, .. }
                             | Instr::SimdThreeSame { rd, .. }
                             | Instr::SimdTwoRegMisc { rd, .. }
                             | Instr::SimdAcrossLanes { rd, .. }
@@ -1016,9 +1021,9 @@ pub fn infer_frame_layout_with_dwarf(
                         };
                         match other {
                             Instr::Adr { rd, .. }
-                            | Instr::AddSubImm { rd, .. }
                             | Instr::MoveWide { rd, .. } => st.clobber_gpr(rd),
-                            Instr::DataProc1 { rd, rn, .. }
+                            Instr::AddSubImm { rd, rn, .. }
+                            | Instr::DataProc1 { rd, rn, .. }
                             | Instr::Bitfield { rd, rn, .. } => {
                                 if let Some(off) = read_sp_sym(st.sp_off, &st.gpr_sp, rn) {
                                     escaped_entry_offs.insert(off);
@@ -1079,7 +1084,8 @@ pub fn infer_frame_layout_with_dwarf(
                             Instr::FmovGprVec { opcode, rd, .. } if opcode == 0b110 => {
                                 st.clobber_gpr(Reg::from_zr(rd as u32));
                             }
-                            Instr::FmovGprVec { opcode, rn, rd, .. } if opcode == 0b111 => {
+                            Instr::FmovGprVec { opcode: 2 | 3 | 7, rn, rd, .. }
+                            | Instr::GprFixedToFp { rn, rd, .. } => {
                                 if let Some(off) =
                                     read_sp_sym(st.sp_off, &st.gpr_sp, Reg::from_zr(rn as u32))
                                 {
@@ -1110,7 +1116,11 @@ pub fn infer_frame_layout_with_dwarf(
                                     st.clobber_vreg(rd);
                                 }
                             },
-                            Instr::SimdImmShift { rd, .. }
+                            Instr::FpDataProc1 { rd, .. }
+                            | Instr::FpDataProc2 { rd, .. }
+                            | Instr::FmulElemScalar { rd, .. }
+                            | Instr::SimdIntToFpScalar { rd, .. }
+                            | Instr::SimdImmShift { rd, .. }
                             | Instr::SimdThreeSame { rd, .. }
                             | Instr::SimdTwoRegMisc { rd, .. }
                             | Instr::SimdAcrossLanes { rd, .. }

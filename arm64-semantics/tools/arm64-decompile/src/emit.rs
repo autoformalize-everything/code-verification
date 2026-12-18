@@ -654,15 +654,30 @@ fn fmt_instr(inst: Instr) -> String {
             ".fpDataProc2 {}#2 {}#5 {}#4 {}#5 {}#5",
             ftype, rm, opcode, rn, rd
         ),
+        Instr::GprFixedToFp { src64, dst64, unsigned, fbits, rn, rd } => format!(
+            ".fpFixedConv {} {}#2 0#2 {}#3 {}#6 {}#5 {}#5",
+            src64, dst64 as u8, 2 + unsigned as u8, 64 - fbits, rn, rd
+        ),
+        Instr::FmulElemScalar { is64, index, rm, rn, rd } => format!(
+            ".simdElem (.fp true true .fmul .{} {}#3 {}#5 {}#5 {}#5)",
+            if is64 { "d" } else { "s" }, index, rm, rn, rd
+        ),
+        Instr::SimdIntToFpScalar { unsigned, is64, fbits: 0, rn, rd } => format!(
+            ".simdIntToFpScalar {} {} {}#5 {}#5", unsigned, is64, rn, rd
+        ),
         Instr::SimdIntToFpScalar {
             unsigned,
+            fbits,
             is64,
             rn,
             rd,
-        } => format!(
-            ".simdIntToFpScalar {} {} {}#5 {}#5",
-            unsigned, is64, rn, rd
-        ),
+        } => {
+            let imm = (if is64 { 128 } else { 64 }) - fbits;
+            format!(
+                ".simdScalar (.shiftImm {} {}#4 {}#3 28#5 {}#5 {}#5)",
+                unsigned, imm >> 3, imm & 7, rn, rd
+            )
+        }
         Instr::SimdImmShift {
             q,
             op,
@@ -1032,7 +1047,9 @@ pub(crate) fn fmt_pure_op(op: &PureOp) -> String {
             src64,
             dst64,
             unsigned,
-        } => format!("(.intToFp {} {} {} {})", src_vec, src64, dst64, unsigned),
+            fbits,
+        } => format!("(.intToFp {src_vec} {src64} {dst64} {unsigned} {fbits})"),
+        PureOp::FmulElem { is64, index } => format!("(.fmulElem {is64} {index}#3)"),
         PureOp::FpDataProc1 { ftype, opcode } => {
             format!("(.fpDataProc1 {}#2 {}#6)", ftype, opcode)
         }

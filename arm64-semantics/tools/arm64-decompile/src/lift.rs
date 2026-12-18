@@ -136,6 +136,11 @@ pub enum PureOp {
         src64: bool,
         dst64: bool,
         unsigned: bool,
+        fbits: u8,
+    },
+    FmulElem {
+        is64: bool,
+        index: u8,
     },
     FpDataProc1 {
         ftype: u8,

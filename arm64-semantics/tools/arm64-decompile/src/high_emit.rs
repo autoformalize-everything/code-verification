@@ -3222,6 +3222,7 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
             src64,
             dst64,
             unsigned,
+            fbits,
         } => {
             let a = expect_args(op, args, 1)?;
             let input = if src_vec {
@@ -3231,7 +3232,17 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
             };
             (
                 ParamTy::V128,
-                format!("evalIntToFpVal {} {} {} {}", src64, dst64, unsigned, input),
+                format!("evalIntToFpVal {src64} {dst64} {unsigned} {fbits} ({input})"),
+                false,
+                ValOrigin::Other,
+                None,
+            )
+        }
+        PureOp::FmulElem { is64, index } => {
+            let a = expect_args(op, args, 2)?;
+            (
+                ParamTy::V128,
+                format!("(evalFmulElem {} {}#3 {} {}).1", is64, index, g128(a[0])?, g128(a[1])?),
                 false,
                 ValOrigin::Other,
                 None,

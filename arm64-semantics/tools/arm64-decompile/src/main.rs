@@ -9706,6 +9706,7 @@ entry:
                 decode::Instr::SimdIntToFpScalar {
                     unsigned: u,
                     is64: i,
+                    fbits: 0,
                     rn: 0,
                     rd: 0,
                 } if u == unsigned && i == is64
@@ -9811,6 +9812,59 @@ entry:
         let half_hints = fn_lift::compute_fn_hints(&half_mach, half_layout, &[0], &[]).unwrap();
         let err = fn_lift::lift_fn(&half_mach, &half_hints).unwrap_err();
         assert!(format!("{err:#}").contains("unsupported fpDataProc2"));
+    }
+
+    #[test]
+    fn low_stack_word_infers_alloca_and_zero_extends_result() {
+        use lift::{Op::Pure, PureOp::*};
+        // add w0, wsp, #1 / add w0, w1, #1 / scvtf s0, w1 / ucvtf s0, w1, #1
+        for (word, fp) in [(0x1100_07e0, false), (0x1100_0420, false),
+                           (0x1e22_0020, true), (0x1e03_fc20, true)] {
+            let mut words = vec![0xd100_43ff, 0x9100_03e1, word]; // sub sp, sp, #16; mov x1, sp
+            if !fp {
+                words.push(0x9100_0400); // add x0, x0, #1
+            }
+            words.extend([0x9100_43ff, 0xd65f_03c0]);
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert_eq!(layout.alloca_sizes(), [16]);
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], if fp { &[] } else { &[0] }).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let ops = &ir.blocks[0].ops;
+            assert_eq!(ops[..2], [Pure(AllocaAddr(0, 0), vec![]), Pure(Trunc64to32, vec![0])]);
+            if !fp {
+                assert_eq!(ops[2..], [
+                    Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]),
+                    Pure(Zext32to64, vec![0]), Pure(Const64(1), vec![]), Pure(Add64, vec![1, 0]),
+                ]);
+            }
+        }
+    }
+
+    #[test]
+    fn saved_d_is_clobbered_before_spilling_computed_fp_value() {
+        let words = [
+            0xd100_43ff, // sub sp, sp, #16
+            0xfd00_07e8, // str d8, [sp, #8]
+            0x1e61_2808, // fadd d8, d0, d1
+            0xfd00_03e8, // str d8, [sp]
+            0xfd40_03e0, // ldr d0, [sp]
+            0xfd40_07e8, // ldr d8, [sp, #8]
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let mut mach = fn_lift::build_fn_mach_cfg(
+            &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+        ).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        assert_eq!(layout.num_slots(), 1);
+        let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+            &mut mach, layout, &[], &[0, 1], &[], &[0],
+        ).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        assert!(ir.blocks[0].ops.iter().any(|op| matches!(op, lift::Op::StoreD { .. })));
     }
 
     #[test]

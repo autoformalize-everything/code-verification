@@ -484,8 +484,24 @@ pub enum Instr {
         rn: u8,
         rd: u8,
     },
+    GprFixedToFp {
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+        fbits: u8,
+        rn: u8,
+        rd: u8,
+    },
+    FmulElemScalar {
+        is64: bool,
+        index: u8,
+        rm: u8,
+        rn: u8,
+        rd: u8,
+    },
     SimdIntToFpScalar {
         unsigned: bool,
+        fbits: u8,
         is64: bool,
         rn: u8,
         rd: u8,
@@ -1768,7 +1784,42 @@ pub fn decode_leaf_word(w: u32, off: usize) -> Result<Instr> {
     if (w & 0xdfbf_fc00) == 0x5e21_d800 {
         return Ok(Instr::SimdIntToFpScalar {
             unsigned: bit(w, 29),
+            fbits: 0,
             is64: bit(w, 22),
+            rn: bits(w, 5, 5) as u8,
+            rd: bits(w, 0, 5) as u8,
+        });
+    }
+    // Scalar SCVTF / UCVTF with a fixed-point source. W has at most 32 fractional bits.
+    if (w & 0x7fbe_0000) == 0x1e02_0000 && (sf || bit(w, 15)) {
+        return Ok(Instr::GprFixedToFp {
+            src64: sf,
+            dst64: bit(w, 22),
+            unsigned: bit(w, 16),
+            fbits: 64 - bits(w, 10, 6) as u8,
+            rn: bits(w, 5, 5) as u8,
+            rd: bits(w, 0, 5) as u8,
+        });
+    }
+    if (w & 0xdf80_fc00) == 0x5f00_e400 && bits(w, 19, 4) >= 4 {
+        let is64 = bit(w, 22);
+        let imm = bits(w, 16, 7) as u8;
+        return Ok(Instr::SimdIntToFpScalar {
+            unsigned: bit(w, 29),
+            is64,
+            fbits: (if is64 { 128 } else { 64 }) - imm,
+            rn: bits(w, 5, 5) as u8,
+            rd: bits(w, 0, 5) as u8,
+        });
+    }
+    // Scalar FMUL by element. S indexes with H:L, D with H alone and requires L = 0.
+    if (w & 0xff80_f400) == 0x5f80_9000 && !(bit(w, 22) && bit(w, 21)) {
+        let is64 = bit(w, 22);
+        let h = bit(w, 11) as u8;
+        return Ok(Instr::FmulElemScalar {
+            is64,
+            index: if is64 { h } else { 2 * h + bit(w, 21) as u8 },
+            rm: bits(w, 16, 5) as u8,
             rn: bits(w, 5, 5) as u8,
             rd: bits(w, 0, 5) as u8,
         });

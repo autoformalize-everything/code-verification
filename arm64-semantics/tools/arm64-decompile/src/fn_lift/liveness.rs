@@ -449,6 +449,13 @@ pub(crate) fn simd_vreg_effects(mi: &FnMachInst) -> SimdVregEffects {
             }
             None => {}
         },
+        Instr::GprFixedToFp { rd, .. } => eff.writes.push((rd, 0xffff)),
+        Instr::FmulElemScalar { is64, index, rm, rn, rd } => {
+            let (mask, bytes) = if is64 { (0xff, 8) } else { (0xf, 4) };
+            eff.reads.push((rn, mask));
+            eff.reads.push((rm, mask << (bytes * index)));
+            eff.writes.push((rd, 0xffff));
+        }
         Instr::FpDataProc1 { ftype, rn, rd, .. } => {
             eff.reads.push((rn, if ftype == 1 { 0x00ff } else { 0x000f }));
             eff.writes.push((rd, 0xffff));
@@ -1523,4 +1530,71 @@ fn compute_fn_hints_once(
         },
         call_masks,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn scalar_fixed_point_and_indexed_multiply() {
+        use crate::{decode, fn_lift, lift};
+        use crate::lift::{Op::Pure, PureOp};
+
+        let check = |word: u32, gprs: &[u8], vregs: &[u8], expected: Vec<lift::Op>| {
+            let mut mach = fn_lift::build_fn_mach_cfg(
+                &[word, 0xd65f_03c0].map(u32::to_le_bytes).concat(),
+                &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, gprs, vregs, &[], &[0],
+            ).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, expected, "word {word:#010x}");
+            fn_lift::simd_vreg_effects(&mach.blocks[0].insts[0])
+        };
+
+        for unsigned in [false, true] {
+            for src64 in [false, true] {
+                let width = if src64 { 64 } else { 32 };
+                for fbits in [1, 8, width] {
+                    for dst64 in [false, true] {
+                        let word = 0x1e02_0000 | ((src64 as u32) << 31) | ((dst64 as u32) << 22)
+                            | ((unsigned as u32) << 16) | (u32::from(64 - fbits) << 10);
+                        let mut ops = Vec::new();
+                        if !src64 {
+                            ops.push(Pure(PureOp::Trunc64to32, vec![0]));
+                        }
+                        ops.push(Pure(PureOp::IntToFp {
+                            src_vec: false, src64, dst64, unsigned, fbits,
+                        }, vec![0]));
+                        check(word, &[0], &[], ops);
+                    }
+                    let word = 0x5f00_e400 | ((unsigned as u32) << 29)
+                        | (u32::from(2 * width - fbits) << 16);
+                    check(word, &[], &[0], vec![Pure(PureOp::IntToFp {
+                        src_vec: true, src64, dst64: src64, unsigned, fbits,
+                    }, vec![0])]);
+                }
+            }
+        }
+        // fmul s0, s0, v1.s[i] / fmul d0, d0, v1.d[i]
+        for (word, is64, index, mask) in [
+            (0x5f81_9000, false, 0, 0x000f),
+            (0x5fa1_9000, false, 1, 0x00f0),
+            (0x5f81_9800, false, 2, 0x0f00),
+            (0x5fa1_9800, false, 3, 0xf000),
+            (0x5fc1_9000, true, 0, 0x00ff),
+            (0x5fc1_9800, true, 1, 0xff00),
+        ] {
+            let effects = check(word, &[], &[0, 1], vec![
+                Pure(PureOp::FmulElem { is64, index }, vec![1, 0]),
+            ]);
+            assert_eq!(effects.reads, [(0, if is64 { 0xff } else { 0xf }), (1, mask)]);
+            assert_eq!(effects.writes, [(0, 0xffff)]);
+        }
+        // W scale out of range, SIMD half precision, and reserved D index bit.
+        for word in [0x1e02_7c00, 0x5f18_e400, 0x5fe1_9000] {
+            assert!(decode::decode_leaf_word(word, 0).is_err());
+        }
+    }
 }
