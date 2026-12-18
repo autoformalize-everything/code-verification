@@ -1,0 +1,192 @@
+/-
+Copyright 2026 Google LLC
+
+All code is licensed under the Apache License, Version 2.0 (the "Apache 2.0"); you may not use this file except in compliance with the Apache 2.0 license. You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
+limitations under the License.
+-/
+
+module
+
+import ProofLib.VDec.Extract.Pure
+import ProofLib.VDec.Lift.FnCert
+import ProofLib.VDec.V2.Tactics
+
+/-! Kernel-checked scalar FP and stack-address fixtures for the V2 lifter. -/
+
+set_option autoImplicit false
+
+namespace VDec.Testing.ScalarFp
+
+open Arm64 Arm64.Process AtomSep AtomSep.IPM AtomSep.ObjLink
+open VDec.IR VDec.Lift VDec.V2
+
+private def inputs (args : List (Loc × Ty)) : FnBlockInHint :=
+  { spOff := 0, ssaLocs := args
+    symLocs := CalleeReg.all.map fun c => (.gpr c.toIdx, .savedCallee c) }
+
+/-- Check the actual words against an independently specified LowIR block. -/
+private def certifies (words : List (BitVec 32)) (hints : FnHints) (ops : List Op) : Bool :=
+  let atom : CodeAtom :=
+    { id := { unit := "scalar_fp_test", idx := 0 }, debugName := ".text.fixture"
+      bytes := (words ++ [0xd65f03c0#32]).flatMap AsmCore.leBytes32, relocs := [] }
+  match words.mapM Arm64.decode with
+  | none => false
+  | some insts =>
+    let cfg : FnMachCFG :=
+      { entry := 0
+        blocks := [{ startOff := 0, insts := insts.map (fun i => { inst := i })
+                     term := some { inst := .ret (.gpr 30#5) } }] }
+    let params := hints.blockIns.head!.ssaLocs.map Prod.snd
+    let fn : IRFn :=
+      { entry := 0, params, retTys := retTysOfHints hints, allocas := hints.layout.allocaSizes
+        blocks := [{ params, ops, term := .ret [0] }] }
+    checkFnDecompiled atom cfg hints fn
+
+private def fpHints (args : List (Loc × Ty)) : FnHints :=
+  { layout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
+    blockIns := [inputs args], retVRegs := [0#5] }
+
+private def vecHints := fpHints [(.vreg 0#5, .v128), (.vreg 1#5, .v128)]
+
+-- Both W and X sources, both signs and both destination widths. Check the W
+-- truncation and the scale separately from the FP operation itself.
+private def gprConv (word : BitVec 32) (src64 dst64 unsigned : Bool) (fbits : Nat) : Bool :=
+  let pre := if src64 then [] else [Op.pure .trunc64to32 [0]]
+  certifies [word] (fpHints [(.gpr 0#5, .i64)])
+    (pre ++ [.pure (.intToFp false src64 dst64 unsigned fbits) [0]])
+
+private theorem gpr_conversions :
+    (gprConv 0x1e220000#32 false false false 0 &&
+     gprConv 0x1e230000#32 false false true 0 &&
+     gprConv 0x1e620000#32 false true false 0 &&
+     gprConv 0x1e630000#32 false true true 0 &&
+     gprConv 0x9e220000#32 true false false 0 &&
+     gprConv 0x9e230000#32 true false true 0 &&
+     gprConv 0x9e620000#32 true true false 0 &&
+     gprConv 0x9e630000#32 true true true 0) = true := by decide +kernel
+
+private theorem fixed_conversions :
+    (gprConv 0x1e02fc00#32 false false false 1 &&
+     gprConv 0x1e038000#32 false false true 32 &&
+     gprConv 0x1e428000#32 false true false 32 &&
+     gprConv 0x1e43e000#32 false true true 8 &&
+     gprConv 0x9e020000#32 true false false 64 &&
+     gprConv 0x9e03fc00#32 true false true 1 &&
+     gprConv 0x9e42e000#32 true true false 8 &&
+     gprConv 0x9e430000#32 true true true 64) = true := by decide +kernel
+
+private def vecConv (word : BitVec 32) (is64 unsigned : Bool) (fbits : Nat) : Bool :=
+  certifies [word] vecHints [.pure (.intToFp true is64 is64 unsigned fbits) [0]]
+
+private theorem vector_conversions :
+    (vecConv 0x5e21d820#32 false false 0 && vecConv 0x7e21d820#32 false true 0 &&
+     vecConv 0x5e61d820#32 true false 0 && vecConv 0x7e61d820#32 true true 0 &&
+     vecConv 0x5f3fe420#32 false false 1 && vecConv 0x7f20e420#32 false true 32 &&
+     vecConv 0x5f40e420#32 true false 64 && vecConv 0x7f78e420#32 true true 8) = true := by
+  decide +kernel
+
+private def mulLane (word : BitVec 32) (is64 : Bool) (lane : BitVec 3) : Bool :=
+  certifies [word] vecHints [.pure (.fmulElem is64 lane) [1, 0]]
+
+private theorem indexed_multiply :
+    (mulLane 0x5f819000#32 false 0#3 && mulLane 0x5fa19000#32 false 1#3 &&
+     mulLane 0x5f819800#32 false 2#3 && mulLane 0x5fa19800#32 false 3#3 &&
+     mulLane 0x5fc19000#32 true 0#3 && mulLane 0x5fc19800#32 true 1#3) = true := by
+  decide +kernel
+
+private def unary (ftype : BitVec 2) (op : BitVec 6) : Bool :=
+  let word := 0x1e204020#32 ||| (ftype.zeroExtend 32 <<< 22) ||| (op.zeroExtend 32 <<< 15)
+  certifies [word] vecHints [.pure (.fpDataProc1 ftype op) [0]]
+
+private theorem unary_fp :
+    (unary 0#2 5#6 && unary 1#2 4#6 &&
+     [0#6, 1#6, 2#6, 3#6, 8#6, 9#6, 10#6, 11#6, 12#6, 14#6, 15#6].all
+       (fun op => unary 0#2 op && unary 1#2 op)) = true := by decide +kernel
+
+private def binary (ftype : BitVec 2) (op : BitVec 4) : Bool :=
+  let word := 0x1e210800#32 ||| (ftype.zeroExtend 32 <<< 22) ||| (op.zeroExtend 32 <<< 12)
+  certifies [word] vecHints [.pure (.fpDataProc2 ftype op) [1, 0]]
+
+private theorem binary_fp :
+    (List.range 9).all (fun op =>
+      binary 0#2 (BitVec.ofNat 4 op) && binary 1#2 (BitVec.ofNat 4 op)) = true := by
+  decide +kernel
+
+private theorem reject_half :
+    (List.range 4).all (fun op =>
+      match Arm64.decode (0x1ee10800#32 ||| (BitVec.ofNat 32 op <<< 12)) with
+      | none => false
+      | some inst =>
+        let cfg : FnMachCFG :=
+          { entry := 0
+            blocks := [{ startOff := 0, insts := [{ inst }]
+                         term := some { inst := .ret (.gpr 30#5) } }] }
+        (liftFn cfg vecHints).isNone) = true := by decide +kernel
+
+-- Save d8, compute a new d8, spill and reload the result via [sp], then restore d8.
+private theorem spill_and_restore :
+    certifies [0xd10043ff#32, 0xfd0007e8#32, 0x1e612808#32, 0xfd0003e8#32,
+               0xfd4003e0#32, 0xfd4007e8#32, 0x910043ff#32]
+      { vecHints with layout := { frameSize := 16, maxCalleeStack := 0,
+                                  regions := [.alloca 0 0 8, .slot 0 8 8] } }
+      [.pure (.fpDataProc2 1#2 2#4) [1, 0], .pure (.allocaAddr 0 0) [],
+       .storeD 0 1, .pure (.allocaAddr 0 0) [], .loadD 0] = true := by decide +kernel
+
+private def stackHints (args : List (Loc × Ty)) : FnHints :=
+  { layout := { frameSize := 16, maxCalleeStack := 0, regions := [.alloca 0 0 16] }
+    blockIns := [inputs args], retRegs := [(.gpr 0#5, .i64)] }
+
+-- A low-word load from the private d8 save leaves the slot available for restoration.
+private theorem saved_d_low_word :
+    certifies [0xd10043ff#32, 0xfd0003e8#32, 0xb94003e0#32, 0xfd4003e8#32, 0x910043ff#32]
+      { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
+                                       regions := [.slot 0 0 8, .pad 8 8] } }
+      [.undef64, .pure .trunc64to32 [0], .pure .zext32to64 [0]] = true := by decide +kernel
+
+-- sub sp, sp, #16; add w0, wsp, #1; add x0, x0, #1; add sp, sp, #16
+private theorem wsp_low_word :
+    certifies [0xd10043ff#32, 0x110007e0#32, 0x91000400#32, 0x910043ff#32] (stackHints [])
+      [.pure (.allocaAddr 0 0) [], .pure .trunc64to32 [0], .pure (.const32 1#32) [],
+       .pure .add32 [1, 0], .pure .zext32to64 [0], .pure (.const64 1#64) [],
+       .pure .add64 [1, 0]] = true := by decide +kernel
+
+-- mov x1, sp; eor w0, w1, w0; add x0, x0, #1 inside the same frame.
+private theorem stack_xor :
+    certifies [0xd10043ff#32, 0x910003e1#32, 0x4a000020#32, 0x91000400#32, 0x910043ff#32]
+      (stackHints [(.gpr 0#5, .i64)])
+      [.pure (.allocaAddr 0 0) [], .pure .trunc64to32 [0], .pure .trunc64to32 [2],
+       .pure .xor32 [1, 0], .pure .zext32to64 [0], .pure (.const64 1#64) [],
+       .pure .add64 [1, 0]] = true := by decide +kernel
+
+-- Exercise the same fast proof path as --emit-pure. The first conversion
+-- widens an i32 payload and the second takes the low word of a SIMD value.
+open VDec.Extract in
+private theorem extract_conversions (symAddr : SymId → BitVec 64) (x : BitVec 64) :
+    (evalPureOps symAddr []
+      [.pure .trunc64to32 [0], .pure (.intToFp false false false false 0) [0],
+       .pure (.intToFp true false false true 8) [0], .pure .fmov32FromS [0],
+       .pure .zext32to64 [0]] [.i64 x]).bind (fun env => some (envGetList env [0])) =
+    some [.i64 (let w := x.truncate 32
+                let s := evalIntToFpVal false false false 0 (w.zeroExtend 64)
+                let t := evalIntToFpVal false false true 8 (s.truncate 64)
+                (t.truncate 32).zeroExtend 64)] := by
+  ir_pure_blk_ops
+  ir_pure_blk_ret
+
+private theorem fp_steps (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
+    (ab : AllocaId → BitVec 64) (x : BitVec 64) (y : BitVec 128) :
+    emp ⊢ VDec.V2.wpOps onExit cfg ab
+      [.pure (.intToFp false true false true 8) [0], .pure (.fpDataProc1 0#2 5#6) [0],
+       .pure (.fmulElem true 1#3) [0, 3], .pure (.fpDataProc2 1#2 1#4) [0, 1]]
+      [.i64 x, .v128 y] (fun env =>
+        let d := evalFpDataProc1Val 0#2 5#6 (evalIntToFpVal true false true 8 x)
+        ⌜env.head? = some (.v128 (evalFpDataProc2Val 1#2 1#4 (evalFmulElem true 1#3 d y).1 d))⌝) := by
+  ipm enter
+  wp_step
+  wp_steps
+  ipm goal pure
+  rfl
+
+end VDec.Testing.ScalarFp
