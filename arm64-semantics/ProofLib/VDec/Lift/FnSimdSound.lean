@@ -1679,12 +1679,12 @@ theorem liftFnInst_fmovGprVec_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           · rename_i _ _ _ _ hc
             simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
             obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := hc
-            cases hr : st.readReg32 (Reg.fromZRBits rn) with
+            cases hr : st.readReg32 lay (Reg.fromZRBits rn) with
             | none => simp [hr] at hlift
             | some p1 =>
               rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hlift
               obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-              have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+              have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
               have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .fmovSFrom32 rnId
               have pr := pr1.bind pr2
               obtain ⟨env2, hrel2, hpres2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hvr2, hvrval2⟩⟩, hwp2⟩ :=
@@ -1875,12 +1875,12 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
   · rename_i hc
     simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
     obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := hc
-    cases hr : st.readReg32 (Reg.fromZRBits rn) with
+    cases hr : st.readReg32 lay (Reg.fromZRBits rn) with
     | none => simp [hr] at hlift
     | some p1 =>
       rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hlift
       obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .dup8b rnId
       have pr := pr1.bind pr2
       obtain ⟨env2, hrel2, hpres2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hvr2, hvrval2⟩⟩, hwp2⟩ :=

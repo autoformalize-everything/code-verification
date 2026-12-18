@@ -822,7 +822,7 @@ impl FnLiftState {
                 self.write_vreg(rd, res)
             }
             Some(FmovGprVecKind::ToSFromGpr32) => {
-                let rn_id = self.read_reg32(Reg::from_zr(rn as u32))?;
+                let rn_id = self.read_reg32(lay, Reg::from_zr(rn as u32))?;
                 let res = self.emit1(PureOp::FmovSFrom32, rn_id);
                 self.write_vreg(rd, res)
             }
@@ -898,7 +898,7 @@ impl FnLiftState {
         rd: u8,
     ) -> Result<()> {
         if !q && !op && imm5 == 1 && imm4 == 1 {
-            let rn_id = self.read_reg32(Reg::from_zr(rn as u32))?;
+            let rn_id = self.read_reg32(lay, Reg::from_zr(rn as u32))?;
             let res = self.emit1(PureOp::Dup8b, rn_id);
             return self.write_vreg(rd, res);
         }

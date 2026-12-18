@@ -559,11 +559,15 @@ end
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       some (st.pushOp .undef64)
 
-/-- Materialize a `SymVal` into a 32-bit SSA value (emitting `.undef64` + `.trunc64to32` for
-    non-SSA symbolic tokens such as untouched callee-saved registers and code targets). -/
-@[expose] def materialize32 (st : FnLiftState) : SymVal → Option (Nat × FnLiftState)
+/-- Materialize a `SymVal` into a 32-bit SSA value. Stack addresses are first materialized through
+    their escaped alloca and then truncated, preserving the architectural low-32-bit view. Other
+    non-SSA symbolic tokens use `.undef64` + `.trunc64to32` as before. -/
+@[expose] def materialize32 (lay : FrameLayout) (st : FnLiftState) : SymVal → Option (Nat × FnLiftState)
   | .ssa id .i32 => some (id, st)
   | .ssa id .i64 => some (st.emit1 .trunc64to32 id)
+  | .entrySp off => do
+      let (id64, st1) ← materializeEntrySp lay st off
+      some (st1.emit1 .trunc64to32 id64)
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       let (id64, st1) := st.pushOp .undef64
       some (st1.emit1 .trunc64to32 id64)
@@ -598,20 +602,20 @@ end
       else none
 
 /-- Read register `r` as a 32-bit SSA value. -/
-@[expose] def FnLiftState.readReg32 (st : FnLiftState) (r : Reg) : Option (Nat × FnLiftState) :=
+@[expose] def FnLiftState.readReg32 (lay : FrameLayout) (st : FnLiftState) (r : Reg) : Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const32 0#32))
   | .sp => none
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
-        | some sv => materialize32 st sv
+        | some sv => materialize32 lay st sv
         | none => none
       else none
 
 /-- Read register `r` as a 32-bit SSA value, materializing an undefined GPR (`none`) via
     `.undef64` + `.trunc64to32`. Used for uninitialized store-value padding. -/
-@[expose] def FnLiftState.readReg32OrUndef (st : FnLiftState) (r : Reg) :
+@[expose] def FnLiftState.readReg32OrUndef (lay : FrameLayout) (st : FnLiftState) (r : Reg) :
     Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const32 0#32))
@@ -619,7 +623,7 @@ end
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
-        | some sv => materialize32 st sv
+        | some sv => materialize32 lay st sv
         | none =>
             let (id64, st1) := st.pushOp .undef64
             some (st1.emit1 .trunc64to32 id64)
@@ -629,7 +633,7 @@ end
     Option (Nat × FnLiftState) :=
   match w with
   | .W64 => st.readReg64 lay r
-  | .W32 => st.readReg32 r
+  | .W32 => st.readReg32 lay r
 
 /-- Read symbolic value of register `r` (preserving `.entrySp` and `.savedCallee`!). -/
 @[expose] def FnLiftState.readRegSym (st : FnLiftState) (r : Reg) : Option SymVal :=

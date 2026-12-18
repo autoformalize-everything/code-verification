@@ -268,10 +268,14 @@ impl FnLiftState {
         }
     }
 
-    pub(super) fn materialize32(&mut self, sv: SymVal) -> Result<usize> {
+    pub(super) fn materialize32(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
         match sv {
             SymVal::Ssa(id, IrTy::I32) => Ok(id),
             SymVal::Ssa(id, IrTy::I64) => Ok(self.emit1(PureOp::Trunc64to32, id)),
+            SymVal::EntrySp(off) => {
+                let id64 = self.materialize_entry_sp(lay, off)?;
+                Ok(self.emit1(PureOp::Trunc64to32, id64))
+            }
             SymVal::SavedCallee(_)
             | SymVal::SavedD(_)
             | SymVal::SymPage { .. }
@@ -311,7 +315,7 @@ impl FnLiftState {
         }
     }
 
-    pub(super) fn read_reg32(&mut self, r: Reg) -> Result<usize> {
+    pub(super) fn read_reg32(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const32(0))),
             Reg::Sp => bail!("cannot read SP as 32-bit"),
@@ -319,18 +323,18 @@ impl FnLiftState {
                 let Some(sv) = self.gpr[idx as usize].clone() else {
                     bail!("register w{} is not defined", idx);
                 };
-                self.materialize32(sv)
+                self.materialize32(lay, sv)
             }
             _ => bail!("invalid GPR {:?}", r),
         }
     }
 
-    pub(super) fn read_reg32_or_undef(&mut self, r: Reg) -> Result<usize> {
+    pub(super) fn read_reg32_or_undef(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const32(0))),
             Reg::Sp => bail!("cannot read SP as 32-bit"),
             Reg::Gpr(idx) if idx < 31 => match self.gpr[idx as usize].clone() {
-                Some(sv) => self.materialize32(sv),
+                Some(sv) => self.materialize32(lay, sv),
                 None => {
                     let id64 = self.push_op(Op::Undef64);
                     Ok(self.emit1(PureOp::Trunc64to32, id64))
@@ -343,7 +347,7 @@ impl FnLiftState {
     pub(super) fn read_reg_w(&mut self, lay: &FrameLayout, w: RegWidth, r: Reg) -> Result<usize> {
         match w {
             RegWidth::W64 => self.read_reg64(lay, r),
-            RegWidth::W32 => self.read_reg32(r),
+            RegWidth::W32 => self.read_reg32(lay, r),
         }
     }
 

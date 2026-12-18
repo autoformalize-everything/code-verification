@@ -927,7 +927,7 @@ theorem liftFnInst_private_str32_sound {onExit : ProcessOutcome → Prop} {pl : 
     (haddr_eq : evalAddrModePure rb addr = (rb.readReg64 rn + imm, none))
     (hchk : checkFnMachInst atom off { inst := .str .W32 rt addr, reloc := .none } = true)
     (hres : resolveDirectPrivateSlot lay rn st imm 8 = some slotId)
-    (hr : st.readReg32 rt = some (id, st1))
+    (hr : st.readReg32 lay rt = some (id, st1))
     (hset : st1.setLoc (.slot slotId) (some (.ssa id .i32)) = some st')
     (hrev : st'.revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb atomBase)
@@ -941,7 +941,7 @@ theorem liftFnInst_private_str32_sound {onExit : ProcessOutcome → Prop} {pl : 
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   obtain ⟨hwr, _, _, _⟩ := fnSetLoc_meta hset
-  have pr := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+  have pr := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
   obtain ⟨env1, hrel1, hpres01, ⟨hid, hval⟩, hwp1⟩ :=
     fnPureRun_exec pr (hrev.symm.trans hwr).symm hrel hwp
   have hmono : ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗

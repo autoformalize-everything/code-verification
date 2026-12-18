@@ -495,7 +495,7 @@ theorem liftFnInst_moveWide_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
     dsimp only [evalPureInstr?, evalMoveWidePure, MachineRegs.writeReg, MachineRegs.writeReg32]
     rw [atomOff_add4]
   · -- W32, MOVK
-    cases hr : st.readReg32 rd with
+    cases hr : st.readReg32 lay rd with
     | none => simp [hr] at hlift
     | some p1 =>
       rcases p1 with ⟨oldId, st1⟩; simp only [hr, bind, Option.bind] at hlift
@@ -505,7 +505,7 @@ theorem liftFnInst_moveWide_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
       let p3 := p2.2.emit2 .and32 oldId p2.1
       let p4 := p3.2.emit0 (.const32 (shifted.truncate 32))
       let p5 := p4.2.emit2 .or32 p3.1 p4.1
-      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit0_run (pl := pl) lay callees rb0 st1 rb (.const32 mask32)
       have pr3 := fnEmit2_run (pl := pl) lay callees rb0 p2.2 rb .and32 oldId p2.1
       have pr4 := fnEmit0_run (pl := pl) lay callees rb0 p3.2 rb (.const32 (shifted.truncate 32))
@@ -680,12 +680,12 @@ private theorem liftFnInst_addSubImm_gen {onExit : ProcessOutcome → Prop} {pl 
         rw [atomOff_add4]
   | W32 =>
     dsimp only at hgl
-    cases hr : st.readReg32 rn with
+    cases hr : st.readReg32 lay rn with
     | none => simp [hr] at hgl
     | some p =>
       rcases p with ⟨vn, st1⟩; simp only [hr, bind, Option.bind] at hgl
       let imm32 : BitVec 32 := (imm12.zeroExtend 32) <<< (if shift12 then 12 else 0)
-      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit0_run (pl := pl) lay callees rb0 st1 rb (.const32 imm32)
       have pr12 := pr1.bind pr2
       let p2 := st1.emit0 (.const32 imm32)

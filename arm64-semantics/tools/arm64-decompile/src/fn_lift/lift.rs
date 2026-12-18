@@ -313,7 +313,7 @@ impl FnLiftState {
                         let addr_id = self.emit0(PureOp::SymAddr(*sym_id, *addend));
                         let val_id = match mw {
                             MemWidth::X64 => self.read_reg64(lay, rt)?,
-                            _ => self.read_reg32(rt)?,
+                            _ => self.read_reg32(lay, rt)?,
                         };
                         let d_addr = to_db(self.next_id, addr_id);
                         let d_val = to_db(self.next_id, val_id);
@@ -911,7 +911,7 @@ impl FnLiftState {
                         ),
                     },
                     (_, IrTy::I64) => self.materialize64(&hints.layout, sv)?,
-                    (_, IrTy::I32) => self.materialize32(sv)?,
+                    (_, IrTy::I32) => self.materialize32(&hints.layout, sv)?,
                     (_, IrTy::V128) => match sv {
                         SymVal::Ssa(id, IrTy::V128) => id,
                         other => bail!(

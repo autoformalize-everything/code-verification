@@ -247,11 +247,11 @@ theorem liftFnInst_addSubShift_sound {onExit : ProcessOutcome → Prop} {pl : Li
               dsimp only [evalPureInstr?, evalAddSubShiftPure, rbNext, awc, y]
               rw [atomOff_add4]
     | W32 =>
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hgl
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1, bind, Option.bind] at hgl
-        cases hr2 : st1.readReg32 rm with
+        cases hr2 : st1.readReg32 lay rm with
         | none => simp [hr2] at hgl
         | some p2 =>
           rcases p2 with ⟨vm0, st2⟩; simp only [hr2] at hgl
@@ -259,8 +259,8 @@ theorem liftFnInst_addSubShift_sound {onExit : ProcessOutcome → Prop} {pl : Li
           | none => simp [hsh] at hgl
           | some p3 =>
             rcases p3 with ⟨vm, st3⟩; simp only [hsh] at hgl
-            have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-            have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+            have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+            have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
             have pr3 := liftFnShiftImm_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hsh
             have pr123 := (pr1.bind pr2).bind pr3
             cases op
@@ -504,11 +504,11 @@ theorem liftFnInst_logicalImm_sound {onExit : ProcessOutcome → Prop} {pl : Lin
         dsimp only [evalPureInstr?, evalLogicalImmPure, rbNext, lg]
         rw [atomOff_add4]
   | W32 =>
-    cases hr : st.readReg32 rn with
+    cases hr : st.readReg32 lay rn with
     | none => simp [hr] at hlift
     | some p =>
       rcases p with ⟨vn, st1⟩; simp only [hr, bind, Option.bind] at hlift
-      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit0_run (pl := pl) lay callees rb0 st1 rb (.const32 (mask.truncate 32))
       have pr12 := pr1.bind pr2
       let p2 := st1.emit0 (.const32 (mask.truncate 32))
@@ -744,11 +744,11 @@ private theorem liftFnInst_logicalShift_gen {onExit : ProcessOutcome → Prop} {
             rw [atomOff_add4]
   | W32 =>
     dsimp only at hgl
-    cases hr1 : st.readReg32 rn with
+    cases hr1 : st.readReg32 lay rn with
     | none => simp [hr1] at hgl
     | some p1 =>
       rcases p1 with ⟨vn, st1⟩; simp only [hr1, bind, Option.bind] at hgl
-      cases hr2 : st1.readReg32 rm with
+      cases hr2 : st1.readReg32 lay rm with
       | none => simp [hr2] at hgl
       | some p2 =>
         rcases p2 with ⟨vm0, st2⟩; simp only [hr2] at hgl
@@ -756,8 +756,8 @@ private theorem liftFnInst_logicalShift_gen {onExit : ProcessOutcome → Prop} {
         | none => simp [hsh] at hgl
         | some p3 =>
           rcases p3 with ⟨vm, st3⟩; simp only [hsh] at hgl
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           have pr3 := liftFnShiftImm_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hsh
           have pr123 := (pr1.bind pr2).bind pr3
           cases op
@@ -961,16 +961,16 @@ theorem liftFnInst_condSelect_sound {onExit : ProcessOutcome → Prop} {pl : Lin
               (by simp [cselRes, evalPureOp, Val.as64, Val.asFlags, MachineRegs.readReg])
               (by dsimp only [evalPureInstr?, evalCondSelectPure, cselRes, MachineRegs.writeReg]; rw [atomOff_add4])
     | W32 =>
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hlift
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1] at hlift
-        cases hr2 : st1.readReg32 rm with
+        cases hr2 : st1.readReg32 lay rm with
         | none => simp [hr2] at hlift
         | some p2 =>
           rcases p2 with ⟨vm, st2⟩; simp only [hr2] at hlift
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           have pr12 := pr1.bind pr2
           have hcsel32 : ∀ (pop : PureOp) (res : BitVec 64),
               (st2.emit3 pop vn vm fId).2.writeGpr rd (.ssa (st2.emit3 pop vn vm fId).1 .i32) = some st' →
@@ -1081,11 +1081,11 @@ theorem liftFnInst_condCompareReg_sound {onExit : ProcessOutcome → Prop} {pl :
           rw [atomOff_add4]
           cases ConditionHolds cond rb.pstate <;> cases isSub <;> rfl
     | W32 =>
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hlift
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1] at hlift
-        cases hr2 : st1.readReg32 rm with
+        cases hr2 : st1.readReg32 lay rm with
         | none => simp [hr2] at hlift
         | some p2 =>
           rcases p2 with ⟨vm, st2⟩; simp only [hr2, Option.some.injEq] at hlift
@@ -1096,8 +1096,8 @@ theorem liftFnInst_condCompareReg_sound {onExit : ProcessOutcome → Prop} {pl :
               if isSub then subPState (rb.readReg32 rn) (rb.readReg32 rm)
               else addPState (rb.readReg32 rn) (rb.readReg32 rm)
             else PState.ofBits4 nzcv
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           have pr3 := fnEmit3_run (pl := pl) lay callees rb0 st2 rb pop vn vm fId
           have pr := (pr1.bind pr2).bind pr3
           obtain ⟨env3, hrel3, hpres3,
@@ -1191,7 +1191,7 @@ theorem liftFnInst_condCompareImm_sound {onExit : ProcessOutcome → Prop} {pl :
         rw [atomOff_add4]
         cases ConditionHolds cond rb.pstate <;> cases isSub <;> rfl
     | W32 =>
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hlift
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1, Option.some.injEq] at hlift
@@ -1203,7 +1203,7 @@ theorem liftFnInst_condCompareImm_sound {onExit : ProcessOutcome → Prop} {pl :
             if isSub then subPState (rb.readReg32 rn) (imm5.zeroExtend 32)
             else addPState (rb.readReg32 rn) (imm5.zeroExtend 32)
           else PState.ofBits4 nzcv
-        have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
+        have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
         have pr2 := fnEmit0_run (pl := pl) lay callees rb0 st1 rb (.const32 (imm5.zeroExtend 32))
         have pr3 := fnEmit3_run (pl := pl) lay callees rb0 p2.2 rb pop vn p2.1 fId
         have pr := (pr1.bind pr2).bind pr3
@@ -1389,16 +1389,16 @@ theorem liftFnInst_addSubCarry_sound {onExit : ProcessOutcome → Prop} {pl : Li
                  rfl)
     | W32 =>
       dsimp only [FnLiftState.readRegW] at hlift
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hlift
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1] at hlift
-        cases hr2 : st1.readReg32 rm with
+        cases hr2 : st1.readReg32 lay rm with
         | none => simp [hr2] at hlift
         | some p2 =>
           rcases p2 with ⟨vm, st2⟩; simp only [hr2] at hlift
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           cases op
           all_goals
             refine hcore st2 vn vm _ _ _ ((pr1.bind pr2).map fun env2 ⟨⟨env1, ⟨hvn1, hvnv1⟩, hp12⟩, ⟨hvm2, hvmv2⟩⟩ => ?_) rfl hlift

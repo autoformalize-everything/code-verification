@@ -557,13 +557,39 @@ private theorem trunc32_zext64 (w : BitVec 32) : (w.zeroExtend 64).truncate 32 =
 
 noncomputable def materialize32_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {sv : SymVal} {v : BitVec 64} {id : Nat}
-    (h : materialize32 st sv = some (id, st'))
+    (hvalid : lay.checkValid = true)
+    (h : materialize32 lay st sv = some (id, st'))
     (hden : ∀ (atomBase : BitVec 64) env, FnStateRel pl lay rb0 st env rb atomBase →
       symValWf st.nextId sv ∧ symValDenotes64 pl rb0 env st.nextId sv v atomBase) :
     FnPureRun pl lay callees rb0 st st' rb (fun env' =>
       id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i32 (v.truncate 32)) := by
   cases sv with
-  | entrySp _ => simp [materialize32] at h
+  | entrySp off =>
+    unfold materialize32 at h
+    cases hm : materializeEntrySp lay st off with
+    | none => simp [hm] at h
+    | some p =>
+      rcases p with ⟨id64, st1⟩
+      simp only [hm, bind, Option.bind, Option.some.injEq] at h
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+      have pr1 := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0)
+        (rb := rb) hvalid hm
+      have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 id64
+      have pr : FnPureRun pl lay callees rb0 st (st1.emit1 .trunc64to32 id64).2 rb
+          (fun env' =>
+            (st1.emit1 .trunc64to32 id64).1 < (st1.emit1 .trunc64to32 id64).2.nextId ∧
+            envGet env' (toDeBruijn (st1.emit1 .trunc64to32 id64).2.nextId
+              (st1.emit1 .trunc64to32 id64).1) =
+              .i32 ((rb0.sp + BitVec.ofInt 64 off).truncate 32)) :=
+        (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
+          simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp id64 h1).trans hv1) h1⟩
+      exact {
+        delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
+        spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+        run := fun {atomBase} env P rest k hrel hwp => by
+          obtain ⟨_, hv⟩ := hden atomBase env hrel
+          obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
+          exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
   | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ =>
     simp only [materialize32, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
@@ -657,7 +683,8 @@ noncomputable def fnReadReg64_run {pl : LinkPlacement} {lay : FrameLayout} {call
 
 noncomputable def fnReadReg32_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}
-    (h : st.readReg32 r = some (id, st')) :
+    (hvalid : lay.checkValid = true)
+    (h : st.readReg32 lay r = some (id, st')) :
     FnPureRun pl lay callees rb0 st st' rb (fun env' =>
       id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i32 (rb.readReg32 r)) := by
   cases r with
@@ -674,7 +701,7 @@ noncomputable def fnReadReg32_run {pl : LinkPlacement} {lay : FrameLayout} {call
       | none => simp [hg] at h
       | some sv =>
         simp only [hg] at h
-        exact materialize32_run h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
+        exact materialize32_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
     · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte] at h; cases h
 
 noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
@@ -723,7 +750,8 @@ noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
 
 noncomputable def fnReadReg32OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}
-    (h : st.readReg32OrUndef r = some (id, st')) :
+    (hvalid : lay.checkValid = true)
+    (h : st.readReg32OrUndef lay r = some (id, st')) :
     FnPureRun pl lay callees rb0 st st' rb (fun env' =>
       id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i32 (rb.readReg32 r)) := by
   cases r with
@@ -767,7 +795,7 @@ noncomputable def fnReadReg32OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
               simpa [FnLiftState.emit1, FnLiftState.pushOp, MachineRegs.readReg32] using h3 }
       | some sv =>
         simp only [hg] at h
-        exact materialize32_run h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
+        exact materialize32_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
     · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte] at h; cases h
 
 noncomputable def fnReadRegW_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
@@ -781,7 +809,7 @@ noncomputable def fnReadRegW_run {pl : LinkPlacement} {lay : FrameLayout} {calle
       | .W32 => envGet env' (toDeBruijn st'.nextId id) = .i32 (rb.readReg32 r)) := by
   cases w with
   | W64 => exact fnReadReg64_run hvalid h
-  | W32 => exact fnReadReg32_run h
+  | W32 => exact fnReadReg32_run hvalid h
 
 private theorem setWidth32_setWidth64_eq' (x : BitVec 32) :
     (x.setWidth 64).setWidth 32 = x := by
@@ -912,22 +940,22 @@ noncomputable def liftFnExtend64_run {pl : LinkPlacement} {lay : FrameLayout} {c
   unfold liftFnExtend64 at h
   cases ext with
   | UXTW =>
-    cases hr : st.readReg32 rm with
+    cases hr : st.readReg32 lay rm with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm32, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .zext32to64 rm32
       refine hfinish _ _ ((rb.readReg32 rm).zeroExtend 64)
         ((pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
           simpa [evalPureOp, Val.as32] using hv2 _ (fun _ => (hp rm32 h1).trans hv1) h1⟩)
         h (by simp [Arm64.extendVal, MachineRegs.readReg32])
   | SXTW =>
-    cases hr : st.readReg32 rm with
+    cases hr : st.readReg32 lay rm with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm32, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+      have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .sext32to64 rm32
       refine hfinish _ _ ((rb.readReg32 rm).signExtend 64)
         ((pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
@@ -1011,18 +1039,18 @@ private theorem extendVal32_trunc32 (v : BitVec 64) (ext : ExtendType) (amt : Na
 noncomputable def liftFnExtend32_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
     {rb0 : MachineRegs} {st st' : FnLiftState} {rb : MachineRegs}
     {rm : Reg} {ext : ExtendType} {shiftAmt out : Nat}
-    (hle : shiftAmt ≤ 4)
-    (h : liftFnExtend32 st rm ext shiftAmt = some (out, st')) :
+    (hvalid : lay.checkValid = true) (hle : shiftAmt ≤ 4)
+    (h : liftFnExtend32 lay st rm ext shiftAmt = some (out, st')) :
     FnPureRun pl lay callees rb0 st st' rb (fun env' =>
       out < st'.nextId ∧
       envGet env' (toDeBruijn st'.nextId out) =
         .i32 ((Arm64.extendVal .W32 (rb.readReg64 rm) ext shiftAmt).truncate 32)) := by
   unfold liftFnExtend32 at h
-  cases hr : st.readReg32 rm with
+  cases hr : st.readReg32 lay rm with
   | none => simp [hr] at h
   | some p1 =>
     rcases p1 with ⟨rmId, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-    have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+    have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
     have hfinish : ∀ (extId : Nat) (st2 : FnLiftState) (extVal : BitVec 32),
         FnPureRun pl lay callees rb0 st st2 rb (fun env2 =>
           extId < st2.nextId ∧ envGet env2 (toDeBruijn st2.nextId extId) = .i32 extVal) →
@@ -1982,7 +2010,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
         | some p1 =>
           rcases p1 with ⟨baseId, st1⟩
           simp only [hr1, Option.bind_some] at h
-          cases hr2 : st1.readReg32 rm with
+          cases hr2 : st1.readReg32 lay rm with
           | none => simp [hr2] at h
           | some p2 =>
             rcases p2 with ⟨idx32Id, st2⟩
@@ -1994,7 +2022,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
               have hsh0 : shiftAmt = 0 := beq_iff_eq.mp hz
               subst hsh0
               let r1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
-              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
               let r3 := fnEmit1_run (pl := pl) lay callees rb0 st2 rb .zext32to64 idx32Id
               let r4 := fnEmit2_run (pl := pl) lay callees rb0 p3.2 rb .add64 baseId p3.1
               refine (((r1.bind r2).bind r3).bind r4).map fun env' ⟨⟨env3, ⟨⟨env2, ⟨⟨env1, ⟨hblt, hbv⟩, hp1⟩, ⟨hilt, hiv⟩⟩, hp2⟩, ⟨helt, hev⟩⟩, hp3⟩, hadd⟩ => ?_
@@ -2013,7 +2041,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
               obtain ⟨rfl, rfl, rfl⟩ := h
               let p4 := p3.2.emit1 (.shl64Imm shiftAmt) p3.1
               let r1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
-              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
               let r3 := fnEmit1_run (pl := pl) lay callees rb0 st2 rb .zext32to64 idx32Id
               let r4 := fnEmit1_run (pl := pl) lay callees rb0 p3.2 rb (.shl64Imm shiftAmt) p3.1
               let r5 := fnEmit2_run (pl := pl) lay callees rb0 p4.2 rb .add64 baseId p4.1
@@ -2043,7 +2071,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
         | some p1 =>
           rcases p1 with ⟨baseId, st1⟩
           simp only [hr1, Option.bind_some] at h
-          cases hr2 : st1.readReg32 rm with
+          cases hr2 : st1.readReg32 lay rm with
           | none => simp [hr2] at h
           | some p2 =>
             rcases p2 with ⟨idx32Id, st2⟩
@@ -2055,7 +2083,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
               have hsh0 : shiftAmt = 0 := beq_iff_eq.mp hz
               subst hsh0
               let r1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
-              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
               let r3 := fnEmit1_run (pl := pl) lay callees rb0 st2 rb .sext32to64 idx32Id
               let r4 := fnEmit2_run (pl := pl) lay callees rb0 p3.2 rb .add64 baseId p3.1
               refine (((r1.bind r2).bind r3).bind r4).map fun env' ⟨⟨env3, ⟨⟨env2, ⟨⟨env1, ⟨hblt, hbv⟩, hp1⟩, ⟨hilt, hiv⟩⟩, hp2⟩, ⟨helt, hev⟩⟩, hp3⟩, hadd⟩ => ?_
@@ -2074,7 +2102,7 @@ noncomputable def liftFnAddrMode_run {pl : LinkPlacement} {lay : FrameLayout} {c
               obtain ⟨rfl, rfl, rfl⟩ := h
               let p4 := p3.2.emit1 (.shl64Imm shiftAmt) p3.1
               let r1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
-              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+              let r2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
               let r3 := fnEmit1_run (pl := pl) lay callees rb0 st2 rb .sext32to64 idx32Id
               let r4 := fnEmit1_run (pl := pl) lay callees rb0 p3.2 rb (.shl64Imm shiftAmt) p3.1
               let r5 := fnEmit2_run (pl := pl) lay callees rb0 p4.2 rb .add64 baseId p4.1

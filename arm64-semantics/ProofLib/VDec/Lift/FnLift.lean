@@ -102,7 +102,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       | .UXTW =>
           if decide (shiftAmt ≤ 4) then do
             let (baseId, st1) ← st.readReg64 lay rn
-            let (idx32Id, st2) ← st1.readReg32 rm
+            let (idx32Id, st2) ← st1.readReg32 lay rm
             let (idx64Id, st3) := st2.emit1 .zext32to64 idx32Id
             let (offId, st4) := if shiftAmt == 0 then (idx64Id, st3) else st3.emit1 (.shl64Imm shiftAmt) idx64Id
             let (addrId, st5) := st4.emit2 .add64 baseId offId
@@ -111,7 +111,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       | .SXTW =>
           if decide (shiftAmt ≤ 4) then do
             let (baseId, st1) ← st.readReg64 lay rn
-            let (idx32Id, st2) ← st1.readReg32 rm
+            let (idx32Id, st2) ← st1.readReg32 lay rm
             let (idx64Id, st3) := st2.emit1 .sext32to64 idx32Id
             let (offId, st4) := if shiftAmt == 0 then (idx64Id, st3) else st3.emit1 (.shl64Imm shiftAmt) idx64Id
             let (addrId, st5) := st4.emit2 .add64 baseId offId
@@ -240,7 +240,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       st4.writeGpr rd (.ssa resId .i64)
   | .W32 => do
       let imm32 : BitVec 32 := (imm12.zeroExtend 32) <<< (if shift12 then 12 else 0)
-      let (rnId, st1) ← st.readReg32 rn
+      let (rnId, st1) ← st.readReg32 lay rn
       let (immId, st2) := st1.emit0 (.const32 imm32)
       let (resId, st3) := st2.emit2 (match op with | .ADD | .ADDS => .add32 | .SUB | .SUBS => .sub32) rnId immId
       let st4 := match op with
@@ -265,8 +265,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         | .ADD | .SUB => st4
       st5.writeGpr rd (.ssa resId .i64)
   | .W32 => do
-      let (rnId, st1) ← st.readReg32 rn
-      let (rmId, st2) ← st1.readReg32 rm
+      let (rnId, st1) ← st.readReg32 lay rn
+      let (rmId, st2) ← st1.readReg32 lay rm
       let (op2Id, st3) ← liftFnShiftImm st2 .W32 sh amt rmId
       let (resId, st4) := st3.emit2 (match op with | .ADD | .ADDS => .add32 | .SUB | .SUBS => .sub32) rnId op2Id
       let st5 := match op with
@@ -298,8 +298,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         | _ => st4
       st5.writeGpr rd (.ssa resId .i64)
   | .W32 => do
-      let (rnId, st1) ← st.readReg32 rn
-      let (rmId, st2) ← st1.readReg32 rm
+      let (rnId, st1) ← st.readReg32 lay rn
+      let (rmId, st2) ← st1.readReg32 lay rm
       let (op2Id, st3) ← liftFnShiftImm st2 .W32 sh amt rmId (allowRor := true)
       let pOp : Option PureOp := match op with
         | .AND | .ANDS => some .and32 | .ORR => some .or32 | .EOR => some .xor32
@@ -334,7 +334,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (addrId, wb?, st1) ← liftFnAddrMode lay st addr
   let (valId, st2) ← match mw with
     | .X64 => st1.readReg64OrUndef lay rt
-    | _ => st1.readReg32OrUndef rt
+    | _ => st1.readReg32OrUndef lay rt
   let st3 := st2.pushEffect (.store mw (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))
   match wb? with
   | none => some st3
@@ -406,9 +406,9 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 /-- General (non-private-slot) lifting helper for 32-bit `stp` (with optional non-SP writeback). -/
 @[expose] def liftFnStpGen32 (lay : FrameLayout) (st : FnLiftState)
     (rt1 rt2 : Reg) (addr : AddrMode) : Option FnLiftState := do
-  let (v1Id, st1) ← st.readReg32OrUndef rt1
+  let (v1Id, st1) ← st.readReg32OrUndef lay rt1
   let (v1_64Id, st2) := st1.emit1 .zext32to64 v1Id
-  let (v2Id, st3) ← st2.readReg32OrUndef rt2
+  let (v2Id, st3) ← st2.readReg32OrUndef lay rt2
   let (v2_64Id, st4) := st3.emit1 .zext32to64 v2Id
   let (v2_hiId, st5) := st4.emit1 (.shl64Imm 32) v2_64Id
   let (packedId, st6) := st5.emit2 .or64 v1_64Id v2_hiId
@@ -521,8 +521,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 @[expose] def liftFnExtend64 (lay : FrameLayout) (st : FnLiftState) (rm : Reg)
     (ext : ExtendType) (shiftAmt : Nat) : Option (Nat × FnLiftState) := do
   let (extId, st2) ← match ext with
-    | .UXTW => do let (rm32, s1) ← st.readReg32 rm; some (s1.emit1 .zext32to64 rm32)
-    | .SXTW => do let (rm32, s1) ← st.readReg32 rm; some (s1.emit1 .sext32to64 rm32)
+    | .UXTW => do let (rm32, s1) ← st.readReg32 lay rm; some (s1.emit1 .zext32to64 rm32)
+    | .SXTW => do let (rm32, s1) ← st.readReg32 lay rm; some (s1.emit1 .sext32to64 rm32)
     | .UXTB => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .zext8to64 rm64)
     | .UXTH => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .zext16to64 rm64)
     | .SXTB => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .sext8to64 rm64)
@@ -532,9 +532,9 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   some (offId, st3)
 
 /-- Lift the extended-register operand `(extendVal .W32 rm ext shiftAmt).truncate 32` (`shiftAmt ≤ 4`). -/
-@[expose] def liftFnExtend32 (st : FnLiftState) (rm : Reg)
+@[expose] def liftFnExtend32 (lay : FrameLayout) (st : FnLiftState) (rm : Reg)
     (ext : ExtendType) (shiftAmt : Nat) : Option (Nat × FnLiftState) := do
-  let (rmId, st1) ← st.readReg32 rm
+  let (rmId, st1) ← st.readReg32 lay rm
   let (extId, st2) := match ext with
     | .UXTB => st1.emit1 .zext8to32 rmId
     | .UXTH => st1.emit1 .zext16to32 rmId
@@ -559,8 +559,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         | .ADD | .SUB => st3
       st4.writeGpr rd (.ssa resId .i64)
   | .W32 => do
-      let (rnId, st1) ← st.readReg32 rn
-      let (offId, st2) ← liftFnExtend32 st1 rm ext shiftAmt
+      let (rnId, st1) ← st.readReg32 lay rn
+      let (offId, st2) ← liftFnExtend32 lay st1 rm ext shiftAmt
       let (resId, st3) := st2.emit2 (match op with | .ADD | .ADDS => .add32 | .SUB | .SUBS => .sub32) rnId offId
       let st4 := match op with
         | .ADDS => let (fId, s) := st3.emit2 .addFlags32 rnId offId; { s with flags := some fId }
@@ -924,7 +924,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (addrId, st1) ← st.readReg64 lay rn
   let (valId, st2) ← match w with
     | .X64 => st1.readReg64 lay rt
-    | _ => st1.readReg32 rt
+    | _ => st1.readReg32 lay rt
   some (st2.pushEffect (.storeAtomic w (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)))
 
 /-- Lifting helper for LSE atomic read-modify-write (`LDADD*`, `SWP*`, `LDCLR*`, `LDSET*`, ...). -/
@@ -933,7 +933,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (addrId, st1) ← st.readReg64 lay rn
   let (valId, st2) ← match w with
     | .X64 => st1.readReg64 lay rs
-    | _ => st1.readReg32 rs
+    | _ => st1.readReg32 lay rs
   let out64 := w == .X64
   let (oldId, st3) := st2.pushOp (.atomicRmw op w out64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))
   st3.writeGpr rt (.ssa oldId (if out64 then .i64 else .i32))
@@ -944,10 +944,10 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (addrId, st1) ← st.readReg64 lay rn
   let (cmpId, st2) ← match w with
     | .X64 => st1.readReg64 lay rs
-    | _ => st1.readReg32 rs
+    | _ => st1.readReg32 lay rs
   let (newId, st3) ← match w with
     | .X64 => st2.readReg64 lay rt
-    | _ => st2.readReg32 rt
+    | _ => st2.readReg32 lay rt
   let out64 := w == .X64
   let (oldId, st4) := st3.pushOp (.cas w out64 (toDeBruijn st3.nextId addrId)
     (toDeBruijn st3.nextId cmpId) (toDeBruijn st3.nextId newId))
@@ -959,7 +959,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (addrId, st1) ← st.readReg64 lay rn
   let (valId, st2) ← match w with
     | .X64 => st1.readReg64 lay rt
-    | _ => st1.readReg32 rt
+    | _ => st1.readReg32 lay rt
   let (statusId, st3) := st2.pushOp (.stxr w (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))
   st3.writeGpr ws (.ssa statusId .i32)
 
@@ -1107,7 +1107,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (addrId, st1) := st.emit0 (.symAddr symId addend)
             let (valId, st2) ← match mw with
               | .X64 => st1.readReg64 lay rt
-              | _ => st1.readReg32 rt
+              | _ => st1.readReg32 lay rt
             some (st2.pushEffect (.store mw (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)))
           else none
       | .ldrSimd .Q128 vt (.Offset rn 0#64) =>
@@ -1215,7 +1215,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (resId, st5) := st4.emit2 .or64 clearedId insId
             st5.writeGpr rd (.ssa resId .i64)
         | .W32, .MOVK => do
-            let (oldId, st1) ← st.readReg32 rd
+            let (oldId, st1) ← st.readReg32 lay rd
             let mask : BitVec 32 := (~~~(0xffff#64 <<< hw)).truncate 32
             let (maskId, st2) := st1.emit0 (.const32 mask)
             let (clearedId, st3) := st2.emit2 .and32 oldId maskId
@@ -1309,7 +1309,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
               | _ => st3
             st4.writeGpr rd (.ssa resId .i64)
         | .W32 => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (immId, st2) := st1.emit0 (.const32 (imm.truncate 32))
             let pOp : Option PureOp := match op with
               | .AND | .ANDS => some .and32 | .ORR => some .or32 | .EOR => some .xor32 | _ => none
@@ -1359,8 +1359,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (resId, st3) := st2.emit3 pOp rnId rmId fId
             st3.writeGpr rd (.ssa resId .i64)
         | .W32 => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let pOp : PureOp := match op with
               | .CSEL => .csel32 cond | .CSINC => .csinc32 cond
               | .CSINV => .csinv32 cond | .CSNEG => .csneg32 cond
@@ -1376,8 +1376,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (newFId, st3) := st2.emit3 pOp rnId rmId fId
             some { st3 with flags := some newFId }
         | .W32 => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let pOp : PureOp := if isSub then .ccmp32 cond nzcv else .ccmn32 cond nzcv
             let (newFId, st3) := st2.emit3 pOp rnId rmId fId
             some { st3 with flags := some newFId }
@@ -1391,7 +1391,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (newFId, st3) := st2.emit3 pOp rnId immId fId
             some { st3 with flags := some newFId }
         | .W32 => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (immId, st2) := st1.emit0 (.const32 (imm5.zeroExtend 32))
             let pOp : PureOp := if isSub then .ccmp32 cond nzcv else .ccmn32 cond nzcv
             let (newFId, st3) := st2.emit3 pOp rnId immId fId
@@ -1476,7 +1476,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         | .W32, .Offset rn imm | .W32, .UnscaledOffset rn imm =>
             match resolveDirectPrivateSlot lay rn st imm 8 with
             | some slotId => do
-                let (id, st1) ← st.readReg32 rt
+                let (id, st1) ← st.readReg32 lay rt
                 st1.setLoc (.slot slotId) (some (.ssa id .i32))
             | none => liftFnStrGen lay st .W32 rt addr
         | _, _ => liftFnStrGen lay st mw rt addr
@@ -1598,23 +1598,23 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (resId, st2) := st1.emit1 .rev32_64 rnId
             st2.writeGpr rd (.ssa resId .i64)
         | .W32, .RBIT => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 .rbit32 rnId
             st2.writeGpr rd (.ssa resId .i32)
         | .W32, .CLZ => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 .clz32 rnId
             st2.writeGpr rd (.ssa resId .i32)
         | .W32, .CLS => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 .cls32 rnId
             st2.writeGpr rd (.ssa resId .i32)
         | .W32, .REV => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 .rev32 rnId
             st2.writeGpr rd (.ssa resId .i32)
         | .W32, .REV16 => do
-            let (rnId, st1) ← st.readReg32 rn
+            let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 .rev16_32 rnId
             st2.writeGpr rd (.ssa resId .i32)
         | _, _ => none
@@ -1634,8 +1634,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
               | .LSLV => .shl32 | .LSRV => .lsr32 | .ASRV => .asr32
               | .RORV => .ror32 | .UDIV => .udiv32 | .SDIV => .sdiv32
             do
-              let (rnId, st1) ← st.readReg32 rn
-              let (rmId, st2) ← st1.readReg32 rm
+              let (rnId, st1) ← st.readReg32 lay rn
+              let (rmId, st2) ← st1.readReg32 lay rm
               let (resId, st3) := st2.emit2 op' rnId rmId
               st3.writeGpr rd (.ssa resId .i32)
     | .dataProc3 w op rd rn rm ra =>
@@ -1646,8 +1646,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (resId, st3) := st2.emit2 .mul64 rnId rmId
             st3.writeGpr rd (.ssa resId .i64)
         | .W32, .MADD, .xzr => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let (resId, st3) := st2.emit2 .mul32 rnId rmId
             st3.writeGpr rd (.ssa resId .i32)
         | .W64, .MADD, _ => do
@@ -1663,38 +1663,38 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (resId, st4) := st3.emit3 .msub64 rnId rmId raId
             st4.writeGpr rd (.ssa resId .i64)
         | .W32, .MADD, _ => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
-            let (raId, st3) ← st2.readReg32 ra
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
+            let (raId, st3) ← st2.readReg32 lay ra
             let (resId, st4) := st3.emit3 .madd32 rnId rmId raId
             st4.writeGpr rd (.ssa resId .i32)
         | .W32, .MSUB, _ => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
-            let (raId, st3) ← st2.readReg32 ra
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
+            let (raId, st3) ← st2.readReg32 lay ra
             let (resId, st4) := st3.emit3 .msub32 rnId rmId raId
             st4.writeGpr rd (.ssa resId .i32)
         | .W64, .UMADDL, _ => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let (raId, st3) ← st2.readReg64 lay ra
             let (resId, st4) := st3.emit3 .umaddl rnId rmId raId
             st4.writeGpr rd (.ssa resId .i64)
         | .W64, .UMSUBL, _ => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let (raId, st3) ← st2.readReg64 lay ra
             let (resId, st4) := st3.emit3 .umsubl rnId rmId raId
             st4.writeGpr rd (.ssa resId .i64)
         | .W64, .SMADDL, _ => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let (raId, st3) ← st2.readReg64 lay ra
             let (resId, st4) := st3.emit3 .smaddl rnId rmId raId
             st4.writeGpr rd (.ssa resId .i64)
         | .W64, .SMSUBL, _ => do
-            let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+            let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let (raId, st3) ← st2.readReg64 lay ra
             let (resId, st4) := st3.emit3 .smsubl rnId rmId raId
             st4.writeGpr rd (.ssa resId .i64)
@@ -1727,22 +1727,22 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             else none
         | .W32, .UBFM =>
             if imms == 31 && decide (immr < 32) then do
-              let (rnId, st1) ← st.readReg32 rn
+              let (rnId, st1) ← st.readReg32 lay rn
               let (resId, st2) := st1.emit1 (.lsr32Imm immr) rnId
               st2.writeGpr rd (.ssa resId .i32)
             else if decide (immr < 32) && imms + 1 == immr then do
-              let (rnId, st1) ← st.readReg32 rn
+              let (rnId, st1) ← st.readReg32 lay rn
               let (resId, st2) := st1.emit1 (.shl32Imm (32 - immr)) rnId
               st2.writeGpr rd (.ssa resId .i32)
             else if decide (immr ≤ imms) && decide (imms < 31) then do
-              let (rnId, st1) ← st.readReg32 rn
+              let (rnId, st1) ← st.readReg32 lay rn
               let (shId, st2) := if immr == 0 then (rnId, st1) else st1.emit1 (.lsr32Imm immr) rnId
               let mask : BitVec 32 := BitVec.ofNat 32 ((1 <<< (imms - immr + 1)) - 1)
               let (maskId, st3) := st2.emit0 (.const32 mask)
               let (resId, st4) := st3.emit2 .and32 shId maskId
               st4.writeGpr rd (.ssa resId .i32)
             else if decide (immr < 32) && decide (imms < 32) then do
-              let (rnId, st1) ← st.readReg32 rn
+              let (rnId, st1) ← st.readReg32 lay rn
               let (resId, st2) := st1.emit1 (.ubfm32 immr imms) rnId
               st2.writeGpr rd (.ssa resId .i32)
             else none
@@ -1758,11 +1758,11 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             else none
         | .W32, .SBFM =>
             if imms == 31 && decide (immr < 32) then do
-              let (rnId, st1) ← st.readReg32 rn
+              let (rnId, st1) ← st.readReg32 lay rn
               let (resId, st2) := st1.emit1 (.asr32Imm immr) rnId
               st2.writeGpr rd (.ssa resId .i32)
             else if decide (immr < 32) && decide (imms < 32) then do
-              let (rnId, st1) ← st.readReg32 rn
+              let (rnId, st1) ← st.readReg32 lay rn
               let (resId, st2) := st1.emit1 (.sbfm32 immr imms) rnId
               st2.writeGpr rd (.ssa resId .i32)
             else none
@@ -1775,8 +1775,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             else none
         | .W32, .BFM =>
             if decide (immr < 32) && decide (imms < 32) then do
-              let (rdId, st1) ← st.readReg32 rd
-              let (rnId, st2) ← st1.readReg32 rn
+              let (rdId, st1) ← st.readReg32 lay rd
+              let (rnId, st2) ← st1.readReg32 lay rn
               let (resId, st3) := st2.emit2 (.bfm32 immr imms) rdId rnId
               st3.writeGpr rd (.ssa resId .i32)
             else none
@@ -1791,8 +1791,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             else none
         | .W32 =>
             if decide (lsb < 32) then do
-              let (rnId, st1) ← st.readReg32 rn
-              let (rmId, st2) ← st1.readReg32 rm
+              let (rnId, st1) ← st.readReg32 lay rn
+              let (rmId, st2) ← st1.readReg32 lay rm
               let (resId, st3) := st2.emit2 (.extr32 lsb) rnId rmId
               st3.writeGpr rd (.ssa resId .i32)
             else none
@@ -1923,7 +1923,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
           let (resId, st1) := st.emit1 .fmov64FromHiD vnId
           st1.writeGpr (Reg.fromZRBits rd) (.ssa resId .i64)
         else if opcode == 0b111#3 && !sf && ftype == 0b00#2 && rmode == 0b00#2 then do
-          let (rnId, st1) ← st.readReg32 (Reg.fromZRBits rn)
+          let (rnId, st1) ← st.readReg32 lay (Reg.fromZRBits rn)
           let (resId, st2) := st1.emit1 .fmovSFrom32 rnId
           st2.writeVreg rd resId
         else if opcode == 0b111#3 && sf && ftype == 0b10#2 && rmode == 0b01#2 then do
@@ -1956,7 +1956,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
           st1.writeVreg rd resId
     | .simdInsDup q op imm5 imm4 rn rd =>
         if !q && !op && imm5 == 0b00001#5 && imm4 == 0b0001#4 then do
-          let (rnId, st1) ← st.readReg32 (Reg.fromZRBits rn)
+          let (rnId, st1) ← st.readReg32 lay (Reg.fromZRBits rn)
           let (resId, st2) := st1.emit1 .dup8b rnId
           st2.writeVreg rd resId
         else if (imm5.extractLsb' 0 4) == 0#4 then none
@@ -2163,7 +2163,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
                 | .ssa id .i32 => some (id, st)
                 | _ => none
             | _, .i64 => materialize64 lay st sv
-            | _, .i32 => materialize32 st sv
+            | _, .i32 => materialize32 lay st sv
             | _, .v128 => match sv with | .ssa id .v128 => some (id, st) | _ => none
             | _, _ => none
         | none =>

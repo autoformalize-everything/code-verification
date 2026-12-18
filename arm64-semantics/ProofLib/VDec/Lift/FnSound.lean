@@ -2692,10 +2692,16 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   have hmatE : ∀ st off, materializeEntrySp lay' st off = materializeEntrySp lay st off := fun _ _ => rfl
   have hmat64 : ∀ st sv, materialize64 lay' st sv = materialize64 lay st sv := by
     intro st sv; cases sv <;> rfl
+  have hmat32 : ∀ st sv, materialize32 lay' st sv = materialize32 lay st sv := by
+    intro st sv; cases sv <;> simp [materialize32, hmatE]
   have hr64 : ∀ st r, FnLiftState.readReg64 lay' st r = FnLiftState.readReg64 lay st r := by
     intro st r; cases r <;> simp [FnLiftState.readReg64, hmat64, hmatE]
   have hr64u : ∀ st r, FnLiftState.readReg64OrUndef lay' st r = FnLiftState.readReg64OrUndef lay st r := by
     intro st r; cases r <;> simp [FnLiftState.readReg64OrUndef, hmat64, hmatE]
+  have hr32 : ∀ st r, FnLiftState.readReg32 lay' st r = FnLiftState.readReg32 lay st r := by
+    intro st r; cases r <;> simp [FnLiftState.readReg32, hmat32]
+  have hr32u : ∀ st r, FnLiftState.readReg32OrUndef lay' st r = FnLiftState.readReg32OrUndef lay st r := by
+    intro st r; cases r <;> simp [FnLiftState.readReg32OrUndef, hmat32]
   have hslot : ∀ rn st imm w, resolveDirectPrivateSlot lay' rn st imm w = resolveDirectPrivateSlot lay rn st imm w :=
     fun _ _ _ _ => rfl
   have hpair : ∀ rn st imm, resolveDirectPrivateSlotPair lay' rn st imm = resolveDirectPrivateSlotPair lay rn st imm :=
@@ -2705,7 +2711,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   have hsapair : ∀ rn st imm, resolveDirectStackArgPair lay' rn st imm = resolveDirectStackArgPair lay rn st imm :=
     fun _ _ _ => rfl
   have haddr : ∀ st a, liftFnAddrMode lay' st a = liftFnAddrMode lay st a := by
-    intro st a; cases a <;> simp [liftFnAddrMode, hr64, hmatE]
+    intro st a; cases a <;> simp [liftFnAddrMode, hr64, hr32, hmatE]
   have hsimdAddr : ∀ st rn postIdx rm step,
       liftFnSimdMemAddr lay' st rn postIdx rm step = liftFnSimdMemAddr lay st rn postIdx rm step := by
     intro st rn postIdx rm step
@@ -2743,7 +2749,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
     | gotPair _ _ _ | adrGotPage _ _ _ | ld64GotLo12 _ _ _ _ => rfl
     | ldstLo12 _ _ _ _ =>
       dsimp only
-      simp only [hr64]
+      simp only [hr64, hr32]
     | blr _ _ _ _ _ _ => cases inst <;> simp only [hr64, hargsAll, lay']
     | none =>
       simp only [liftFnAddSubImmGen, liftFnAddSubShiftGen, liftFnAddSubExtGen,
@@ -2752,8 +2758,8 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
         liftFnLdrSimdGen, liftFnStrSimdGen, liftFnLdpSimdGen, liftFnStpSimdGen,
         liftFnSimdLdSt1Multi, liftFnSimdLdStMulti, liftFnSimdLd1r, liftFnSimdLd4r,
         liftFnSimdLdSt1Single, liftFnSimdLdStSingle, liftFnLoadAtomic, liftFnStoreAtomic, liftFnAtomicRmw,
-        liftFnCas, liftFnStxr, liftFnExtend64, FnLiftState.readRegW,
-        hmatE, hr64, hr64u, hslot, hpair, hsarg, hsapair, haddr, hsimdAddr, lay']
+        liftFnCas, liftFnStxr, liftFnExtend64, liftFnExtend32, FnLiftState.readRegW,
+        hmatE, hr64, hr64u, hr32, hr32u, hslot, hpair, hsarg, hsapair, haddr, hsimdAddr, lay']
   have hinsts : ∀ st ms sa, liftFnInsts lay' st ms flavor sa = liftFnInsts lay st ms flavor sa := by
     intro st ms sa; induction ms generalizing st with
     | nil => rfl
@@ -2763,7 +2769,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
     | nil => rfl
     | cons p rest ih =>
       rcases p with ⟨loc, ty⟩
-      cases loc <;> simp only [liftReadLocList, hmat64, ih]
+      cases loc <;> simp only [liftReadLocList, hmat64, hmat32, ih]
   have hrets : ∀ st rs, liftFnReadRetRegs lay' st rs = liftFnReadRetRegs lay st rs := by
     intro st rs; induction rs generalizing st with
     | nil => rfl
@@ -2784,7 +2790,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   have hterm : ∀ st off t? sa, liftFnTerm m hints' st off t? flavor sa = liftFnTerm m hints st off t? flavor sa := by
     intro st off t? sa
     unfold liftFnTerm
-    simp only [hjmp, hsw, hrets, FnLiftState.readRegW, hr64, hargsAll, hints', lay', lay]
+    simp only [hjmp, hsw, hrets, FnLiftState.readRegW, hr64, hr32, hargsAll, hints', lay', lay]
   have hblk : ∀ bid mb, liftFnBlock m hints' bid mb flavor = liftFnBlock m hints bid mb flavor := by
     intro bid mb
     have hinit : ∀ bin, initFnBlockState lay' bin = initFnBlockState lay bin := fun _ => rfl

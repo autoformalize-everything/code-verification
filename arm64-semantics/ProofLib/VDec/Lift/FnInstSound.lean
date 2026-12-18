@@ -872,13 +872,13 @@ private theorem liftFnInst_ldstLo12_sound {onExit : ProcessOutcome → Prop} {pl
               fun env2 ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; rfl⟩)
             hlift
       | W32 | H16 | B8 =>
-        cases hr : st1.readReg32 rt with
+        cases hr : st1.readReg32 lay rt with
         | none => simp [st1, hr] at hlift
         | some p2 =>
           rcases p2 with ⟨valId, st2⟩
           simp only [st1, hr, bind, Option.bind] at hlift
           exact hstr_core valId st2
-            ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr).map
+            ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr).map
               fun env2 ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; exact encodeStoreVal_eq_encodeMemSizedPure_sub'' _ _ (by decide)⟩)
             hlift
     · cases hlift
@@ -2410,7 +2410,7 @@ theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           | none => rw [hres] at hlift; exact liftFnStrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
           | some slotId =>
             simp only [hres, bind, Option.bind] at hlift
-            cases hr : st.readReg32 rt with
+            cases hr : st.readReg32 lay rt with
             | none => simp [hr] at hlift
             | some p =>
               rcases p with ⟨id, st1⟩; simp only [hr] at hlift
