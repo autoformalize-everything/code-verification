@@ -1898,6 +1898,18 @@ impl Hash for CanonPureOp {
                 141u8.hash(state);
                 (*w as u8, idx, s).hash(state);
             }
+            PureOp::IntToFp { src_vec, src64, dst64, unsigned } => {
+                142u8.hash(state);
+                (src_vec, src64, dst64, unsigned).hash(state);
+            }
+            PureOp::FpDataProc1 { ftype, opcode } => {
+                143u8.hash(state);
+                (ftype, opcode).hash(state);
+            }
+            PureOp::FpDataProc2 { ftype, opcode } => {
+                144u8.hash(state);
+                (ftype, opcode).hash(state);
+            }
         }
     }
 }

@@ -1538,7 +1538,10 @@ fn eval_pure_op(op: &PureOp, args: &[usize], env: &[Val], mem: &FlatMem) -> Resu
             let hi = (g64(1)? as u128) << 64;
             Ok(Val::V128(vd | hi))
         }
-        PureOp::SimdThreeSame { .. }
+        PureOp::IntToFp { .. }
+        | PureOp::FpDataProc1 { .. }
+        | PureOp::FpDataProc2 { .. }
+        | PureOp::SimdThreeSame { .. }
         | PureOp::SimdTwoRegMisc { .. }
         | PureOp::SimdImmShift { .. }
         | PureOp::SimdModImmRmw { .. }

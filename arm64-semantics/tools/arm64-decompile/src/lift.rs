@@ -131,6 +131,20 @@ pub enum PureOp {
     FmovSFrom32,
     Fmov64FromHiD,
     FmovHiDFrom64,
+    IntToFp {
+        src_vec: bool,
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+    },
+    FpDataProc1 {
+        ftype: u8,
+        opcode: u8,
+    },
+    FpDataProc2 {
+        ftype: u8,
+        opcode: u8,
+    },
     SimdThreeSame {
         q: bool,
         u: bool,

@@ -1068,8 +1068,18 @@ private theorem liftFnFmovGprVec_delta {lay : FrameLayout} {st st' : FnLiftState
     ite_ext h (fun h => bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1)) fun h =>
     ite_ext h (fun h => bind_val h fun _ h => writeGpr_ext h (fnDelta_cons _ (revOpsExt_refl st))) fun h =>
     ite_ext h (fun h => bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1)) fun h =>
-      bind_val (ite_none_r h) fun _ h =>
-        bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1)
+      ite_ext h
+        (fun h => bind_val h fun _ h =>
+          bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1))
+        fun h => ite_ext h (fun h => by
+            by_cases hsf : sf
+            · simp only [hsf] at h
+              exact bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
+                writeVreg_ext h (fnDelta_cons _ h1)
+            · simp only [hsf] at h
+              exact bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
+                writeVreg_ext h (fnDelta_cons _ h1))
+          fun h => nomatch h
 
 private theorem liftFnSimdImmShift_delta {lay : FrameLayout} {st st' : FnLiftState}
     {flavor : AbiFlavor} {stackArgs : List (Option Nat)}
@@ -2040,6 +2050,15 @@ theorem liftFnInst_delta {lay : FrameLayout} {st st' : FnLiftState} {mi : FnMach
     | ldpSimd _ _ _ _ => exact liftFnLdpSimdInst_delta hvalid hlift
     | stpSimd _ _ _ _ => exact liftFnStpSimdInst_delta hvalid hlift
     | fmovGprVec _ _ _ _ _ _ => exact liftFnFmovGprVec_delta hvalid hlift
+    | simdIntToFpScalar _ _ _ _ =>
+      dsimp only [liftFnInst] at hlift
+      exact vreg1_ext hlift
+    | fpDataProc1 _ _ _ _ =>
+      dsimp only [liftFnInst] at hlift
+      exact vreg1_ext (ite_none_l hlift)
+    | fpDataProc2 _ _ _ _ _ =>
+      dsimp only [liftFnInst] at hlift
+      exact vreg2_ext (ite_none_l hlift)
     | simdImmShift _ _ _ _ _ _ _ => exact liftFnSimdImmShift_delta hlift
     | simdInsDup _ _ _ _ _ _ => exact liftFnSimdInsDup_delta hvalid hlift
     | simdThreeSame _ _ _ _ _ _ _ =>

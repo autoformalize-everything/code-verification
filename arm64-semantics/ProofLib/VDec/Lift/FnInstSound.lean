@@ -2532,6 +2532,12 @@ theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         (fun hgen => liftFnStpSimdGen_sound hvalid hctx hatom_align hchk hgen hrev hrel hwp hcont)
     | fmovGprVec _ _ _ _ _ _ =>
       rw [hpreF]; exact liftFnInst_fmovGprVec_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
+    | simdIntToFpScalar _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_simdIntToFpScalar_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
+    | fpDataProc1 _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_fpDataProc1_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
+    | fpDataProc2 _ _ _ _ _ =>
+      rw [hpreF]; exact liftFnInst_fpDataProc2_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
     | simdImmShift _ _ _ _ _ _ _ =>
       rw [hpreF]; exact liftFnInst_simdImmShift_sound hctx hatom_align hchk hlift hrev hrel hwp hwrapAlu
     | simdInsDup _ _ _ _ _ _ =>

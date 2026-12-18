@@ -471,6 +471,25 @@ pub enum Instr {
         rn: u8,
         rd: u8,
     },
+    FpDataProc1 {
+        ftype: u8,
+        opcode: u8,
+        rn: u8,
+        rd: u8,
+    },
+    FpDataProc2 {
+        ftype: u8,
+        rm: u8,
+        opcode: u8,
+        rn: u8,
+        rd: u8,
+    },
+    SimdIntToFpScalar {
+        unsigned: bool,
+        is64: bool,
+        rn: u8,
+        rd: u8,
+    },
     SimdImmShift {
         q: bool,
         op: bool,
@@ -1722,6 +1741,34 @@ pub fn decode_leaf_word(w: u32, off: usize) -> Result<Instr> {
             ftype: bits(w, 22, 2) as u8,
             rmode: bits(w, 19, 2) as u8,
             opcode: bits(w, 16, 3) as u8,
+            rn: bits(w, 5, 5) as u8,
+            rd: bits(w, 0, 5) as u8,
+        });
+    }
+    // 34b. Scalar floating-point data processing (one source)
+    if (w & 0xff20_7c00) == 0x1e20_4000 {
+        return Ok(Instr::FpDataProc1 {
+            ftype: bits(w, 22, 2) as u8,
+            opcode: bits(w, 15, 6) as u8,
+            rn: bits(w, 5, 5) as u8,
+            rd: bits(w, 0, 5) as u8,
+        });
+    }
+    // 34c. Scalar floating-point data processing (two source)
+    if (w & 0xff20_0c00) == 0x1e20_0800 {
+        return Ok(Instr::FpDataProc2 {
+            ftype: bits(w, 22, 2) as u8,
+            rm: bits(w, 16, 5) as u8,
+            opcode: bits(w, 12, 4) as u8,
+            rn: bits(w, 5, 5) as u8,
+            rd: bits(w, 0, 5) as u8,
+        });
+    }
+    // 34d. AdvSIMD scalar SCVTF / UCVTF
+    if (w & 0xdfbf_fc00) == 0x5e21_d800 {
+        return Ok(Instr::SimdIntToFpScalar {
+            unsigned: bit(w, 29),
+            is64: bit(w, 22),
             rn: bits(w, 5, 5) as u8,
             rd: bits(w, 0, 5) as u8,
         });

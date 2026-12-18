@@ -1494,6 +1494,34 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
                 ),
             ))
         }
+        PureOp::IntToFp {
+            src_vec,
+            src64,
+            dst64,
+            unsigned,
+        } => {
+            let a = expect_args(op, args, 1)?;
+            let input = if src_vec {
+                format!("({}).truncate 64", get128(a[0])?)
+            } else {
+                get64(a[0])?
+            };
+            Ok((ParamTy::V128, format!(
+                "evalIntToFpVal {} {} {} {}", src64, dst64, unsigned, input
+            )))
+        }
+        PureOp::FpDataProc1 { ftype, opcode } => {
+            let a = expect_args(op, args, 1)?;
+            Ok((ParamTy::V128, format!(
+                "evalFpDataProc1Val {}#2 {}#6 {}", ftype, opcode, get128(a[0])?
+            )))
+        }
+        PureOp::FpDataProc2 { ftype, opcode } => {
+            let a = expect_args(op, args, 2)?;
+            Ok((ParamTy::V128, format!(
+                "evalFpDataProc2Val {}#2 {}#4 {} {}", ftype, opcode, get128(a[0])?, get128(a[1])?
+            )))
+        }
         PureOp::SimdThreeSame { q, u, size, opc } => {
             if args.len() == 2 {
                 Ok((

@@ -535,7 +535,7 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
                 } => {
                     if opcode == 0b110 {
                         push_gpr(&mut writes, Reg::from_zr(rd as u32));
-                    } else if opcode == 0b111 {
+                    } else if opcode == 0b111 || opcode == 0b010 || opcode == 0b011 {
                         push_gpr(&mut reads, Reg::from_zr(rn as u32));
                     }
                 }
@@ -620,6 +620,9 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
                     }
                 }
                 Instr::SimdImmShift { .. }
+                | Instr::FpDataProc1 { .. }
+                | Instr::FpDataProc2 { .. }
+                | Instr::SimdIntToFpScalar { .. }
                 | Instr::SimdThreeSame { .. }
                 | Instr::SimdTwoRegMisc { .. }
                 | Instr::SimdAcrossLanes { .. }

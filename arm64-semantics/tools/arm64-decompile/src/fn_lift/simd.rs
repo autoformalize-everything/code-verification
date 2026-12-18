@@ -321,6 +321,11 @@ pub(crate) enum FmovGprVecKind {
     ToDFromGpr64,
     ToSFromGpr32,
     ToHiDFromGpr64,
+    IntToFp {
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+    },
 }
 
 pub(crate) fn classify_fmov_gpr_vec(
@@ -341,9 +346,30 @@ pub(crate) fn classify_fmov_gpr_vec(
         Some(FmovGprVecKind::ToSFromGpr32)
     } else if opcode == 0b111 && sf && ftype == 0b10 && rmode == 0b01 {
         Some(FmovGprVecKind::ToHiDFromGpr64)
+    } else if rmode == 0b00
+        && (opcode == 0b010 || opcode == 0b011)
+        && (ftype == 0b00 || ftype == 0b01)
+    {
+        Some(FmovGprVecKind::IntToFp {
+            src64: sf,
+            dst64: ftype == 0b01,
+            unsigned: opcode == 0b011,
+        })
     } else {
         None
     }
+}
+
+pub(crate) fn valid_fp_data_proc1(ftype: u8, opcode: u8) -> bool {
+    match ftype {
+        0 => matches!(opcode, 0 | 1 | 2 | 3 | 5 | 8 | 9 | 10 | 11 | 12 | 14 | 15),
+        1 => matches!(opcode, 0 | 1 | 2 | 3 | 4 | 8 | 9 | 10 | 11 | 12 | 14 | 15),
+        _ => false,
+    }
+}
+
+pub(crate) fn valid_fp_data_proc2(ftype: u8, opcode: u8) -> bool {
+    matches!(ftype, 0 | 1) && opcode <= 8
 }
 
 pub(crate) fn simd_ld_st_single_info(
@@ -832,8 +858,82 @@ impl FnLiftState {
                 let res = self.emit2(PureOp::FmovHiDFrom64, vd, rn_id);
                 self.write_vreg(rd, res)
             }
+            Some(FmovGprVecKind::IntToFp {
+                src64,
+                dst64,
+                unsigned,
+            }) => {
+                let src = Reg::from_zr(rn as u32);
+                let rn_id = if src64 {
+                    self.read_reg64(lay, src)?
+                } else {
+                    self.read_reg32(lay, src)?
+                };
+                let res = self.emit1(
+                    PureOp::IntToFp {
+                        src_vec: false,
+                        src64,
+                        dst64,
+                        unsigned,
+                    },
+                    rn_id,
+                );
+                self.write_vreg(rd, res)
+            }
             None => bail!("unsupported fmovGprVec"),
         }
+    }
+
+    pub(super) fn lift_simd_int_to_fp_scalar(
+        &mut self,
+        unsigned: bool,
+        is64: bool,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        let vn = self.read_vreg(rn)?;
+        let res = self.emit1(
+            PureOp::IntToFp {
+                src_vec: true,
+                src64: is64,
+                dst64: is64,
+                unsigned,
+            },
+            vn,
+        );
+        self.write_vreg(rd, res)
+    }
+
+    pub(super) fn lift_fp_data_proc1(
+        &mut self,
+        ftype: u8,
+        opcode: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        if !valid_fp_data_proc1(ftype, opcode) {
+            bail!("unsupported fpDataProc1");
+        }
+        let vn = self.read_vreg(rn)?;
+        let res = self.emit1(PureOp::FpDataProc1 { ftype, opcode }, vn);
+        self.write_vreg(rd, res)
+    }
+
+    pub(super) fn lift_fp_data_proc2(
+        &mut self,
+        ftype: u8,
+        rm: u8,
+        opcode: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        if !valid_fp_data_proc2(ftype, opcode) {
+            bail!("unsupported fpDataProc2");
+        }
+        let vn = self.read_vreg(rn)?;
+        let vm = self.read_vreg(rm)?;
+        let res = self.emit2(PureOp::FpDataProc2 { ftype, opcode }, vn, vm);
+        self.write_vreg(rd, res)
     }
 
     pub(super) fn lift_simd_imm_shift(

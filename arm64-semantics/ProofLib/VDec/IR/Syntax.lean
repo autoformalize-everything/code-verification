@@ -11,6 +11,7 @@ module
 
 public import AsmCore.Pure.Bytes
 public import ProofLib.BV.FlagsCore
+public import ProofLib.VDec.IR.FpPure
 public import ProofLib.VDec.IR.SimdPure
 
 /-!
@@ -242,6 +243,9 @@ inductive PureOp where
   | dup8b | cmeq8b | cmltZero8b | umaxv8b
   | fmov64FromD | fmov32FromS | fmovDFrom64
   | fmovSFrom32 | fmov64FromHiD | fmovHiDFrom64
+  | intToFp (srcVec src64 dst64 unsigned : Bool)
+  | fpDataProc1 (ftype : BitVec 2) (opcode : BitVec 6)
+  | fpDataProc2 (ftype : BitVec 2) (opcode : BitVec 4)
   | simdThreeSame (q u : Bool) (size : BitVec 2) (opc : BitVec 5)
   | simdTwoRegMisc (q u : Bool) (size : BitVec 2) (opc : BitVec 5)
   | simdImmShift (q op : Bool) (immh : BitVec 4) (immb : BitVec 3) (opc : BitVec 5)
@@ -500,6 +504,13 @@ end
   | .fmov64FromHiD, [a] => .i64 ((a.as128 >>> 64).truncate 64)
   | .fmovHiDFrom64, [vd, val64] =>
       .v128 ((vd.as128 &&& 0xffffffffffffffff#128) ||| (val64.as64.zeroExtend 128 <<< 64))
+  | .intToFp srcVec src64 dst64 unsigned, [a] =>
+      .v128 (evalIntToFpVal src64 dst64 unsigned
+        (if srcVec then a.as128.truncate 64 else a.as64))
+  | .fpDataProc1 ftype opcode, [vn] =>
+      .v128 (evalFpDataProc1Val ftype opcode vn.as128)
+  | .fpDataProc2 ftype opcode, [vn, vm] =>
+      .v128 (evalFpDataProc2Val ftype opcode vn.as128 vm.as128)
   | .simdThreeSame q u size opc, [vn, vm] =>
       .v128 (evalSimdThreeSameVal q u size opc vn.as128 vm.as128 0#128)
   | .simdThreeSame q u size opc, [vn, vm, vd] =>

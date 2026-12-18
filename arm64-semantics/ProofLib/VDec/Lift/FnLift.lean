@@ -1931,7 +1931,29 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
           let (rnId, st1) ← st.readReg64 lay (Reg.fromZRBits rn)
           let (resId, st2) := st1.emit2 .fmovHiDFrom64 vdId rnId
           st2.writeVreg rd resId
+        else if rmode == 0b00#2 && (opcode == 0b010#3 || opcode == 0b011#3) &&
+            (ftype == 0b00#2 || ftype == 0b01#2) then do
+          let unsigned := opcode == 0b011#3
+          let srcReg := Reg.fromZRBits rn
+          let (rnId, st1) ← if sf then st.readReg64 lay srcReg else st.readReg32 lay srcReg
+          let (resId, st2) := st1.emit1 (.intToFp false sf (ftype == 0b01#2) unsigned) rnId
+          st2.writeVreg rd resId
         else none
+    | .simdIntToFpScalar unsigned is64 rn rd => do
+        let vnId ← st.readVreg rn
+        let (resId, st1) := st.emit1 (.intToFp true is64 is64 unsigned) vnId
+        st1.writeVreg rd resId
+    | .fpDataProc1 ftype opcode rn rd => do
+        if !validFpDataProc1 ftype opcode then none
+        let vnId ← st.readVreg rn
+        let (resId, st1) := st.emit1 (.fpDataProc1 ftype opcode) vnId
+        st1.writeVreg rd resId
+    | .fpDataProc2 ftype rm opcode rn rd => do
+        if !validFpDataProc2 ftype opcode then none
+        let vnId ← st.readVreg rn
+        let vmId ← st.readVreg rm
+        let (resId, st1) := st.emit2 (.fpDataProc2 ftype opcode) vnId vmId
+        st1.writeVreg rd resId
     | .simdImmShift q op immh immb opc rn rd =>
         if immh == 0#4 then
           match evalSimdMoviImm? q op immh immb opc rn with

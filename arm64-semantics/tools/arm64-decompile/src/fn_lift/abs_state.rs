@@ -1416,6 +1416,12 @@ impl AbsState {
                     self.clear_d_saved(rd);
                     self.vreg[rd as usize] = AbsVal::Ssa;
                 }
+                Some(FmovGprVecKind::IntToFp { .. }) => {
+                    add_gpr_use(&mut uses, Reg::from_zr(rn as u32));
+                    defs.insert(Loc::Vreg(rd));
+                    self.clear_d_saved(rd);
+                    self.vreg[rd as usize] = AbsVal::Ssa;
+                }
                 None => {
                     bail!(
                         "unsupported fmovGprVec (sf={} ftype={} rmode={} opc={})",
@@ -1426,6 +1432,20 @@ impl AbsState {
                     );
                 }
             },
+            Instr::FpDataProc1 { rn, rd, .. }
+            | Instr::SimdIntToFpScalar { rn, rd, .. } => {
+                uses.push(Loc::Vreg(rn));
+                defs.insert(Loc::Vreg(rd));
+                self.clear_d_saved(rd);
+                self.vreg[rd as usize] = AbsVal::Ssa;
+            }
+            Instr::FpDataProc2 { rm, rn, rd, .. } => {
+                uses.push(Loc::Vreg(rn));
+                uses.push(Loc::Vreg(rm));
+                defs.insert(Loc::Vreg(rd));
+                self.clear_d_saved(rd);
+                self.vreg[rd as usize] = AbsVal::Ssa;
+            }
             Instr::SimdImmShift {
                 q,
                 op,

@@ -638,6 +638,31 @@ fn fmt_instr(inst: Instr) -> String {
             ".fmovGprVec {} {}#2 {}#2 {}#3 {}#5 {}#5",
             sf, ftype, rmode, opcode, rn, rd
         ),
+        Instr::FpDataProc1 {
+            ftype,
+            opcode,
+            rn,
+            rd,
+        } => format!(".fpDataProc1 {}#2 {}#6 {}#5 {}#5", ftype, opcode, rn, rd),
+        Instr::FpDataProc2 {
+            ftype,
+            rm,
+            opcode,
+            rn,
+            rd,
+        } => format!(
+            ".fpDataProc2 {}#2 {}#5 {}#4 {}#5 {}#5",
+            ftype, rm, opcode, rn, rd
+        ),
+        Instr::SimdIntToFpScalar {
+            unsigned,
+            is64,
+            rn,
+            rd,
+        } => format!(
+            ".simdIntToFpScalar {} {} {}#5 {}#5",
+            unsigned, is64, rn, rd
+        ),
         Instr::SimdImmShift {
             q,
             op,
@@ -1002,6 +1027,18 @@ pub(crate) fn fmt_pure_op(op: &PureOp) -> String {
         PureOp::FmovSFrom32 => ".fmovSFrom32".into(),
         PureOp::Fmov64FromHiD => ".fmov64FromHiD".into(),
         PureOp::FmovHiDFrom64 => ".fmovHiDFrom64".into(),
+        PureOp::IntToFp {
+            src_vec,
+            src64,
+            dst64,
+            unsigned,
+        } => format!("(.intToFp {} {} {} {})", src_vec, src64, dst64, unsigned),
+        PureOp::FpDataProc1 { ftype, opcode } => {
+            format!("(.fpDataProc1 {}#2 {}#6)", ftype, opcode)
+        }
+        PureOp::FpDataProc2 { ftype, opcode } => {
+            format!("(.fpDataProc2 {}#2 {}#4)", ftype, opcode)
+        }
         PureOp::SimdThreeSame { q, u, size, opc } => {
             format!("(.simdThreeSame {} {} {}#2 {}#5)", q, u, size, opc)
         }

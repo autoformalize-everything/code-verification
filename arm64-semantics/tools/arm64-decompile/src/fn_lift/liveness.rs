@@ -443,8 +443,26 @@ pub(crate) fn simd_vreg_effects(mi: &FnMachInst) -> SimdVregEffects {
                 eff.writes.push((rd, 0xff00));
                 eff.partial_rmw.push(rd);
             }
+            Some(FmovGprVecKind::IntToFp { dst64, .. }) => {
+                eff.writes.push((rd, if dst64 { 0x00ff } else { 0x000f }));
+            }
             None => {}
         },
+        Instr::FpDataProc1 { ftype, rn, rd, .. } => {
+            eff.reads.push((rn, if ftype == 1 { 0x00ff } else { 0x000f }));
+            eff.writes.push((rd, 0xffff));
+        }
+        Instr::FpDataProc2 { ftype, rm, rn, rd, .. } => {
+            let m = if ftype == 1 { 0x00ff } else { 0x000f };
+            eff.reads.push((rn, m));
+            eff.reads.push((rm, m));
+            eff.writes.push((rd, 0xffff));
+        }
+        Instr::SimdIntToFpScalar { is64, rn, rd, .. } => {
+            let m = if is64 { 0x00ff } else { 0x000f };
+            eff.reads.push((rn, m));
+            eff.writes.push((rd, 0xffff));
+        }
         Instr::SimdImmShift {
             q,
             op,

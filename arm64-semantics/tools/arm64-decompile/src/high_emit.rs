@@ -3217,6 +3217,46 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
                 None,
             )
         }
+        PureOp::IntToFp {
+            src_vec,
+            src64,
+            dst64,
+            unsigned,
+        } => {
+            let a = expect_args(op, args, 1)?;
+            let input = if src_vec {
+                format!("({}).truncate 64", g128(a[0])?)
+            } else {
+                g64(a[0])?
+            };
+            (
+                ParamTy::V128,
+                format!("evalIntToFpVal {} {} {} {}", src64, dst64, unsigned, input),
+                false,
+                ValOrigin::Other,
+                None,
+            )
+        }
+        PureOp::FpDataProc1 { ftype, opcode } => {
+            let a = expect_args(op, args, 1)?;
+            (
+                ParamTy::V128,
+                format!("evalFpDataProc1Val {}#2 {}#6 {}", ftype, opcode, g128(a[0])?),
+                false,
+                ValOrigin::Other,
+                None,
+            )
+        }
+        PureOp::FpDataProc2 { ftype, opcode } => {
+            let a = expect_args(op, args, 2)?;
+            (
+                ParamTy::V128,
+                format!("evalFpDataProc2Val {}#2 {}#4 {} {}", ftype, opcode, g128(a[0])?, g128(a[1])?),
+                false,
+                ValOrigin::Other,
+                None,
+            )
+        }
         PureOp::SimdThreeSame { q, u, size, opc } => {
             let vd = if args.len() == 3 {
                 g128(args[2])?

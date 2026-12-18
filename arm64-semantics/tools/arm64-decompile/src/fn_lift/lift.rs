@@ -768,6 +768,25 @@ impl FnLiftState {
                     rn,
                     rd,
                 } => self.lift_fmov_gpr_vec(lay, sf, ftype, rmode, opcode, rn, rd),
+                Instr::FpDataProc1 {
+                    ftype,
+                    opcode,
+                    rn,
+                    rd,
+                } => self.lift_fp_data_proc1(ftype, opcode, rn, rd),
+                Instr::FpDataProc2 {
+                    ftype,
+                    rm,
+                    opcode,
+                    rn,
+                    rd,
+                } => self.lift_fp_data_proc2(ftype, rm, opcode, rn, rd),
+                Instr::SimdIntToFpScalar {
+                    unsigned,
+                    is64,
+                    rn,
+                    rd,
+                } => self.lift_simd_int_to_fp_scalar(unsigned, is64, rn, rd),
                 Instr::SimdImmShift {
                     q,
                     op,
