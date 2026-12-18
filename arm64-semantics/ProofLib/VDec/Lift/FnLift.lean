@@ -20,7 +20,7 @@ public import ProofLib.VDec.IR.FpPure
   - Lifts decoded `FnMachCFG` basic blocks into typed De Bruijn `LowIR` blocks under cutpoint
     `FnHints` and frame layout `FrameLayout`.
   - Direct `[sp|x29, #imm]` accesses resolve against private slots (zero IR ops); escaped
-    Escaped stack pointers materialize as `PureOp.allocaAddr`. Low-word reads can also use
+    stack pointers materialize as `PureOp.allocaAddr`. Low-word reads can also use
     `PureOp.entrySp32`, which carries no memory ownership.
   - Mid-block `.call26` (`BL`) emits `Op.call`, enforcing `i64` ABI boundaries, clobbering
     `x0..x18`, `x30`, `flags`, and preserving `x19..x29`, `sp`, and all private stack slots.
