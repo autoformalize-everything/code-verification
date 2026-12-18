@@ -605,7 +605,7 @@ end
 @[expose] def FnLiftState.readReg32 (lay : FrameLayout) (st : FnLiftState) (r : Reg) : Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const32 0#32))
-  | .sp => none
+  | .sp => materialize32 lay st (.entrySp st.spOff)
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
@@ -619,7 +619,7 @@ end
     Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const32 0#32))
-  | .sp => none
+  | .sp => materialize32 lay st (.entrySp st.spOff)
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with

@@ -692,7 +692,10 @@ noncomputable def fnReadReg32_run {pl : LinkPlacement} {lay : FrameLayout} {call
     simp only [FnLiftState.readReg32, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact (fnEmit0_run (pl := pl) lay callees rb0 st rb (.const32 0#32)).map fun _ h => h
-  | sp => simp [FnLiftState.readReg32] at h
+  | sp =>
+    unfold FnLiftState.readReg32 at h
+    exact materialize32_run (sv := .entrySp st.spOff) (v := rb.sp) hvalid h
+      (fun _ _ hrel => ⟨trivial, hrel.sp_eq⟩)
   | gpr idx =>
     unfold FnLiftState.readReg32 at h
     by_cases hlt : idx.toNat < 31
@@ -759,7 +762,10 @@ noncomputable def fnReadReg32OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
     simp only [FnLiftState.readReg32OrUndef, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact (fnEmit0_run (pl := pl) lay callees rb0 st rb (.const32 0#32)).map fun _ h => h
-  | sp => simp [FnLiftState.readReg32OrUndef] at h
+  | sp =>
+    unfold FnLiftState.readReg32OrUndef at h
+    exact materialize32_run (sv := .entrySp st.spOff) (v := rb.sp) hvalid h
+      (fun _ _ hrel => ⟨trivial, hrel.sp_eq⟩)
   | gpr idx =>
     unfold FnLiftState.readReg32OrUndef at h
     by_cases hlt : idx.toNat < 31

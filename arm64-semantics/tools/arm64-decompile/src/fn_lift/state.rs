@@ -318,7 +318,7 @@ impl FnLiftState {
     pub(super) fn read_reg32(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const32(0))),
-            Reg::Sp => bail!("cannot read SP as 32-bit"),
+            Reg::Sp => self.materialize32(lay, SymVal::EntrySp(self.sp_off)),
             Reg::Gpr(idx) if idx < 31 => {
                 let Some(sv) = self.gpr[idx as usize].clone() else {
                     bail!("register w{} is not defined", idx);
@@ -332,7 +332,7 @@ impl FnLiftState {
     pub(super) fn read_reg32_or_undef(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const32(0))),
-            Reg::Sp => bail!("cannot read SP as 32-bit"),
+            Reg::Sp => self.materialize32(lay, SymVal::EntrySp(self.sp_off)),
             Reg::Gpr(idx) if idx < 31 => match self.gpr[idx as usize].clone() {
                 Some(sv) => self.materialize32(lay, sv),
                 None => {
