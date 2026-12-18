@@ -1,0 +1,20 @@
+# `arm64-decompile` configuration for `BZ2_bz__AssertH__fail` (bzlib.c:41-85): lift the
+# function's code atom `bZ2_bz_AssertH_failAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/BZ2_bz__AssertH__fail"
+v2 = true
+
+[[fn]]
+atom = "bZ2_bz_AssertH_fail"
+fn_name = "bz__AssertH__fail"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_bz__AssertH__fail"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0"]
+ret = []
+noreturn_syms = ["exit"]
+call_sigs = { "fprintf" = [8, 0], "fwrite" = [4, 1], "exit" = [1, 0] }

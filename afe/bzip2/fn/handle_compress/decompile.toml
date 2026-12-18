@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `handle_compress` (bzlib.c:360-403): lift the
+# function's code atom `handle_compressAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/handle_compress"
+v2 = true
+
+[[fn]]
+atom = "handle_compress"
+fn_name = "handle_compress"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.handle_compress"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "BZ2_compressBlock" = [2, 0], "atom:copy_input_until_stopAtomId" = [1, 1], "atom:copy_output_until_stopAtomId" = [1, 1], "atom:flush_RLAtomId" = [1, 0], "atom:isempty_RLAtomId" = [1, 1], "atom:prepare_new_blockAtomId" = [1, 0] }

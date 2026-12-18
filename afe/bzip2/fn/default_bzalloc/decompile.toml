@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `default_bzalloc` (bzlib.c:101-106): lift the
+# function's code atom `default_bzallocAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/default_bzalloc"
+v2 = true
+
+[[fn]]
+atom = "default_bzalloc"
+fn_name = "default_bzalloc"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.default_bzalloc"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0", "x1", "x2"]
+ret = ["x0"]
+call_sigs = { "malloc" = [1, 1] }

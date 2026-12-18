@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `BZ2_compressBlock` (compress.c:602-667): lift the
+# function's code atom `bZ2_compressBlockAtom` (objects/build/compress.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Compress.lean"
+out_dir = "fn/BZ2_compressBlock"
+v2 = true
+
+[[fn]]
+atom = "bZ2_compressBlock"
+fn_name = "compressBlock"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_compressBlock"
+atom_import = "Bzip2ProofLib.Atoms.Compress"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "BZ2_blockSort" = [1, 0], "BZ2_bsInitWrite" = [1, 0], "fprintf" = [8, 0], "atom:bsFinishWriteAtomId" = [1, 0], "atom:bsPutUCharAtomId" = [2, 0], "atom:bsPutUInt32AtomId" = [2, 0], "atom:bsWAtomId" = [3, 0], "atom:generateMTFValuesAtomId" = [1, 0], "atom:sendMTFValuesAtomId" = [1, 1] }

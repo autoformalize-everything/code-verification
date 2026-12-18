@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `BZ2_bzReadClose` (bzlib.c:1146-1160): lift the
+# function's code atom `bZ2_bzReadCloseAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/BZ2_bzReadClose"
+v2 = true
+
+[[fn]]
+atom = "bZ2_bzReadClose"
+fn_name = "bzReadClose"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_bzReadClose"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "BZ2_bzDecompressEnd" = [1, 1], "free" = [1, 0] }

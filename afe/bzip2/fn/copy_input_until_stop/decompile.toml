@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `copy_input_until_stop` (bzlib.c:288-329): lift the
+# function's code atom `copy_input_until_stopAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/copy_input_until_stop"
+v2 = true
+
+[[fn]]
+atom = "copy_input_until_stop"
+fn_name = "copy_input_until_stop"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.copy_input_until_stop"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "atom:add_pair_to_blockAtomId" = [1, 0] }

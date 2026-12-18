@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `fallbackSimpleSort` (blocksort.c:30-59): lift the
+# function's code atom `fallbackSimpleSortAtom` (objects/build/blocksort.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Blocksort.lean"
+out_dir = "fn/fallbackSimpleSort"
+v2 = true
+
+[[fn]]
+atom = "fallbackSimpleSort"
+fn_name = "fallbackSimpleSort"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.fallbackSimpleSort"
+atom_import = "Bzip2ProofLib.Atoms.Blocksort"
+args = ["x0", "x1", "x2", "x3"]
+ret = []

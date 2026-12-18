@@ -1,0 +1,20 @@
+# `arm64-decompile` configuration for `BZ2_bzCompressEnd` (bzlib.c:468-484): lift the
+# function's code atom `bZ2_bzCompressEndAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/BZ2_bzCompressEnd"
+v2 = true
+
+[[fn]]
+atom = "bZ2_bzCompressEnd"
+fn_name = "bzCompressEnd"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_bzCompressEnd"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0"]
+ret = ["x0"]
+# Each BLR calls bzfree(opaque, address) (bzlib_private.h:103, bzlib.c:476-479).
+indirect_sigs = ["0x44:2:0", "0x58:2:0", "0x6c:2:0", "0x84:2:0"]

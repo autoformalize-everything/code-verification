@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `mainGtU` (blocksort.c:345-469): lift the
+# function's code atom `mainGtUAtom` (objects/build/blocksort.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Blocksort.lean"
+out_dir = "fn/mainGtU"
+v2 = true
+
+[[fn]]
+atom = "mainGtU"
+fn_name = "mainGtU"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.mainGtU"
+atom_import = "Bzip2ProofLib.Atoms.Blocksort"
+args = ["x0", "x1", "x2", "x3", "x4", "x5"]
+ret = ["x0"]

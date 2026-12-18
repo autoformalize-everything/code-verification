@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `BZ2_bzWrite` (bzlib.c:964-1005): lift the
+# function's code atom `bZ2_bzWriteAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/BZ2_bzWrite"
+v2 = true
+
+[[fn]]
+atom = "bZ2_bzWrite"
+fn_name = "bzWrite"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_bzWrite"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0", "x1", "x2", "x3"]
+ret = []
+call_sigs = { "BZ2_bzCompress" = [2, 1], "ferror" = [1, 1], "fwrite" = [4, 1] }

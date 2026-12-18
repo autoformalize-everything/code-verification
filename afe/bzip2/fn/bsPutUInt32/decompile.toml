@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `bsPutUInt32` (compress.c:82-89): lift the
+# function's code atom `bsPutUInt32Atom` (objects/build/compress.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Compress.lean"
+out_dir = "fn/bsPutUInt32"
+v2 = true
+
+[[fn]]
+atom = "bsPutUInt32"
+fn_name = "bsPutUInt32"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.bsPutUInt32"
+atom_import = "Bzip2ProofLib.Atoms.Compress"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "atom:bsWAtomId" = [3, 0] }

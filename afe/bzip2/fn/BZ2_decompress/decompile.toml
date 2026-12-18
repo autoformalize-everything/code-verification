@@ -1,0 +1,20 @@
+# `arm64-decompile` configuration for `BZ2_decompress` (decompress.c:106-647): lift the
+# function's code atom `bZ2_decompressAtom` (objects/build/decompress.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Decompress.lean"
+out_dir = "fn/BZ2_decompress"
+v2 = true
+
+[[fn]]
+atom = "bZ2_decompress"
+fn_name = "decompress"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_decompress"
+atom_import = "Bzip2ProofLib.Atoms.Decompress"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "BZ2_bz__AssertH__fail" = [1, 0], "BZ2_hbCreateDecodeTables" = [7, 0], "BZ2_indexIntoF" = [2, 1], "fprintf" = [8, 0], "fwrite" = [4, 1], "memset" = [3, 1], "atom:makeMaps_dAtomId" = [1, 0] }
+shards = 8

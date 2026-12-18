@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `bsPutUChar` (compress.c:93-97): lift the
+# function's code atom `bsPutUCharAtom` (objects/build/compress.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Compress.lean"
+out_dir = "fn/bsPutUChar"
+v2 = true
+
+[[fn]]
+atom = "bsPutUChar"
+fn_name = "bsPutUChar"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.bsPutUChar"
+atom_import = "Bzip2ProofLib.Atoms.Compress"
+args = ["x0", "x1"]
+ret = []
+call_sigs = { "atom:bsWAtomId" = [3, 0] }

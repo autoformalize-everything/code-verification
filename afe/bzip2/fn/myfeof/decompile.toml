@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `myfeof` (bzlib.c:906-912): lift the
+# function's code atom `myfeofAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/myfeof"
+v2 = true
+
+[[fn]]
+atom = "myfeof"
+fn_name = "myfeof"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.myfeof"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0"]
+ret = ["x0"]
+call_sigs = { "fgetc" = [1, 1], "ungetc" = [2, 1] }

@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `BZ2_bzlibVersion` (bzlib.c:1369-1372): lift the
+# function's code atom `bZ2_bzlibVersionAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/BZ2_bzlibVersion"
+v2 = true
+
+[[fn]]
+atom = "bZ2_bzlibVersion"
+fn_name = "bzlibVersion"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_bzlibVersion"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = []
+ret = ["x0"]

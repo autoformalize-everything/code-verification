@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `makeMaps_d` (decompress.c:26-36): lift the
+# function's code atom `makeMaps_dAtom` (objects/build/decompress.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Decompress.lean"
+out_dir = "fn/makeMaps_d"
+v2 = true
+
+[[fn]]
+atom = "makeMaps_d"
+fn_name = "makeMaps_d"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.makeMaps_d"
+atom_import = "Bzip2ProofLib.Atoms.Decompress"
+args = ["x0"]
+ret = []

@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `BZ2_hbCreateDecodeTables` (huffman.c:170-200): lift the
+# function's code atom `bZ2_hbCreateDecodeTablesAtom` (objects/build/huffman.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Huffman.lean"
+out_dir = "fn/BZ2_hbCreateDecodeTables"
+v2 = true
+
+[[fn]]
+atom = "bZ2_hbCreateDecodeTables"
+fn_name = "hbCreateDecodeTables"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_hbCreateDecodeTables"
+atom_import = "Bzip2ProofLib.Atoms.Huffman"
+args = ["x0", "x1", "x2", "x3", "x4", "x5", "x6"]
+ret = []

@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `bsFinishWrite` (compress.c:45-54): lift the
+# function's code atom `bsFinishWriteAtom` (objects/build/compress.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Compress.lean"
+out_dir = "fn/bsFinishWrite"
+v2 = true
+
+[[fn]]
+atom = "bsFinishWrite"
+fn_name = "bsFinishWrite"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.bsFinishWrite"
+atom_import = "Bzip2ProofLib.Atoms.Compress"
+args = ["x0"]
+ret = []

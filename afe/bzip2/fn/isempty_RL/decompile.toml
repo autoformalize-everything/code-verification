@@ -1,0 +1,18 @@
+# `arm64-decompile` configuration for `isempty_RL` (bzlib.c:138-144): lift the
+# function's code atom `isempty_RLAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/isempty_RL"
+v2 = true
+
+[[fn]]
+atom = "isempty_RL"
+fn_name = "isempty_RL"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.isempty_RL"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0"]
+ret = ["x0"]

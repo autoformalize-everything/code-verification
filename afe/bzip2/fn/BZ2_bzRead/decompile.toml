@@ -1,0 +1,19 @@
+# `arm64-decompile` configuration for `BZ2_bzRead` (bzlib.c:1164-1220): lift the
+# function's code atom `bZ2_bzReadAtom` (objects/build/bzlib.o) to LowIR with a
+# kernel-checked certificate that the blocks are the bytes (fn/<F>/Decomp.lean).
+# Written by `scripts/prooflib.py init` from `arm64-decompile --inspect`; the ABI
+# fields below may be edited (then regenerate: scripts/prooflib.py decomp <F>).
+base_dir = "../.."
+atoms = "Bzip2ProofLib/Atoms/Bzlib.lean"
+out_dir = "fn/BZ2_bzRead"
+v2 = true
+
+[[fn]]
+atom = "bZ2_bzRead"
+fn_name = "bzRead"
+out = "Decomp.lean"
+namespace = "Bzip2ProofLib.Decomp.BZ2_bzRead"
+atom_import = "Bzip2ProofLib.Atoms.Bzlib"
+args = ["x0", "x1", "x2", "x3"]
+ret = ["x0"]
+call_sigs = { "BZ2_bzDecompress" = [1, 1], "ferror" = [1, 1], "fread" = [4, 1], "atom:myfeofAtomId" = [1, 1] }
