@@ -11,7 +11,6 @@ module
 
 public import AsmCore.Pure.Bytes
 public import ProofLib.BV.FlagsCore
-public import ProofLib.VDec.IR.FpPure
 public import ProofLib.VDec.IR.SimdPure
 
 /-!
@@ -243,7 +242,8 @@ inductive PureOp where
   | dup8b | cmeq8b | cmltZero8b | umaxv8b
   | fmov64FromD | fmov32FromS | fmovDFrom64
   | fmovSFrom32 | fmov64FromHiD | fmovHiDFrom64
-  | intToFp (srcVec src64 dst64 unsigned : Bool)
+  | intToFp (srcVec src64 dst64 unsigned : Bool) (fbits : Nat)
+  | fmulElem (is64 : Bool) (index : BitVec 3)
   | fpDataProc1 (ftype : BitVec 2) (opcode : BitVec 6)
   | fpDataProc2 (ftype : BitVec 2) (opcode : BitVec 4)
   | simdThreeSame (q u : Bool) (size : BitVec 2) (opc : BitVec 5)
@@ -366,8 +366,16 @@ end
   | [] => []
   | i :: rest => envGet env i :: envGetList env rest
 
+/-- Target-supplied scalar floating-point semantics. The integer and vector IR
+    and the generic extraction and WP rules need no particular FP model. -/
+class FpSemantics where
+  intToFp : Bool → Bool → Bool → Nat → BitVec 64 → BitVec 128
+  fmulElem : Bool → BitVec 3 → BitVec 128 → BitVec 128 → BitVec 128
+  fpDataProc1 : BitVec 2 → BitVec 6 → BitVec 128 → BitVec 128
+  fpDataProc2 : BitVec 2 → BitVec 4 → BitVec 128 → BitVec 128 → BitVec 128
+
 /-- Evaluate a `PureOp` given concrete argument values, symbol resolver, and alloca bases. -/
-@[expose, reducible] def evalPureOp (symAddr : SymId → BitVec 64)
+@[expose, reducible] def evalPureOp [fp : FpSemantics] (symAddr : SymId → BitVec 64)
     (allocaBase : AllocaId → BitVec 64) : PureOp → List Val → Val
   | .const32 v, _ => .i32 v
   | .const64 v, _ => .i64 v
@@ -504,13 +512,15 @@ end
   | .fmov64FromHiD, [a] => .i64 ((a.as128 >>> 64).truncate 64)
   | .fmovHiDFrom64, [vd, val64] =>
       .v128 ((vd.as128 &&& 0xffffffffffffffff#128) ||| (val64.as64.zeroExtend 128 <<< 64))
-  | .intToFp srcVec src64 dst64 unsigned, [a] =>
-      .v128 (evalIntToFpVal src64 dst64 unsigned
+  | .intToFp srcVec src64 dst64 unsigned fbits, [a] =>
+      .v128 (fp.intToFp src64 dst64 unsigned fbits
         (if srcVec then a.as128.truncate 64 else a.as64))
+  | .fmulElem is64 index, [vn, vm] =>
+      .v128 (fp.fmulElem is64 index vn.as128 vm.as128)
   | .fpDataProc1 ftype opcode, [vn] =>
-      .v128 (evalFpDataProc1Val ftype opcode vn.as128)
+      .v128 (fp.fpDataProc1 ftype opcode vn.as128)
   | .fpDataProc2 ftype opcode, [vn, vm] =>
-      .v128 (evalFpDataProc2Val ftype opcode vn.as128 vm.as128)
+      .v128 (fp.fpDataProc2 ftype opcode vn.as128 vm.as128)
   | .simdThreeSame q u size opc, [vn, vm] =>
       .v128 (evalSimdThreeSameVal q u size opc vn.as128 vm.as128 0#128)
   | .simdThreeSame q u size opc, [vn, vm, vd] =>

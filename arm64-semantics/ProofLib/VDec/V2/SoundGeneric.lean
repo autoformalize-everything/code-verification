@@ -240,6 +240,9 @@ private theorem ofW_entails {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBri
     A.logic.Entails P Q := by
   rwa [B.entails_eq]
 
+section
+variable [FpSemantics]
+
 private theorem wpOpsW_conseqL {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W A] {callees : CalleeEnvW W}
     {ab : AllocaId → BitVec 64} {ops : List Op} {env : List Val} {P Q : W.Prop_}
     {K : List Val → W.Prop_ → Prop}
@@ -280,6 +283,8 @@ private theorem wpOpsW_uninitL {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2World
   have h := hw bs hbs
   rwa [B.sepConj_eq, B.ptsTo_eq] at h
 
+end
+
 /-! ## 3. Generic Soundness of `wpOpsG`, `wpTermG`, and `wpBlockG` into `WPGeneric` -/
 
 /-- Lift any V2 `wpOpsG` derivation into V1 `VDec.IR.wpOpsW W`. -/
@@ -297,7 +302,8 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
       K env' (A.logic.sepConj (A.logic.ptsToUninit addr len) R))
     (hcont : ∀ env' P', A.logic.Entails P' (K2 env') → K env' P')
     (hwp : A.logic.Entails P (wpOpsG A envCtx cfg allocaBase ops env K2)) :
-    wpOpsW W (v2CalleeEnvG A envCtx cfg) allocaBase ops env P K := by
+    @wpOpsW A.fp W (v2CalleeEnvG A envCtx cfg) allocaBase ops env P K := by
+  letI := A.fp
   letI := A.logic
   let callees := v2CalleeEnvG A envCtx cfg
   induction ops generalizing env P with
@@ -695,6 +701,9 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
     exact reifyPredG_unwrap (Φ := fun P' => wpOpsW W callees allocaBase (op :: rest) env P' K)
       wpOpsW_conseqL wpOpsW_pureL wpOpsW_existsL hent
 
+section
+variable [FpSemantics]
+
 private theorem wpOpsW_flatten_nil_aux {W : VDecWorld} {callees : CalleeEnvW W}
     {allocaBase : AllocaId → BitVec 64} {ops : List Op} {env : List Val} {P : W.Prop_}
     {k k0 : List Val → W.Prop_ → Prop}
@@ -1054,17 +1063,20 @@ private theorem wpTermG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2World
         (fun rv Q => W.Entails Q (W.bupd (tailPost2 rv)))))
     wpOpsW_conseqL wpOpsW_pureL wpOpsW_existsL (wpModalG_elim_closed hcl h hstep_r)
 
+end
+
 /-- Lift any V2 `wpBlockG` derivation directly into V1 `VDec.IR.IRReachesCoreW W`. -/
 theorem wpBlockG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W A] {envCtx : A.EnvCtx} {cfg : A.CallCfg}
     {fn : IRFn} {allocaBase : AllocaId → BitVec 64}
     {post tailPost : List Val → W.Prop_} {bid : BlockId} {args : List Val} {P : W.Prop_}
     (h : A.logic.Entails P (wpBlockG A envCtx cfg fn allocaBase post bid args tailPost)) :
-    IRReachesCoreW W fn (v2CalleeEnvG A envCtx cfg) allocaBase
+    @IRReachesCoreW A.fp W fn (v2CalleeEnvG A envCtx cfg) allocaBase
       (fun rv => if fn.allocas.isEmpty then
         (if validRetsG A cfg rv then post rv else A.logic.sepExistsT fun R : W.Prop_ => R)
         else post rv)
       (fun rv => if validRetsG A cfg rv then tailPost rv else A.logic.sepExistsT fun R : W.Prop_ => R)
       bid args P := by
+  letI := A.fp
   letI := A.logic
   let callees := v2CalleeEnvG A envCtx cfg
   let post2 : List Val → W.Prop_ := fun rv =>
@@ -1196,6 +1208,8 @@ theorem wpBlockG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge 
 
 /-! ## 4. Callee-Environment Monotonicity over `WPGeneric` -/
 
+variable [FpSemantics]
+
 /-- Lift `wpOpStepW` along an inclusion of callee environments with identical `symAddr`. -/
 theorem wpOpStepW_mono_callees {W : VDecWorld} {c1 c2 : CalleeEnvW W}
     (hsym : c1.symAddr = c2.symAddr)
@@ -1248,6 +1262,7 @@ theorem wpOpsW_mono_callees {W : VDecWorld} {c1 c2 : CalleeEnvW W}
   | exists_left _ ih => exact .exists_left ih
   | materialize_uninit addr len _ ih => exact .materialize_uninit addr len ih
 
+omit [FpSemantics] in
 /-- Lift `wpTermW` along an inclusion of callee environments. -/
 theorem wpTermW_mono_callees {W : VDecWorld} {c1 c2 : CalleeEnvW W}
     (hcall : ∀ sym s, c1.hasCall sym s → c2.hasCall sym s)

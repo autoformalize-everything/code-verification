@@ -515,6 +515,8 @@ private def MProgOkStepW (W : VDecWorld) (callees : CalleeEnvW W) (ro : List Sep
           (W.bupd (W.sepConj (spec.pre args) R)) ∧
         (∀ rv : List Val, W.Entails (spec.post args rv) (W.pure False))
 
+variable [FpSemantics]
+
 private theorem mprogOkW_lift_wpOpsW {W : VDecWorld}
     {callees : CalleeEnvW W} {ab : AllocaId → BitVec 64}
     {ro : List SepRegion} {tailPost : List Val → W.Prop_}

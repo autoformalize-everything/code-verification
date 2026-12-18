@@ -1117,6 +1117,8 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
 
 /-! ## Generalized Monadic `LowIR` Evaluator -/
 
+variable [FpSemantics]
+
 /-- Effect-polymorphic straight-line evaluator for `LowIR` operations into `MProg`.
     Supports all `.pure` ops (including `.allocaAddr`), `.undef64`, `.load`, `.loadPair64`,
     `.loadD`, `.loadQ`, `.store`, `.storePair64`, `.storeD`, `.storeQ`, `.call`, and

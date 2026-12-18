@@ -20,10 +20,6 @@ weak.linter.unnecessarySeqFocus = false
 name = "asm-core"
 path = "../../AsmCore"
 
-[[require]]
-name = "arm64"
-path = "../../Arm64"
-
 [[lean_lib]]
 name = "Iris"
 srcDir = "../third_party/iris-lean-675fa39d"
@@ -212,7 +208,6 @@ globs = [
   "ProofLib.VDec.High.Control",
   "ProofLib.VDec.High.FuseCore",
   "ProofLib.VDec.IR.BV",
-  "ProofLib.VDec.IR.FpPure",
   "ProofLib.VDec.IR.SimdPure",
   "ProofLib.IPM.Core",
   "ProofLib.Sep.Tree",

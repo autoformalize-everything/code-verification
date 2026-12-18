@@ -254,7 +254,7 @@ theorem readMemRegionsN_soundW {W : VDecWorld} {regs : List SepRegion} {addr : B
             (W.sepConj_mono_right _ hbwd)
 
 /-- Soundness of straight-line pure / read-only operation evaluation into `wpOpsW W`. -/
-theorem evalPureOps_soundW {W : VDecWorld} {callees : CalleeEnvW W} {ab : AllocaId → BitVec 64}
+theorem evalPureOps_soundW [FpSemantics] {W : VDecWorld} {callees : CalleeEnvW W} {ab : AllocaId → BitVec 64}
     {regs : List SepRegion} {ops : List Op} {env env' : List Val}
     {R : W.Prop_} {k : List Val → W.Prop_ → Prop}
     (heval : evalPureOps callees.symAddr (sepRegionsToMem regs) ops env = some env')
@@ -352,7 +352,7 @@ theorem wpSwitchW_of_lookupSwitch {W : VDecWorld}
         exact ih hrest
 
 /-- Once-and-for-all soundness of `evalPureFuel` into `IRReachesW W`. -/
-theorem evalPureFuel_soundW {W : VDecWorld} {fn : IRFn} {callees : CalleeEnvW W}
+theorem evalPureFuel_soundW [FpSemantics] {W : VDecWorld} {fn : IRFn} {callees : CalleeEnvW W}
     {ab : AllocaId → BitVec 64} {regs : List SepRegion} {post : List Val → W.Prop_}
     {fuel : Nat} {bid : BlockId} {args retVals : List Val} {R : W.Prop_}
     (heval : evalPureFuel fn callees.symAddr (sepRegionsToMem regs) fuel bid args = some retVals)
@@ -407,7 +407,7 @@ theorem evalPureFuel_soundW {W : VDecWorld} {fn : IRFn} {callees : CalleeEnvW W}
                   simp [hterm] at heval
 
 /-- Soundness corollary for acyclic functions certified by `extractPure` over any `W : VDecWorld`. -/
-theorem extractPure_soundW {W : VDecWorld} {fn : IRFn} {p : PureProg} {callees : CalleeEnvW W}
+theorem extractPure_soundW [FpSemantics] {W : VDecWorld} {fn : IRFn} {p : PureProg} {callees : CalleeEnvW W}
     {ab : AllocaId → BitVec 64} {regs : List SepRegion} {post : List Val → W.Prop_}
     {args retVals : List Val} {R : W.Prop_}
     (hextract : extractPure fn = some p)

@@ -9,7 +9,8 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.ISA.Float
+public import Arm64.Trusted.ISA.Eval
+public import ProofLib.VDec.IR.Syntax
 
 /-!
 # Scalar Floating-Point Pure Operators (`VDec.IR.FpPure`)
@@ -91,22 +92,33 @@ open Arm64
     evalFp2OpFlags64 opcode (vn.truncate 64) (vm.truncate 64)
 
 /-- Value semantics of scalar `SCVTF`/`UCVTF` from a 32- or 64-bit integer. -/
-@[expose] def evalIntToFpVal (src64 dst64 unsigned : Bool) (x : BitVec 64) : BitVec 128 :=
+@[expose] def evalIntToFpVal (src64 dst64 unsigned : Bool) (fbits : Nat) (x : BitVec 64) : BitVec 128 :=
   if dst64 then
-    (if src64 then evalIntToFp64_64 unsigned x
-      else evalIntToFp64_32 unsigned (x.truncate 32)).zeroExtend 128
+    (if src64 then evalFixedToFp64_64 unsigned fbits x
+      else evalFixedToFp64_32 unsigned fbits (x.truncate 32)).zeroExtend 128
   else
-    (if src64 then evalIntToFp32_64 unsigned x
-      else evalIntToFp32_32 unsigned (x.truncate 32)).zeroExtend 128
+    (if src64 then evalFixedToFp32_64 unsigned fbits x
+      else evalFixedToFp32_32 unsigned fbits (x.truncate 32)).zeroExtend 128
 
 /-- FPSR flags accumulated by scalar `SCVTF`/`UCVTF`. -/
-@[expose] def evalIntToFpFlags (src64 dst64 unsigned : Bool) (x : BitVec 64) : BitVec 32 :=
+@[expose] def evalIntToFpFlags (src64 dst64 unsigned : Bool) (fbits : Nat) (x : BitVec 64) : BitVec 32 :=
   if dst64 then
-    if src64 then evalIntToFpFlags64_64 unsigned x
-    else evalIntToFpFlags64_32 unsigned (x.truncate 32)
+    if src64 then evalFixedToFpFlags64_64 unsigned fbits x
+    else evalFixedToFpFlags64_32 unsigned fbits (x.truncate 32)
   else
-    if src64 then evalIntToFpFlags32_64 unsigned x
-    else evalIntToFpFlags32_32 unsigned (x.truncate 32)
+    if src64 then evalFixedToFpFlags32_64 unsigned fbits x
+    else evalFixedToFpFlags32_32 unsigned fbits (x.truncate 32)
+
+/-- The indexed multiply ignores the old destination, so no accumulator is needed. -/
+@[expose] def evalFmulElem (is64 : Bool) (index : BitVec 3) (vn vm : BitVec 128) :
+    BitVec 128 × BitVec 32 :=
+  evalSimdElemFp true true .fmul (if is64 then .d else .s) index 0#128 vn vm
+
+instance arm64FpSemantics : FpSemantics where
+  intToFp := evalIntToFpVal
+  fmulElem := fun is64 index vn vm => (evalFmulElem is64 index vn vm).1
+  fpDataProc1 := evalFpDataProc1Val
+  fpDataProc2 := evalFpDataProc2Val
 
 end VDec.IR
 
