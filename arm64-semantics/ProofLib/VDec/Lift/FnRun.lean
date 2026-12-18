@@ -576,7 +576,9 @@ noncomputable def materialize32_run {pl : LinkPlacement} {lay : FrameLayout} {ca
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
         exact (fnEmit0_run (pl := pl) lay callees rb0 st rb
           (.entrySp32 lay.allocaSizes.length off)).map fun _ ⟨hlt, hget⟩ =>
-            ⟨hlt, by simpa only [evalPureOp, allocaBaseOf_entrySp _ hvalid] using hget⟩
+            ⟨hlt, by
+              simpa only [FnLiftState.emit0, FnLiftState.pushOp, evalPureOp,
+                allocaBaseOf_entrySp _ hvalid] using hget⟩
       | some p =>
         rcases p with ⟨id64, st1⟩
         simp only [hm, Option.some.injEq] at h
@@ -585,7 +587,8 @@ noncomputable def materialize32_run {pl : LinkPlacement} {lay : FrameLayout} {ca
           (rb := rb) hvalid hm
         have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 id64
         exact (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
-          simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp id64 h1).trans hv1) h1⟩
+          simpa only [FnLiftState.emit1, FnLiftState.pushOp, evalPureOp, Val.as64] using
+            hv2 _ (fun _ => (hp id64 h1).trans hv1) h1⟩
     exact {
       delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
       spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
@@ -726,9 +729,8 @@ noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayou
     exact (fnReadReg64_run hvalid hread).map fun _ ⟨hlt, hget⟩ =>
       ⟨hlt, by simp only [hget, Val.as64]⟩
   | none =>
-    rw [hread] at h
-    split at h
-    next hbit =>
+    by_cases hbit : bit < 32
+    · simp only [hread, hbit, ↓reduceIte] at h
       cases hword : st.readReg32 lay r with
       | none => simp [hword] at h
       | some p =>
@@ -739,11 +741,13 @@ noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayou
           (rb := rb) hvalid hword
         have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .zext32to64 id32
         refine (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, ?_⟩
-        rw [hv2 _ (fun _ => (hp id32 h1).trans hv1) h1]
+        have hget := hv2 _ (fun _ => (hp id32 h1).trans hv1) h1
+        dsimp only [FnLiftState.emit1, FnLiftState.pushOp] at hget
+        rw [hget]
         have hbit64 : bit < 64 := by omega
-        simp [evalPureOp, Val.as32, Val.as64, MachineRegs.readReg32, BitVec.zeroExtend,
+        simp [Val.as32, Val.as64, MachineRegs.readReg32, BitVec.zeroExtend,
           BitVec.truncate, hbit, hbit64]
-    next => contradiction
+    · simp [hread, hbit] at h
 
 noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}
