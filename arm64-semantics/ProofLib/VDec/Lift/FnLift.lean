@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Lift.FnLiftState
+public import ProofLib.VDec.IR.FpPure
 
 /-!
 # Verified Function Lifter with Stack Frames, Spills, Callee-Saved Regs, & Calls (`VDec.Lift.FnLift`)
@@ -1042,6 +1043,21 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
       let (res, st1) := st0.emit1 .sext8to64 shifted
       st1.writeGpr rt (.ssa res .i64)
 
+/-- Shared integer and fixed-point conversions. Zero fractional bits denotes the
+    unscaled encoding. -/
+@[expose] def liftFnGprToFp (lay : FrameLayout) (st : FnLiftState)
+    (sf dst64 unsigned : Bool) (fbits : Nat) (rn rd : VReg) : Option FnLiftState := do
+  let src := Reg.fromZRBits rn
+  let (id, st1) ← if sf then st.readReg64 lay src else st.readReg32 lay src
+  let (res, st2) := st1.emit1 (.intToFp false sf dst64 unsigned fbits) id
+  st2.writeVreg rd res
+
+@[expose] def liftFnVecToFp (st : FnLiftState) (is64 unsigned : Bool)
+    (fbits : Nat) (rn rd : VReg) : Option FnLiftState := do
+  let id ← st.readVreg rn
+  let (res, st1) := st.emit1 (.intToFp true is64 is64 unsigned fbits) id
+  st1.writeVreg rd res
+
 /-- Lift a single `FnMachInst` (including `.call26`, symbolic `sp` adjustments, private slot
     `str`/`ldr`/`stp`/`ldp`, read-only incoming stack-arg loads, standalone/paired `ADRP`/`:lo12:`
     addressing, and general ALU/memory). -/
@@ -1935,17 +1951,35 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
           let (resId, st2) := st1.emit2 .fmovHiDFrom64 vdId rnId
           st2.writeVreg rd resId
         else if rmode == 0b00#2 && (opcode == 0b010#3 || opcode == 0b011#3) &&
-            (ftype == 0b00#2 || ftype == 0b01#2) then do
-          let unsigned := opcode == 0b011#3
-          let srcReg := Reg.fromZRBits rn
-          let (rnId, st1) ← if sf then st.readReg64 lay srcReg else st.readReg32 lay srcReg
-          let (resId, st2) := st1.emit1 (.intToFp false sf (ftype == 0b01#2) unsigned) rnId
-          st2.writeVreg rd resId
+            (ftype == 0b00#2 || ftype == 0b01#2) then
+          liftFnGprToFp lay st sf (ftype == 1#2) (opcode == 3#3) 0 rn rd
         else none
-    | .simdIntToFpScalar unsigned is64 rn rd => do
-        let vnId ← st.readVreg rn
-        let (resId, st1) := st.emit1 (.intToFp true is64 is64 unsigned) vnId
-        st1.writeVreg rd resId
+    | .fpFixedConv sf ftype rmode opcode scale rn rd =>
+        if rmode == 0#2 && (opcode == 2#3 || opcode == 3#3) &&
+            (ftype == 0#2 || ftype == 1#2) && (sf || scale.getLsbD 5) then
+          liftFnGprToFp lay st sf (ftype == 1#2) (opcode == 3#3) (64 - scale.toNat) rn rd
+        else none
+    | .simdIntToFpScalar unsigned is64 rn rd =>
+        liftFnVecToFp st is64 unsigned 0 rn rd
+    | .simdScalar op =>
+        match op with
+        | .shiftImm u immh immb opcode rn rd =>
+          if opcode == 28#5 && validSimdScalar op then
+            let is64 := immh.getLsbD 3
+            let fbits := (if is64 then 128 else 64) - (immh ++ immb).toNat
+            liftFnVecToFp st is64 u fbits rn rd
+          else none
+        | _ => none
+    | .simdElem op =>
+        match op with
+        | .fp scalar q kind prec index rm rn rd =>
+          if scalar && q && kind == .fmul && prec != .h && validSimdElem op then do
+            let vnId ← st.readVreg rn
+            let vmId ← st.readVreg rm
+            let (res, st1) := st.emit2 (.fmulElem (prec == .d) index) vnId vmId
+            st1.writeVreg rd res
+          else none
+        | _ => none
     | .fpDataProc1 ftype opcode rn rd => do
         if !validFpDataProc1 ftype opcode then none
         let vnId ← st.readVreg rn

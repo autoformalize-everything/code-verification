@@ -1056,6 +1056,15 @@ private theorem vreg3_ext {st st' : FnLiftState} {op : PureOp} {rn rm rd : VReg}
   bind_val h fun _ h => bind_val h fun _ h => bind_val h fun _ h =>
     writeVreg_ext h (fnDelta_cons _ (revOpsExt_refl st))
 
+private theorem liftFnGprToFp_delta {lay : FrameLayout} {st st' : FnLiftState}
+    {sf dst64 unsigned : Bool} {fbits : Nat} {rn rd : VReg} (hvalid : lay.checkValid = true)
+    (h : liftFnGprToFp lay st sf dst64 unsigned fbits rn rd = some st') : RevOpsExt st st' := by
+  cases sf <;> dsimp only [liftFnGprToFp, Bool.false_eq_true, ↓reduceIte] at h
+  · exact bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
+      writeVreg_ext h (fnDelta_cons _ h1)
+  · exact bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
+      writeVreg_ext h (fnDelta_cons _ h1)
+
 private theorem liftFnFmovGprVec_delta {lay : FrameLayout} {st st' : FnLiftState}
     {flavor : AbiFlavor} {stackArgs : List (Option Nat)}
     {sf : Bool} {ftype rmode : BitVec 2} {opcode : BitVec 3} {rn rd : VReg}
@@ -1071,15 +1080,7 @@ private theorem liftFnFmovGprVec_delta {lay : FrameLayout} {st st' : FnLiftState
       ite_ext h
         (fun h => bind_val h fun _ h =>
           bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1))
-        fun h => ite_ext h (fun h => by
-            by_cases hsf : sf
-            · simp only [hsf] at h
-              exact bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
-                writeVreg_ext h (fnDelta_cons _ h1)
-            · simp only [hsf] at h
-              exact bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
-                writeVreg_ext h (fnDelta_cons _ h1))
-          fun h => nomatch h
+        fun h => liftFnGprToFp_delta hvalid (ite_none_r h)
 
 private theorem liftFnSimdImmShift_delta {lay : FrameLayout} {st st' : FnLiftState}
     {flavor : AbiFlavor} {stackArgs : List (Option Nat)}
@@ -2054,9 +2055,18 @@ theorem liftFnInst_delta {lay : FrameLayout} {st st' : FnLiftState} {mi : FnMach
     | ldpSimd _ _ _ _ => exact liftFnLdpSimdInst_delta hvalid hlift
     | stpSimd _ _ _ _ => exact liftFnStpSimdInst_delta hvalid hlift
     | fmovGprVec _ _ _ _ _ _ => exact liftFnFmovGprVec_delta hvalid hlift
-    | simdIntToFpScalar _ _ _ _ =>
+    | fpFixedConv _ _ _ _ _ _ _ =>
       dsimp only [liftFnInst] at hlift
+      exact liftFnGprToFp_delta hvalid (ite_none_r hlift)
+    | simdIntToFpScalar _ _ _ _ =>
+      dsimp only [liftFnInst, liftFnVecToFp] at hlift
       exact vreg1_ext hlift
+    | simdScalar op =>
+      cases op <;> dsimp only [liftFnInst, liftFnVecToFp] at hlift <;> try cases hlift
+      exact vreg1_ext (ite_none_r hlift)
+    | simdElem op =>
+      cases op <;> dsimp only [liftFnInst] at hlift <;> try cases hlift
+      exact vreg2_ext (ite_none_r hlift)
     | fpDataProc1 _ _ _ _ =>
       dsimp only [liftFnInst] at hlift
       exact vreg1_ext (ite_none_l hlift)

@@ -2752,7 +2752,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
       simp only [hr64, hr32]
     | blr _ _ _ _ _ _ => cases inst <;> simp only [hr64, hargsAll, lay']
     | none =>
-      simp only [liftFnAddSubImmGen, liftFnAddSubShiftGen, liftFnAddSubExtGen,
+      simp only [liftFnGprToFp, liftFnAddSubImmGen, liftFnAddSubShiftGen, liftFnAddSubExtGen,
         liftFnLogicalShiftGen, liftFnLdrGen, liftFnStrGen,
         liftFnLdpGen, liftFnLdpGen32, liftFnLdpGenSW, liftFnStpGen, liftFnStpGen32,
         liftFnLdrSimdGen, liftFnStrSimdGen, liftFnLdpSimdGen, liftFnStpSimdGen,
