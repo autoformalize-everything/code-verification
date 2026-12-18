@@ -269,13 +269,13 @@ theorem evalPureOps_soundW [FpSemantics] {W : VDecWorld} {callees : CalleeEnvW W
       cases op with
       | pure p args =>
           cases p with
-          | allocaAddr _ _ => simp [evalPureOps] at heval
+          | allocaAddr _ _ | entrySp32 _ _ => simp [evalPureOps] at heval
           | _ =>
               simp only [evalPureOps] at heval
               apply wpOpsW_step
               dsimp only [wpOpStepW]
               rw [evalPureOp_allocaBase_irrel callees.symAddr ab (fun _ => 0#64) _ _
-                (by intro _ _ h; cases h)]
+                (by intro _ _ h; cases h) (by intro _ _ h; cases h)]
               exact ih heval
       | load w signed out64 addrIdx =>
           simp only [evalPureOps, bind, Option.bind] at heval

@@ -273,8 +273,10 @@ impl FnLiftState {
             SymVal::Ssa(id, IrTy::I32) => Ok(id),
             SymVal::Ssa(id, IrTy::I64) => Ok(self.emit1(PureOp::Trunc64to32, id)),
             SymVal::EntrySp(off) => {
-                let id64 = self.materialize_entry_sp(lay, off)?;
-                Ok(self.emit1(PureOp::Trunc64to32, id64))
+                match self.materialize_entry_sp(lay, off) {
+                    Ok(id64) => Ok(self.emit1(PureOp::Trunc64to32, id64)),
+                    Err(_) => Ok(self.emit0(PureOp::EntrySp32(lay.alloca_sizes().len(), off))),
+                }
             }
             SymVal::SavedCallee(_)
             | SymVal::SavedD(_)

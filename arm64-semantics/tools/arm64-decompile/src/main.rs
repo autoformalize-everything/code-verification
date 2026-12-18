@@ -9844,6 +9844,80 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_from_wsp_without_alloca() {
+        use lift::{Op::Pure, PureOp::*};
+        // add w0, wsp, #1; ret
+        let leaf = [0x1100_07e0, 0xd65f_03c0];
+        // sub sp, sp, #16; str d8, [sp]; add w0, wsp, #1;
+        // ldr d8, [sp]; add sp, sp, #16; ret
+        let saved_d8 = [
+            0xd100_43ff, 0xfd00_03e8, 0x1100_07e0, 0xfd40_03e8, 0x9100_43ff, 0xd65f_03c0,
+        ];
+        for (words, slot_count, offset) in [(leaf.as_slice(), 0, 0), (&saved_d8, 1, -16)] {
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert_eq!(layout.num_slots(), slot_count);
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, [
+                Pure(EntrySp32(0, offset), vec![]),
+                Pure(Const32(1), vec![]),
+                Pure(Add32, vec![1, 0]),
+                Pure(Zext32to64, vec![0]),
+            ]);
+        }
+    }
+
+    #[test]
+    fn low_stack_word_from_stack_alias_without_alloca() {
+        use lift::{Cond, Op::Pure, PureOp::*, Term};
+        // sub sp, sp, #16; mov x1, sp; cbz w1, +12
+        // Both branches restore SP and return.
+        let branch = [
+            0xd100_43ff, 0x9100_03e1, 0x3400_0061, 0x9100_43ff, 0xd65f_03c0, 0x9100_43ff,
+            0xd65f_03c0,
+        ];
+        let mut bit_branch = branch;
+        bit_branch[2] = 0x3618_0061; // tbz w1, #3, +12
+        // sub sp, sp, #16; mov x1, sp; str w1, [sp, #8]; ldr w0, [sp, #8];
+        // add sp, sp, #16; ret
+        let store = [0xd100_43ff, 0x9100_03e1, 0xb900_0be1, 0xb940_0be0, 0x9100_43ff, 0xd65f_03c0];
+        for (words, rets, cond) in [
+            (branch.as_slice(), [].as_slice(), Some(Cond::EqZero32(0))),
+            (&bit_branch, &[], Some(Cond::BitZero64(0, 3))),
+            (&store, &[0], None),
+        ] {
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            assert_eq!(layout.num_slots(), rets.len());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], rets).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let blk = &ir.blocks[0];
+            assert_eq!(blk.ops[0], Pure(EntrySp32(0, -16), vec![]));
+            match cond {
+                Some(expected) => {
+                    assert!(matches!(&blk.term, Term::CondBr { cond, .. } if *cond == expected));
+                    if matches!(expected, Cond::EqZero32(_)) {
+                        assert_eq!(blk.ops.len(), 1);
+                    } else {
+                        assert_eq!(blk.ops[1..], [Pure(Zext32to64, vec![0])]);
+                    }
+                }
+                None => {
+                    assert_eq!(blk.ops[1..], [Pure(Zext32to64, vec![0])]);
+                    assert!(matches!(blk.term, Term::Ret(_)));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn saved_d_is_clobbered_before_spilling_computed_fp_value() {
         let words = [
             0xd100_43ff, // sub sp, sp, #16

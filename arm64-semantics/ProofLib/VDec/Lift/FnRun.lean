@@ -566,30 +566,33 @@ noncomputable def materialize32_run {pl : LinkPlacement} {lay : FrameLayout} {ca
   cases sv with
   | entrySp off =>
     unfold materialize32 at h
-    cases hm : materializeEntrySp lay st off with
-    | none => simp [hm] at h
-    | some p =>
-      rcases p with ⟨id64, st1⟩
-      simp only [hm, bind, Option.bind, Option.some.injEq] at h
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-      have pr1 := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0)
-        (rb := rb) hvalid hm
-      have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 id64
-      have pr : FnPureRun pl lay callees rb0 st (st1.emit1 .trunc64to32 id64).2 rb
-          (fun env' =>
-            (st1.emit1 .trunc64to32 id64).1 < (st1.emit1 .trunc64to32 id64).2.nextId ∧
-            envGet env' (toDeBruijn (st1.emit1 .trunc64to32 id64).2.nextId
-              (st1.emit1 .trunc64to32 id64).1) =
-              .i32 ((rb0.sp + BitVec.ofInt 64 off).truncate 32)) :=
-        (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
+    have pr : FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+        id < st'.nextId ∧
+        envGet env' (toDeBruijn st'.nextId id) =
+          .i32 ((rb0.sp + BitVec.ofInt 64 off).truncate 32)) := by
+      cases hm : materializeEntrySp lay st off with
+      | none =>
+        simp only [hm, Option.some.injEq] at h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+        exact (fnEmit0_run (pl := pl) lay callees rb0 st rb
+          (.entrySp32 lay.allocaSizes.length off)).map fun _ ⟨hlt, hget⟩ =>
+            ⟨hlt, by simpa only [evalPureOp, allocaBaseOf_entrySp _ hvalid] using hget⟩
+      | some p =>
+        rcases p with ⟨id64, st1⟩
+        simp only [hm, Option.some.injEq] at h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+        have pr1 := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0)
+          (rb := rb) hvalid hm
+        have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 id64
+        exact (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
           simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp id64 h1).trans hv1) h1⟩
-      exact {
-        delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
-        spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
-        run := fun {atomBase} env P rest k hrel hwp => by
-          obtain ⟨_, hv⟩ := hden atomBase env hrel
-          obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
-          exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
+    exact {
+      delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
+      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+      run := fun {atomBase} env P rest k hrel hwp => by
+        obtain ⟨_, hv⟩ := hden atomBase env hrel
+        obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
+        exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
   | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ =>
     simp only [materialize32, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
@@ -706,6 +709,41 @@ noncomputable def fnReadReg32_run {pl : LinkPlacement} {lay : FrameLayout} {call
         simp only [hg] at h
         exact materialize32_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
     · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte] at h; cases h
+
+noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState} {r : Reg} {bit id : Nat}
+    (hvalid : lay.checkValid = true)
+    (h : st.readRegForBitTest lay r bit = some (id, st')) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      id < st'.nextId ∧
+      (envGet env' (toDeBruijn st'.nextId id)).as64.getLsbD bit = (rb.readReg64 r).getLsbD bit) := by
+  unfold FnLiftState.readRegForBitTest at h
+  cases hread : st.readReg64 lay r with
+  | some p =>
+    rcases p with ⟨id64, st1⟩
+    simp only [hread, Option.some.injEq] at h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+    exact (fnReadReg64_run hvalid hread).map fun _ ⟨hlt, hget⟩ =>
+      ⟨hlt, by simp only [hget, Val.as64]⟩
+  | none =>
+    rw [hread] at h
+    split at h
+    next hbit =>
+      cases hword : st.readReg32 lay r with
+      | none => simp [hword] at h
+      | some p =>
+        rcases p with ⟨id32, st1⟩
+        simp only [hword, bind, Option.bind, Option.some.injEq] at h
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+        have pr1 := fnReadReg32_run (pl := pl) (callees := callees) (rb0 := rb0)
+          (rb := rb) hvalid hword
+        have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .zext32to64 id32
+        refine (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, ?_⟩
+        rw [hv2 _ (fun _ => (hp id32 h1).trans hv1) h1]
+        have hbit64 : bit < 64 := by omega
+        simp [evalPureOp, Val.as32, Val.as64, MachineRegs.readReg32, BitVec.zeroExtend,
+          BitVec.truncate, hbit, hbit64]
+    next => contradiction
 
 noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}

@@ -1461,15 +1461,6 @@ theorem evalMonadicOps_callIndirectSret_step {symAddr : SymId → BitVec 64}
 
 /-! ## Embedding `VDec.Extract.State` into `VDec.Extract.Monadic` -/
 
-private theorem evalPureOp_indep_allocaBase (symAddr : SymId → BitVec 64)
-    (ab1 ab2 : AllocaId → BitVec 64) (op : PureOp) (args : List Val)
-    (hna : ∀ s o, op ≠ .allocaAddr s o) :
-    evalPureOp symAddr ab1 op args = evalPureOp symAddr ab2 op args := by
-  cases op with
-  | allocaAddr s o => exact False.elim (hna s o rfl)
-  | _ =>
-      rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl
-
 /-- `evalStateOps` is a pure specialization of `evalMonadicOps` interpreted by `evalMProgPure`. -/
 theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
     {ab : AllocaId → BitVec 64} {ro : List ReadRegion}
@@ -1488,7 +1479,9 @@ theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
           rw [evalStateOps_pure_step hna] at h
           have hna' : ∀ s o, pop ≠ PureOp.allocaAddr s o := by
             intro s o hc; subst hc; simp [isStateOp] at hna
-          rw [evalPureOp_indep_allocaBase symAddr (fun _ => 0#64) ab pop _ hna'] at h
+          have hs : ∀ n off, pop ≠ PureOp.entrySp32 n off := by
+            intro n off hc; subst hc; simp [isStateOp] at hna
+          rw [evalPureOp_allocaBase_irrel symAddr (fun _ => 0#64) ab pop _ hna' hs] at h
           exact ih h
       | load w signed out64 addrIdx =>
           simp only [evalStateOps, Bind.bind, Option.bind] at h

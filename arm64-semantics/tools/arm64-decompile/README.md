@@ -176,9 +176,10 @@ A 32-bit load can read the low word of a saved slot.
 Direct variadic-call inference retains the largest FP/SIMD argument prefix observed across
 the target's call sites. Missing arguments at shorter sites use explicit undefined values.
 
-For a 32-bit read of an alloca-backed stack address, including `WSP`, V2 materializes
-the address at the tracked frame offset and truncates it. Any supported 32-bit operation
-can consume the low word. A later X-register read zero-extends the W-register result.
+V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
+functions and at private save slots. The lifter truncates an existing alloca address or
+emits `entrySp32` using the tracked offset from entry SP. Arithmetic, zero tests, and
+stores can consume the word. A later X-register read zero-extends the W-register result.
 
 ### Key CLI Flags
 

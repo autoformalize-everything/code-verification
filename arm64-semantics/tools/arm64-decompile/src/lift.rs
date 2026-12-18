@@ -16,6 +16,9 @@ pub enum PureOp {
     Const64(u64),
     Const128(u128),
     AllocaAddr(usize, i64),
+    /// Low word of entry SP plus a signed byte offset. The entry SP is stored
+    /// after the real allocas in the address environment.
+    EntrySp32(usize, i64),
     SymAddr(usize, i64),
     Add32,
     Add64,

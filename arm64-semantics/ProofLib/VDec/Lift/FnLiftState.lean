@@ -559,15 +559,15 @@ end
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       some (st.pushOp .undef64)
 
-/-- Materialize a `SymVal` into a 32-bit SSA value. Stack addresses are first materialized through
-    their escaped alloca and then truncated, preserving the architectural low-32-bit view. Other
-    non-SSA symbolic tokens use `.undef64` + `.trunc64to32` as before. -/
+/-- Materialize a `SymVal` into a 32-bit SSA value. Prefer truncating an existing alloca
+    address. Elsewhere, take the low word of entry SP plus the tracked offset. -/
 @[expose] def materialize32 (lay : FrameLayout) (st : FnLiftState) : SymVal → Option (Nat × FnLiftState)
   | .ssa id .i32 => some (id, st)
   | .ssa id .i64 => some (st.emit1 .trunc64to32 id)
-  | .entrySp off => do
-      let (id64, st1) ← materializeEntrySp lay st off
-      some (st1.emit1 .trunc64to32 id64)
+  | .entrySp off =>
+      match materializeEntrySp lay st off with
+      | some (id64, st1) => some (st1.emit1 .trunc64to32 id64)
+      | none => some (st.emit0 (.entrySp32 lay.allocaSizes.length off))
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       let (id64, st1) := st.pushOp .undef64
       some (st1.emit1 .trunc64to32 id64)
@@ -634,6 +634,18 @@ end
   match w with
   | .W64 => st.readReg64 lay r
   | .W32 => st.readReg32 lay r
+
+/-- Keep the regular 64-bit operand for bit tests when available. Low-bit tests can
+    also operate on the zero-extended word of a stack address. -/
+@[expose] def FnLiftState.readRegForBitTest (lay : FrameLayout) (st : FnLiftState) (r : Reg)
+    (bit : Nat) : Option (Nat × FnLiftState) :=
+  match st.readReg64 lay r with
+  | some result => some result
+  | none =>
+    if bit < 32 then do
+      let (id, st') ← st.readReg32 lay r
+      some (st'.emit1 .zext32to64 id)
+    else none
 
 /-- Read symbolic value of register `r` (preserving `.entrySp` and `.savedCallee`!). -/
 @[expose] def FnLiftState.readRegSym (st : FnLiftState) (r : Reg) : Option SymVal :=

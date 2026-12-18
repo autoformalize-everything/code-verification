@@ -160,6 +160,59 @@ private theorem stack_xor :
        .pure .xor32 [1, 0], .pure .zext32to64 [0], .pure (.const64 1#64) [],
        .pure .add64 [1, 0]] = true := by decide +kernel
 
+-- add w0, wsp, #1; ret, with no frame.
+private theorem frameless_wsp :
+    certifies [0x110007e0#32]
+      { stackHints [] with layout := { frameSize := 0, maxCalleeStack := 0, regions := [] } }
+      [.pure (.entrySp32 0 0) [], .pure (.const32 1#32) [], .pure .add32 [1, 0],
+       .pure .zext32to64 [0]] = true := by decide +kernel
+
+-- WSP addresses the private d8 save. The restore still consumes the private slot.
+private theorem saved_d_wsp :
+    certifies [0xd10043ff#32, 0xfd0003e8#32, 0x110007e0#32, 0xfd4003e8#32, 0x910043ff#32]
+      { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
+                                       regions := [.slot 0 0 8, .pad 8 8] } }
+      [.pure (.entrySp32 0 (-16)) [], .pure (.const32 1#32) [], .pure .add32 [1, 0],
+       .pure .zext32to64 [0]] = true := by decide +kernel
+
+-- mov x1, sp; str w1, [sp, #8]; ldr w0, [sp, #8], using only a private word slot.
+private theorem stack_word_store :
+    certifies [0xd10043ff#32, 0x910003e1#32, 0xb9000be1#32, 0xb9400be0#32, 0x910043ff#32]
+      { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
+                                       regions := [.pad 0 8, .slot 0 8 8] } }
+      [.pure (.entrySp32 0 (-16)) [], .pure .zext32to64 [0]] = true := by decide +kernel
+
+-- mov x1, sp; cbz w1, +12 (or tbz w1, #3, +12), then restore SP in each successor.
+private def stackWordBranchCertifies (branch : BitVec 32) (cond : Cond) (ops : List Op) :
+    Bool := Id.run do
+  let words := [0xd10043ff#32, 0x910003e1#32, branch, 0x910043ff#32,
+                0xd65f03c0#32, 0x910043ff#32, 0xd65f03c0#32]
+  let atom : CodeAtom :=
+    { id := { unit := "scalar_fp_test", idx := 0 }, debugName := ".text.fixture"
+      bytes := words.flatMap AsmCore.leBytes32, relocs := [] }
+  let some [subSp, movSp, cbz, addSp, ret, _, _] := words.mapM Arm64.decode | return false
+  let cfg : FnMachCFG :=
+    { entry := 0
+      blocks := [{ startOff := 0, insts := [{ inst := subSp }, { inst := movSp }]
+                   term := some { inst := cbz } },
+                 { startOff := 12, insts := [{ inst := addSp }], term := some { inst := ret } },
+                 { startOff := 20, insts := [{ inst := addSp }], term := some { inst := ret } }] }
+  let entry := inputs []
+  let exit := { entry with spOff := -16 }
+  let hints : FnHints :=
+    { layout := { frameSize := 16, maxCalleeStack := 0, regions := [.pad 0 16] }
+      blockIns := [entry, exit, exit] }
+  let retBlock : BasicBlock := { params := [], ops := [], term := .ret [] }
+  let fn : IRFn :=
+    { entry := 0, params := [], retTys := [], allocas := []
+      blocks := [{ params := [], ops, term := .condBr cond 2 [] 1 [] }, retBlock, retBlock] }
+  return checkFnDecompiled atom cfg hints fn
+
+private theorem stack_word_branch :
+    (stackWordBranchCertifies 0x34000061#32 (.eqZero32 0) [.pure (.entrySp32 0 (-16)) []] &&
+     stackWordBranchCertifies 0x36180061#32 (.bitZero64 0 3)
+       [.pure (.entrySp32 0 (-16)) [], .pure .zext32to64 [0]]) = true := by decide +kernel
+
 -- Exercise the same fast proof path as --emit-pure. The first conversion
 -- widens an i32 payload and the second takes the low word of a SIMD value.
 open VDec.Extract in
@@ -183,6 +236,17 @@ private theorem fp_steps (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
       [.i64 x, .v128 y] (fun env =>
         let d := evalFpDataProc1Val 0#2 5#6 (evalIntToFpVal true false true 8 x)
         ⌜env.head? = some (.v128 (evalFpDataProc2Val 1#2 1#4 (evalFmulElem true 1#3 d y).1 d))⌝) := by
+  ipm enter
+  wp_step
+  wp_steps
+  ipm goal pure
+  rfl
+
+private theorem stack_word_steps (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
+    (ab : AllocaId → BitVec 64) :
+    emp ⊢ VDec.V2.wpOps onExit cfg ab
+      [.pure (.entrySp32 1 (-16)) [], .pure .zext32to64 [0]] []
+      (fun env => ⌜env.head? = some (.i64 (((ab 1 + BitVec.ofInt 64 (-16)).truncate 32).zeroExtend 64))⌝) := by
   ipm enter
   wp_step
   wp_steps

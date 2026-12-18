@@ -1910,6 +1910,10 @@ impl Hash for CanonPureOp {
                 143u8.hash(state);
                 (ftype, opcode).hash(state);
             }
+            PureOp::EntrySp32(num_allocas, off) => {
+                146u8.hash(state);
+                (num_allocas, off).hash(state);
+            }
             PureOp::FpDataProc2 { ftype, opcode } => {
                 144u8.hash(state);
                 (ftype, opcode).hash(state);

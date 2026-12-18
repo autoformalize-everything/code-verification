@@ -1138,6 +1138,7 @@ fn format_pure_op_rhs(
         PureOp::Const32(c) => fmt_u32_hex(c),
         PureOp::Const64(c) => fmt_u64_hex(c),
         PureOp::Const128(c) => format!("{:#x}", c),
+        PureOp::EntrySp32(_, off) => format!("low32(entry_sp {off:+})"),
         PureOp::AllocaAddr(id, off) => {
             let base = alloca_names
                 .get(&id)

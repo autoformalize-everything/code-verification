@@ -1239,6 +1239,7 @@ fn eval_pure_op(op: &PureOp, args: &[usize], env: &[Val], mem: &FlatMem) -> Resu
         PureOp::Const32(v) => Ok(Val::I32(v)),
         PureOp::Const64(v) => Ok(Val::I64(v)),
         PureOp::Const128(v) => Ok(Val::V128(v)),
+        PureOp::EntrySp32(_, _) => bail!("invariant sampling requires an entry stack pointer"),
         PureOp::AllocaAddr(id, off) => {
             let base = *mem
                 .alloca_bases
@@ -3164,7 +3165,7 @@ fn smt_pure_op(
                 format!("(concat {} {})", smt_bv_hex(hi, 64), smt_bv_hex(lo, 64)),
             ))
         }
-        PureOp::AllocaAddr(id, off) => {
+        PureOp::AllocaAddr(id, off) | PureOp::EntrySp32(id, off) => {
             *uses_alloca = true;
             let base = format!("(alloca_addr {})", smt_bv_hex(id as u64, 64));
             let expr = if off == 0 {
@@ -3172,7 +3173,11 @@ fn smt_pure_op(
             } else {
                 format!("(bvadd {} {})", base, smt_bv_hex(off as u64, 64))
             };
-            Ok((ParamTy::I64, expr))
+            if matches!(op, PureOp::EntrySp32(_, _)) {
+                Ok((ParamTy::I32, format!("((_ extract 31 0) {expr})")))
+            } else {
+                Ok((ParamTy::I64, expr))
+            }
         }
         PureOp::SymAddr(sym, off) => {
             *uses_sym = true;

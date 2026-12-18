@@ -2790,7 +2790,8 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   have hterm : ∀ st off t? sa, liftFnTerm m hints' st off t? flavor sa = liftFnTerm m hints st off t? flavor sa := by
     intro st off t? sa
     unfold liftFnTerm
-    simp only [hjmp, hsw, hrets, FnLiftState.readRegW, hr64, hr32, hargsAll, hints', lay', lay]
+    simp only [hjmp, hsw, hrets, FnLiftState.readRegW, FnLiftState.readRegForBitTest,
+      hr64, hr32, hargsAll, hints', lay', lay]
   have hblk : ∀ bid mb, liftFnBlock m hints' bid mb flavor = liftFnBlock m hints bid mb flavor := by
     intro bid mb
     have hinit : ∀ bin, initFnBlockState lay' bin = initFnBlockState lay bin := fun _ => rfl

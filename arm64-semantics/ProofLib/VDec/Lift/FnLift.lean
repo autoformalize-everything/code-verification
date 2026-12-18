@@ -20,7 +20,8 @@ public import ProofLib.VDec.IR.FpPure
   - Lifts decoded `FnMachCFG` basic blocks into typed De Bruijn `LowIR` blocks under cutpoint
     `FnHints` and frame layout `FrameLayout`.
   - Direct `[sp|x29, #imm]` accesses resolve against private slots (zero IR ops); escaped
-    `.entrySp` values materialize as `PureOp.allocaAddr` with zero IR access to private slots/pads.
+    Escaped stack pointers materialize as `PureOp.allocaAddr`. Low-word reads can also use
+    `PureOp.entrySp32`, which carries no memory ownership.
   - Mid-block `.call26` (`BL`) emits `Op.call`, enforcing `i64` ABI boundaries, clobbering
     `x0..x18`, `x30`, `flags`, and preserving `x19..x29`, `sp`, and all private stack slots.
   - Per-block entry certificates (`FnBlockInHint`) verify symbolic invariants by equality on every
@@ -2385,7 +2386,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
                 | .W32, true  => .neZero32 (toDeBruijn st2.nextId vId)
               some (.condBr c tBid tArgsShifted fBid fArgs, st2)
           | .tbz _ isNonZero rt bit imm => do
-              let (vId, st0) ← st.readReg64 hints.layout rt
+              let (vId, st0) ← st.readRegForBitTest hints.layout rt bit
               let tBid ← resolveFnBranchTarget m termOff imm
               let fBid ← m.findBlockByOff (termOff + 4)
               let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid stackArgs

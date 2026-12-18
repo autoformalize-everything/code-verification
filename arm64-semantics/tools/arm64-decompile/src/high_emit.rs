@@ -2103,6 +2103,7 @@ fn eval_high_pure_op(op: &PureOp, args: &[usize], env: &[HighVal]) -> Result<Pur
                 None,
             )
         }
+        PureOp::EntrySp32(_, _) => bail!("--emit-high: extraction requires an entry stack pointer"),
         PureOp::AllocaAddr(slot, off) => {
             expect_args(op, args, 0)?;
             let off_u64 = off as u64;

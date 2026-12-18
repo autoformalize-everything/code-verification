@@ -311,9 +311,11 @@ Frame inference keeps private saves of `d8..d15` separate from spills after an F
 For a direct variadic callee, use the largest FP/SIMD prefix across call sites.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments.
 
-For a low-word stack calculation such as `add w0, wsp, #1` inside an inferred alloca,
-expect `.allocaAddr` at the current SP offset followed by `.trunc64to32`. The same
-sequence applies to a stack address held in a GPR. A later read of X0 uses
+For a low-word stack calculation such as `add w0, wsp, #1`, V2 truncates an existing
+alloca address or emits `.entrySp32 fn.allocas.length off`, where `off` is measured
+from entry SP. For the latter form, the address environment supplies the concrete
+entry SP at `allocaBase fn.allocas.length`. This index carries no stack ownership.
+The same forms apply to a stack address held in a GPR. A later read of X0 uses
 `.zext32to64` on the 32-bit sum.
 
 In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, `fn_x2_v1`, `fn_x1_v1_pair`, `fn_v1_ret_v1`, `fn_v2_ret_v1`, `fn_x1_v1_ret_v1`, `fn_v1_void`, `fn_x1_v1_void`, or `CallSig.mixed` + `a64`/`a128`):

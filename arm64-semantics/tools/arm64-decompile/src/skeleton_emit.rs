@@ -147,7 +147,7 @@ fn classify_pure_shape(mach: &FnMachCfg, hints: &FnHints, ir: &IrFn) -> Option<S
     for (bi, blk) in ir.blocks.iter().enumerate() {
         for op in &blk.ops {
             match op {
-                Op::Pure(PureOp::AllocaAddr(_, _), _) => return None,
+                Op::Pure(PureOp::AllocaAddr(_, _) | PureOp::EntrySp32(_, _), _) => return None,
                 Op::Pure(PureOp::SymAddr(_, _), _) => uses_sym = true,
                 Op::Pure(_, _) => {}
                 Op::Undef64
