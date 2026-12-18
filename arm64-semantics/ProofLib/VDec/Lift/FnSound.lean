@@ -2760,6 +2760,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
         liftFnSimdLdSt1Multi, liftFnSimdLdStMulti, liftFnSimdLd1r, liftFnSimdLd4r,
         liftFnSimdLdSt1Single, liftFnSimdLdStSingle, liftFnLoadAtomic, liftFnStoreAtomic, liftFnAtomicRmw,
         liftFnCas, liftFnStxr, liftFnExtend64, liftFnExtend32, FnLiftState.readRegW,
+        FnLiftState.readRegLowBits64,
         hmatE, hmat32, hr64, hr64u, hr32, hr32u, hslot, hpair, hsarg, hsapair, haddr, hsimdAddr, lay']
   have hinsts : ∀ st ms sa, liftFnInsts lay' st ms flavor sa = liftFnInsts lay st ms flavor sa := by
     intro st ms sa; induction ms generalizing st with
@@ -2792,6 +2793,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
     intro st off t? sa
     unfold liftFnTerm
     simp only [hjmp, hsw, hrets, FnLiftState.readRegW, FnLiftState.readRegForBitTest,
+      FnLiftState.readRegLowBits64,
       hr64, hr32, hargsAll, hints', lay', lay]
   have hblk : ∀ bid mb, liftFnBlock m hints' bid mb flavor = liftFnBlock m hints bid mb flavor := by
     intro bid mb

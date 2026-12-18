@@ -2363,6 +2363,31 @@ theorem liftFnInst_simdImmShift_sound {onExit : ProcessOutcome → Prop} {pl : L
               (fun id hid => by rw [hn]; exact hpres1 id hid) hwp1)
           dsimp only [evalPureInstr?]; rw [heval, atomOff_add4]
 
+private theorem simdInsDupGpr_mask (imm5 : BitVec 5) {x y : BitVec 64}
+    (h : x.truncate (simdInsDupEsize imm5) = y.truncate (simdInsDupEsize imm5)) :
+    (x.zeroExtend 128 &&& ((1#128 <<< simdInsDupEsize imm5) - 1#128)) =
+      (y.zeroExtend 128 &&& ((1#128 <<< simdInsDupEsize imm5) - 1#128)) := by
+  have hmask : ((1#128 <<< simdInsDupEsize imm5) - 1#128) =
+      (BitVec.allOnes (simdInsDupEsize imm5)).zeroExtend 128 := by
+    generalize hs : simdInsDupEsize imm5 = bits
+    have hbits : bits = 8 ∨ bits = 16 ∨ bits = 32 ∨ bits = 64 := by
+      rw [← hs]
+      unfold simdInsDupEsize
+      split
+      · simp_all
+      · split
+        · simp_all
+        · split <;> simp_all
+    rcases hbits with rfl | rfl | rfl | rfl <;> decide +kernel
+  rw [hmask]
+  apply BitVec.eq_of_getLsbD_eq
+  intro bit hbit
+  by_cases hlt : bit < simdInsDupEsize imm5
+  · have heq := congrArg (·.getLsbD bit) h
+    simp only [BitVec.truncate, BitVec.getLsbD_setWidth, hlt, decide_true, Bool.true_and] at heq
+    simp [BitVec.zeroExtend, heq]
+  · simp [BitVec.zeroExtend, hlt]
+
 theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
@@ -2418,12 +2443,12 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
       have hne0f : (imm5.extractLsb' 0 4 == 0#4) = false := Bool.eq_false_iff.mpr hne0
       split at hlift
       · rename_i hc
-        cases hr : st.readReg64 lay (Reg.fromZRBits rn) with
+        cases hr : st.readRegLowBits64 lay (Reg.fromZRBits rn) (simdInsDupEsize imm5) with
         | none => simp [hr] at hlift
         | some p1 =>
           rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hlift
           obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-          have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+          have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
           have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb (.simdInsDup q op imm5 imm4) rnId
           have pr := pr1.bind pr2
           obtain ⟨env2, hrel2, hpres2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hvr2, hvrval2⟩⟩, hwp2⟩ :=
@@ -2434,7 +2459,10 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           have hval_res : envGet env2 (toDeBruijn (st1.emit1 (.simdInsDup q false imm5 1#4) rnId).2.nextId
               (st1.emit1 (.simdInsDup q false imm5 1#4) rnId).1) =
               .v128 (evalSimdInsDupVecVal q false imm5 1#4 ((rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128) 0#128) := by
-            rw [hres, hrnval1]; rfl
+            rw [hres]
+            change Val.v128 (evalSimdInsDupVecVal q false imm5 1#4
+              ((envGet env1 (toDeBruijn st1.nextId rnId)).as64.zeroExtend 128) 0#128) = _
+            simp [evalSimdInsDupVecVal, simdInsDupGpr_mask imm5 hrnval1]
           have hrel' := fnWriteVreg_stateRel
             (val := evalSimdInsDupVecVal q false imm5 1#4 ((rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128) 0#128)
             hrel2 hlift hvr2 hval_res
@@ -2479,7 +2507,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
           · rename_i _ _ hc
             simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
             obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc
-            cases hr : st.readReg64 lay (Reg.fromZRBits rn) with
+            cases hr : st.readRegLowBits64 lay (Reg.fromZRBits rn) (simdInsDupEsize imm5) with
             | none => simp [hr] at hlift
             | some p1 =>
               rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hlift
@@ -2488,7 +2516,7 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
               | some vdId =>
                 simp only [hv] at hlift
                 obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-                have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+                have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
                 have pr2 := fnEmit2_run (pl := pl) lay callees rb0 st1 rb (.simdInsDup true false imm5 3#4) rnId vdId
                 have hrev2 : st'.revOps = (pr2.delta ++ pr1.delta) ++ st.revOps := by
                   rw [hwr, pr2.revOps_eq, pr1.revOps_eq, List.append_assoc]
@@ -2505,7 +2533,11 @@ theorem liftFnInst_simdInsDup_sound {onExit : ProcessOutcome → Prop} {pl : Lin
                 have hval_res : envGet env2 (toDeBruijn (st1.emit2 (.simdInsDup true false imm5 3#4) rnId vdId).2.nextId
                     (st1.emit2 (.simdInsDup true false imm5 3#4) rnId vdId).1) =
                     .v128 (evalSimdInsDupVecVal true false imm5 3#4 ((rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128) (rb.readVReg128 rd)) := by
-                  rw [hres, hrnval1, hvd_val1]; rfl
+                  rw [hres, hvd_val1]
+                  change Val.v128 (evalSimdInsDupVecVal true false imm5 3#4
+                    ((envGet env1 (toDeBruijn st1.nextId rnId)).as64.zeroExtend 128)
+                    (rb.readVReg128 rd)) = _
+                  simp [evalSimdInsDupVecVal, simdInsDupGpr_mask imm5 hrnval1]
                 have hrel' := fnWriteVreg_stateRel
                   (val := evalSimdInsDupVecVal true false imm5 3#4 ((rb.readReg64 (Reg.fromZRBits rn)).zeroExtend 128) (rb.readVReg128 rd))
                   hrel2 hlift hvr2 hval_res

@@ -635,17 +635,22 @@ end
   | .W64 => st.readReg64 lay r
   | .W32 => st.readReg32 lay r
 
-/-- Keep the regular 64-bit operand for bit tests when available. Low-bit tests can
-    also operate on the zero-extended word of a stack address. -/
-@[expose] def FnLiftState.readRegForBitTest (lay : FrameLayout) (st : FnLiftState) (r : Reg)
-    (bit : Nat) : Option (Nat × FnLiftState) :=
+/-- Read an i64 operand whose low `bits` bits agree with the register. Prefer the
+    regular 64-bit operand to avoid redundant truncation and widening. A consumer
+    of at most 32 bits can also use the zero-extended word of a stack address. -/
+@[expose] def FnLiftState.readRegLowBits64 (lay : FrameLayout) (st : FnLiftState) (r : Reg)
+    (bits : Nat) : Option (Nat × FnLiftState) :=
   match st.readReg64 lay r with
   | some result => some result
   | none =>
-    if bit < 32 then do
+    if bits ≤ 32 then do
       let (id, st') ← st.readReg32 lay r
       some (st'.emit1 .zext32to64 id)
     else none
+
+@[expose] def FnLiftState.readRegForBitTest (lay : FrameLayout) (st : FnLiftState) (r : Reg)
+    (bit : Nat) : Option (Nat × FnLiftState) :=
+  st.readRegLowBits64 lay r (bit + 1)
 
 /-- Read symbolic value of register `r` (preserving `.entrySp` and `.savedCallee`!). -/
 @[expose] def FnLiftState.readRegSym (st : FnLiftState) (r : Reg) : Option SymVal :=

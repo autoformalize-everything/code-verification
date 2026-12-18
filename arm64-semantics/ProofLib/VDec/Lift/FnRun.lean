@@ -713,14 +713,14 @@ noncomputable def fnReadReg32_run {pl : LinkPlacement} {lay : FrameLayout} {call
         exact materialize32_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
     · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte] at h; cases h
 
-noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayout}
-    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState} {r : Reg} {bit id : Nat}
+noncomputable def fnReadRegLowBits64_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState} {r : Reg} {bits id : Nat}
     (hvalid : lay.checkValid = true)
-    (h : st.readRegForBitTest lay r bit = some (id, st')) :
+    (h : st.readRegLowBits64 lay r bits = some (id, st')) :
     FnPureRun pl lay callees rb0 st st' rb (fun env' =>
       id < st'.nextId ∧
-      (envGet env' (toDeBruijn st'.nextId id)).as64.getLsbD bit = (rb.readReg64 r).getLsbD bit) := by
-  unfold FnLiftState.readRegForBitTest at h
+      (envGet env' (toDeBruijn st'.nextId id)).as64.truncate bits = (rb.readReg64 r).truncate bits) := by
+  unfold FnLiftState.readRegLowBits64 at h
   cases hread : st.readReg64 lay r with
   | some p =>
     rcases p with ⟨id64, st1⟩
@@ -729,8 +729,8 @@ noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayou
     exact (fnReadReg64_run hvalid hread).map fun _ ⟨hlt, hget⟩ =>
       ⟨hlt, by simp only [hget, Val.as64]⟩
   | none =>
-    by_cases hbit : bit < 32
-    · simp only [hread, hbit, ↓reduceIte] at h
+    by_cases hbits : bits ≤ 32
+    · simp only [hread, hbits, ↓reduceIte] at h
       cases hword : st.readReg32 lay r with
       | none => simp [hword] at h
       | some p =>
@@ -744,10 +744,19 @@ noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayou
         have hget := hv2 _ (fun _ => (hp id32 h1).trans hv1) h1
         dsimp only [FnLiftState.emit1, FnLiftState.pushOp] at hget
         rw [hget]
-        have hbit64 : bit < 64 := by omega
         simp [Val.as32, Val.as64, MachineRegs.readReg32, BitVec.zeroExtend,
-          BitVec.truncate, hbit, hbit64]
-    · simp [hread, hbit] at h
+          BitVec.truncate, BitVec.setWidth_setWidth_of_le, hbits, show bits ≤ 64 by omega]
+    · simp [hread, hbits] at h
+
+noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState} {r : Reg} {bit id : Nat}
+    (hvalid : lay.checkValid = true)
+    (h : st.readRegForBitTest lay r bit = some (id, st')) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      id < st'.nextId ∧
+      (envGet env' (toDeBruijn st'.nextId id)).as64.getLsbD bit = (rb.readReg64 r).getLsbD bit) :=
+  (fnReadRegLowBits64_run hvalid h).map fun _ ⟨hlt, hword⟩ =>
+    ⟨hlt, by simpa [BitVec.truncate, Nat.lt_succ_self] using congrArg (·.getLsbD bit) hword⟩
 
 noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}
@@ -1010,48 +1019,52 @@ noncomputable def liftFnExtend64_run {pl : LinkPlacement} {lay : FrameLayout} {c
           simpa [evalPureOp, Val.as32] using hv2 _ (fun _ => (hp rm32 h1).trans hv1) h1⟩)
         h (by simp [Arm64.extendVal, MachineRegs.readReg32])
   | UXTB =>
-    cases hr : st.readReg64 lay rm with
+    cases hr : st.readRegLowBits64 lay rm 8 with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm64, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+      have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .zext8to64 rm64
       refine hfinish _ _ (((rb.readReg64 rm).truncate 8).zeroExtend 64)
         ((pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
-          simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp rm64 h1).trans hv1) h1⟩)
+          rw [hv2 _ (fun _ => hp rm64 h1) h1]
+          simp only [evalPureOp, hv1]⟩)
         h (by simp [Arm64.extendVal])
   | UXTH =>
-    cases hr : st.readReg64 lay rm with
+    cases hr : st.readRegLowBits64 lay rm 16 with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm64, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+      have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .zext16to64 rm64
       refine hfinish _ _ (((rb.readReg64 rm).truncate 16).zeroExtend 64)
         ((pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
-          simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp rm64 h1).trans hv1) h1⟩)
+          rw [hv2 _ (fun _ => hp rm64 h1) h1]
+          simp only [evalPureOp, hv1]⟩)
         h (by simp [Arm64.extendVal])
   | SXTB =>
-    cases hr : st.readReg64 lay rm with
+    cases hr : st.readRegLowBits64 lay rm 8 with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm64, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+      have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .sext8to64 rm64
       refine hfinish _ _ (((rb.readReg64 rm).truncate 8).signExtend 64)
         ((pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
-          simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp rm64 h1).trans hv1) h1⟩)
+          rw [hv2 _ (fun _ => hp rm64 h1) h1]
+          simp only [evalPureOp, hv1]⟩)
         h (by simp [Arm64.extendVal])
   | SXTH =>
-    cases hr : st.readReg64 lay rm with
+    cases hr : st.readRegLowBits64 lay rm 16 with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm64, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+      have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .sext16to64 rm64
       refine hfinish _ _ (((rb.readReg64 rm).truncate 16).signExtend 64)
         ((pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
-          simpa [evalPureOp, Val.as64] using hv2 _ (fun _ => (hp rm64 h1).trans hv1) h1⟩)
+          rw [hv2 _ (fun _ => hp rm64 h1) h1]
+          simp only [evalPureOp, hv1]⟩)
         h (by simp [Arm64.extendVal])
   | UXTX | SXTX =>
     cases hr : st.readReg64 lay rm with

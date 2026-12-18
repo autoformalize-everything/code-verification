@@ -1100,6 +1100,16 @@ private theorem liftFnSimdImmShift_delta {lay : FrameLayout} {st st' : FnLiftSta
       (fun h => bind_val h fun _ h => bind_val h fun _ h => writeVreg_ext h (fnDelta_cons _ (revOpsExt_refl st)))
       (fun h => bind_val h fun _ h => writeVreg_ext h (fnDelta_cons _ (revOpsExt_refl st)))
 
+private theorem bind_readRegLowBits64 {lay : FrameLayout} {st0 st1 st' : FnLiftState} {r : Reg}
+    {bits : Nat} {f : Nat × FnLiftState → Option FnLiftState}
+    (hvalid : lay.checkValid = true)
+    (h : (st1.readRegLowBits64 lay r bits >>= f) = some st') (h0 : RevOpsExt st0 st1)
+    (hf : ∀ v st2, RevOpsExt st0 st2 → f (v, st2) = some st' → RevOpsExt st0 st') :
+    RevOpsExt st0 st' :=
+  bind_state h h0 (fun _ _ hr =>
+    ⟨_, (fnReadRegLowBits64_run (pl := default) (callees := emptyCalleeEnv)
+      (rb0 := default) (rb := default) hvalid hr).revOps_eq⟩) hf
+
 private theorem liftFnSimdInsDup_delta {lay : FrameLayout} {st st' : FnLiftState}
     {flavor : AbiFlavor} {stackArgs : List (Option Nat)}
     {q op : Bool} {imm5 : BitVec 5} {imm4 : BitVec 4} {rn rd : VReg}
@@ -1111,12 +1121,12 @@ private theorem liftFnSimdInsDup_delta {lay : FrameLayout} {st st' : FnLiftState
     (fun h => bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1))
     fun h =>
       ite_ext (ite_none_l h)
-        (fun h => bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1))
+        (fun h => bind_readRegLowBits64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1))
         fun h =>
           ite_ext h (fun h => bind_val h fun _ h => writeVreg_ext h (fnDelta_cons _ (revOpsExt_refl st)))
             fun h =>
               ite_ext h
-                (fun h => bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
+                (fun h => bind_readRegLowBits64 hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
                   bind_val h fun _ h => writeVreg_ext h (fnDelta_cons _ h1))
                 fun h =>
                   ite_ext h (fun h => bind_val h fun _ h => writeGpr_ext h (fnDelta_cons _ (revOpsExt_refl st)))

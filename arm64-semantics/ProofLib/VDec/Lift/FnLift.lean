@@ -525,10 +525,10 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (extId, st2) ← match ext with
     | .UXTW => do let (rm32, s1) ← st.readReg32 lay rm; some (s1.emit1 .zext32to64 rm32)
     | .SXTW => do let (rm32, s1) ← st.readReg32 lay rm; some (s1.emit1 .sext32to64 rm32)
-    | .UXTB => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .zext8to64 rm64)
-    | .UXTH => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .zext16to64 rm64)
-    | .SXTB => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .sext8to64 rm64)
-    | .SXTH => do let (rm64, s1) ← st.readReg64 lay rm; some (s1.emit1 .sext16to64 rm64)
+    | .UXTB => do let (rm64, s1) ← st.readRegLowBits64 lay rm 8; some (s1.emit1 .zext8to64 rm64)
+    | .UXTH => do let (rm64, s1) ← st.readRegLowBits64 lay rm 16; some (s1.emit1 .zext16to64 rm64)
+    | .SXTB => do let (rm64, s1) ← st.readRegLowBits64 lay rm 8; some (s1.emit1 .sext8to64 rm64)
+    | .SXTH => do let (rm64, s1) ← st.readRegLowBits64 lay rm 16; some (s1.emit1 .sext16to64 rm64)
     | .UXTX | .SXTX => st.readReg64 lay rm
   let (offId, st3) := if shiftAmt == 0 then (extId, st2) else st2.emit1 (.shl64Imm shiftAmt) extId
   some (offId, st3)
@@ -2024,7 +2024,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
           let esize := simdInsDupEsize imm5
           let pureOp := PureOp.simdInsDup q op imm5 imm4
           if !op && imm4 == 0b0001#4 && !(esize == 64 && !q) then do
-            let (rnId, st1) ← st.readReg64 lay (Reg.fromZRBits rn)
+            let (rnId, st1) ← st.readRegLowBits64 lay (Reg.fromZRBits rn) esize
             let (resId, st2) := st1.emit1 pureOp rnId
             st2.writeVreg rd resId
           else if !op && imm4 == 0b0000#4 && !(esize == 64 && !q) then do
@@ -2032,7 +2032,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             let (resId, st1) := st.emit1 pureOp vnId
             st1.writeVreg rd resId
           else if q && !op && imm4 == 0b0011#4 then do
-            let (rnId, st1) ← st.readReg64 lay (Reg.fromZRBits rn)
+            let (rnId, st1) ← st.readRegLowBits64 lay (Reg.fromZRBits rn) esize
             let vdId ← st1.readVreg rd
             let (resId, st2) := st1.emit2 pureOp rnId vdId
             st2.writeVreg rd resId

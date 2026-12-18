@@ -316,7 +316,10 @@ alloca address or emits `.entrySp32 fn.allocas.length off`, where `off` is measu
 from entry SP. For the latter form, the address environment supplies the concrete
 entry SP at `allocaBase fn.allocas.length`. This index carries no stack ownership.
 The same forms apply to a stack address held in a GPR. A later read of X0 uses
-`.zext32to64` on the 32-bit sum.
+`.zext32to64` on the 32-bit sum. In `mov x1, sp; dup v0.4s, w1`, the
+`.simdInsDup` operation consumes a zero-extended stack word when no full-width
+address is available. The same rule applies to W-source `INS` and byte or
+halfword extensions such as `add x0, x0, w1, sxtb`.
 
 In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, `fn_x2_v1`, `fn_x1_v1_pair`, `fn_v1_ret_v1`, `fn_v2_ret_v1`, `fn_x1_v1_ret_v1`, `fn_v1_void`, `fn_x1_v1_void`, or `CallSig.mixed` + `a64`/`a128`):
 
