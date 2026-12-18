@@ -6951,13 +6951,17 @@ slow_blr:
 
     #[test]
     fn direct_variadic_simd_count_keeps_largest_prepared_prefix() {
-        // The first call passes a converted float in v0.  Calls clobber v0, so the second call
-        // to the same variadic target has no prepared SIMD argument.  Its shared signature must
-        // retain one SIMD argument; sparse call sites materialize an undef hole.
+        use crate::lift::{Op, PureOp};
+
+        // Both calls pass a tag in x0. Only the first also passes a double in v0.
         let words = [
-            0x1e22_0000u32, // scvtf s0, w0
+            0xa9bf_7bfdu32, // stp x29, x30, [sp, #-16]!
+            0x1e62_0000,    // scvtf d0, w0
+            0xd280_0020,    // mov x0, #1
             0x9400_0000,    // bl variadic_log
+            0xd280_0040,    // mov x0, #2
             0x9400_0000,    // bl variadic_log
+            0xa8c1_7bfd,    // ldp x29, x30, [sp], #16
             0xd65f_03c0,    // ret
         ];
         let bytes = words_to_bytes(&words);
@@ -6969,14 +6973,14 @@ slow_blr:
             "calls_variadic_log",
             &words,
             vec![
-                crate::atoms::ParsedReloc {
-                    offset: 0x04,
+                ParsedReloc {
+                    offset: 0x0c,
                     kind: RelocKind::Call26,
                     target: Some(target.clone()),
                     addend: 0,
                 },
-                crate::atoms::ParsedReloc {
-                    offset: 0x08,
+                ParsedReloc {
+                    offset: 0x14,
                     kind: RelocKind::Call26,
                     target: Some(target),
                     addend: 0,
@@ -6999,7 +7003,46 @@ slow_blr:
         .unwrap();
         assert!(abi.entry_vargs.is_empty());
         assert_eq!(abi.call_sigs.len(), 1);
+        assert_eq!(abi.call_sigs[0].arg_count, 1);
         assert_eq!(abi.call_sigs[0].varg_count, 1);
+
+        let mut mach =
+            fn_lift::build_fn_mach_cfg(&bytes, &atom.relocs, &abi.call_sigs, &abi.indirect_sigs)
+                .unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+            &mut mach,
+            layout,
+            &abi.entry_args,
+            &abi.entry_vargs,
+            &abi.ret_regs,
+            &abi.ret_vregs,
+        )
+        .unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+
+        // Operand indices count backwards. The first call uses the conversion just
+        // before the tag. After the call clobbers v0, the lifter builds an undefined
+        // vector from two fresh halves for the same argument position.
+        let ops = &ir.blocks[0].ops;
+        let [
+            ..,
+            Op::Pure(PureOp::IntToFp { dst64: true, .. }, _),
+            Op::Pure(PureOp::Const64(1), _),
+            Op::Call { args: first, .. },
+            Op::Pure(PureOp::Const64(2), _),
+            Op::Undef64,
+            Op::Undef64,
+            Op::Pure(PureOp::FmovDFrom64, lo),
+            Op::Pure(PureOp::FmovHiDFrom64, pair),
+            Op::Call { args: second, .. },
+        ] = ops.as_slice() else {
+            panic!("unexpected lifted instructions: {ops:?}");
+        };
+        assert_eq!(first, &[0, 1]);
+        assert_eq!(lo, &[1]);
+        assert_eq!(pair, &[0, 1]);
+        assert_eq!(second, &[4, 0]);
     }
 
     #[test]
