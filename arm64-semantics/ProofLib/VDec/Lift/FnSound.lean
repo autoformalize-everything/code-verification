@@ -2689,11 +2689,12 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   let lay := hints.layout
   let lay' : FrameLayout := { lay with maxCalleeStack := mcs }
   let hints' : FnHints := { hints with layout := lay' }
+  have hasz : lay'.allocaSizes = lay.allocaSizes := rfl
   have hmatE : ∀ st off, materializeEntrySp lay' st off = materializeEntrySp lay st off := fun _ _ => rfl
   have hmat64 : ∀ st sv, materialize64 lay' st sv = materialize64 lay st sv := by
     intro st sv; cases sv <;> rfl
   have hmat32 : ∀ st sv, materialize32 lay' st sv = materialize32 lay st sv := by
-    intro st sv; cases sv <;> simp [materialize32, hmatE]
+    intro st sv; cases sv <;> simp [materialize32, hmatE, hasz]
   have hr64 : ∀ st r, FnLiftState.readReg64 lay' st r = FnLiftState.readReg64 lay st r := by
     intro st r; cases r <;> simp [FnLiftState.readReg64, hmat64, hmatE]
   have hr64u : ∀ st r, FnLiftState.readReg64OrUndef lay' st r = FnLiftState.readReg64OrUndef lay st r := by
@@ -2804,7 +2805,6 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   have hlift : liftFnAt m hints' flavor = liftFnAt m hints flavor := by
     have hcv : lay'.checkValid = lay.checkValid := rfl
     have hnsa : lay'.numStackArgs = lay.numStackArgs := rfl
-    have hasz : lay'.allocaSizes = lay.allocaSizes := rfl
     have hrt : retTysOfHints hints' = retTysOfHints hints := rfl
     simp only [liftFnAt, hrt, hints', hcv, hnsa, hasz, hblks, lay]
   change checkFnDecompiledGotAt atom m hints' fn flavor = true
