@@ -193,9 +193,12 @@ At a shared call, each predecessor supplies its prepared value or an undefined v
 where the argument is absent. A separate site with no local SIMD value also uses an
 undefined vector if its slot was inferred from another site to the same external
 symbol. Extra GPR slots in an external call signature can likewise take undefined
-values, including on edges into a shared site. Use `args` to declare an incoming
-register used only by forwarding at an otherwise unprepared variadic site. An explicit
-`call_sigs` entry makes its FP operands live for caller ABI inference when `args` is omitted.
+values, including on edges into a shared site. At a variadic site that only forwards
+an incoming register, `args` supplies its value for a slot in the callee signature.
+Use `call_sigs` to declare the slot if inference misses it. For a body consisting only
+of `b fprintf` that forwards a double in V0, set `args = ["x0", "x1", "v0"]` and
+`call_sigs = { fprintf = [2, 1, 1, 0] }` to pass X0, X1 and V0. When `args` is
+omitted, an explicit `call_sigs` entry makes its FP operands live for caller ABI inference.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
 functions and at private save slots. The lifter truncates an existing alloca address or

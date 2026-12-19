@@ -316,13 +316,29 @@ For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one pre
 prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
 is absent supplies an undefined value. A separate integer-only site also supplies an
 undefined vector for V0. Extra GPR slots can take undefined values when a site or edge
-has no value to pass. Use `args` when the caller only forwards an incoming register at
-a variadic site with no local definition. When `args` is omitted, explicit `call_sigs`
-make their FP operands required reads for caller ABI inference. The inferred FP
-signature of a fixed-signature sibling also keeps these operands live, so a path
-that skips a local write forwards the incoming value. For conditional full-vector
-arguments, specify the register count in `call_sigs` because an unused vector write
-may be scratch storage.
+has no value to pass. When `args` is omitted, explicit `call_sigs` make their FP
+operands required reads for caller ABI inference. The inferred FP signature of a
+fixed-signature sibling also keeps these operands live, so a path that skips a local
+write forwards the incoming value. For conditional full-vector arguments, specify the
+register count in `call_sigs` because an unused vector write can be scratch storage.
+
+#### Forwarding to a variadic callee
+
+For a wrapper whose body is just `b fprintf`, inference can miss the FP slot because
+the wrapper has no local definition of V0. `args` supplies the incoming value for a
+slot in the callee signature. Use `call_sigs` to declare the slot when inference
+misses it. To forward a stream pointer, a format string and a double, set these fields
+in the wrapper's `[[fn]]` entry.
+
+```toml
+args = ["x0", "x1", "v0"]
+ret = ["x0"]
+call_sigs = { fprintf = [2, 1, 1, 0] }
+```
+
+The tail call now passes `fprintf(x0, x1, v0)`.
+
+#### Low-word stack addresses
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
