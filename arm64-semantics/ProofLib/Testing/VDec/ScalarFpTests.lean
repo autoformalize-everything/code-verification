@@ -248,6 +248,22 @@ private theorem stack_word_store :
                                        regions := [.pad 0 8, .slot 0 8 8] } }
       [.pure (.entrySp64 0 (-16)) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]] = true := by decide +kernel
 
+-- Spill X1 before reading its low word with LDR W0. The slot holds either
+-- the symbolic entry SP or the zero-extended result of ADD W1, WSP, #1.
+private theorem stack_word_reload :
+    (let hints := { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
+                                                   regions := [.pad 0 8, .slot 0 8 8] } }
+     let spill := [0xd10043ff#32, 0xf90007e1#32, 0xb9400be0#32, 0x910043ff#32]
+     let computed : List Op :=
+       [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure (.const32 1#32) [],
+        .pure .add32 [1, 0], .pure .zext32to64 [0], .pure .trunc64to32 [0], .pure .zext32to64 [0]]
+     certifies (0x910003e1#32 :: spill) hints framelessStackWord &&
+     certifies (0x110007e1#32 :: spill) hints computed &&
+     -- LDUR W0 followed by LDR X1 and ADD X0, X0, X1 still sees the full spill.
+     certifies [0x110007e1#32, 0xd10043ff#32, 0xf90007e1#32, 0xb84083e0#32,
+                0xf94007e1#32, 0x8b010000#32, 0x910043ff#32] hints
+       (computed ++ [.pure .add64 [0, 2]])) = true := by decide +kernel
+
 -- mov x1, sp; cbz w1, +12 (or tbz w1, #3, +12), then restore SP in each successor.
 private def stackWordBranchCertifies (branch : BitVec 32) (cond : Cond) (ops : List Op) :
     Bool := Id.run do
