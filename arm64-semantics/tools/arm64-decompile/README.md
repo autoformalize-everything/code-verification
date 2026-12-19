@@ -181,11 +181,13 @@ At a join, full-width spills can pass a stack address as an `.i64` block argumen
 When a word store and a full-width store meet, the decompiler can promote the slot
 to an alloca and store the original address as data.
 
-For direct calls and direct tail calls, inference retains the largest scalar FP argument
-prefix prepared on a path to any of the target's call sites. An unused scalar result can
-extend the prefix on just one path. Vector writes alone count only within the prefix valid
-on every path to that site, since a branch can use vector registers as scratch. Use
-`call_sigs` to specify conditional vector arguments explicitly.
+For variadic or unresolved direct calls and tail calls, inference retains the largest
+scalar FP argument prefix prepared on a path to any of the target's call sites. An unused
+scalar result can extend the prefix on just one path. Vector writes alone count only within
+the prefix valid on every path to that site, since a branch can use vector registers as
+scratch. Use `call_sigs` to specify conditional vector arguments explicitly. A resolved
+fixed-signature sibling's FP operands are live on every path to the call, including paths
+that forward an incoming register.
 
 At a shared call, each predecessor supplies its prepared value or an undefined vector
 where the argument is absent. A separate site with no local SIMD value also uses an

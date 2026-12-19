@@ -3661,7 +3661,10 @@ fn infer_fn_abi_inner(
     let explicit_targets: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
     // When the caller ABI must be inferred, a declared callee operand is a real
     // read. A supplied caller ABI can describe a sparse variadic signature.
-    let required_fp_calls = explicit_args.is_none().then_some(&explicit_targets);
+    let mut required_fp_calls = BTreeSet::new();
+    if explicit_args.is_none() {
+        required_fp_calls.extend(explicit_targets.iter().cloned());
+    }
     for t in &explicit_targets {
         extra_noreturn.remove(t);
     }
@@ -3733,7 +3736,7 @@ fn infer_fn_abi_inner(
     let probe_succs = fn_lift::build_succs(&probe_cfg)?;
     let site_inf = infer_caller_site_sigs(&probe_cfg, &probe_succs, known_ret_count);
     let mut probe_entry_v_valid =
-        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[], required_fp_calls);
+        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[], Some(&required_fp_calls));
     if let Some(cli_vargs) = &explicit_vargs {
         for &v in cli_vargs {
             if (v as usize) < 8 {
@@ -3876,6 +3879,16 @@ fn infer_fn_abi_inner(
             .copied()
             .unwrap_or(0)
             .min(8);
+        let mut sibling_vargs = |sib: SiblingAtomSig| {
+            if sib.is_varargs {
+                site_vargs.max(sib.vargs)
+            } else {
+                // The callee reads these operands even on a path where the
+                // caller does not prepare a new value.
+                required_fp_calls.insert(target.clone());
+                sib.vargs
+            }
+        };
 
         let (arg_count, ret_count, varg_count, vret_count, uses_sret, src) =
             if let Some(ll) = oracle_lookup_target(target, all_atoms, export_map, oracle) {
@@ -3903,11 +3916,7 @@ fn infer_fn_abi_inner(
                 let va = if !ll.may_use_simd_args() {
                     0
                 } else if let Some(sib) = sib_simd {
-                    if sib.is_varargs {
-                        site_vargs.max(sib.vargs)
-                    } else {
-                        sib.vargs
-                    }
+                    sibling_vargs(sib)
                 } else {
                     site_vargs
                 };
@@ -3944,11 +3953,7 @@ fn infer_fn_abi_inner(
                         )
                     });
                 let (va, vr) = if let Some(sib) = sib_simd {
-                    let eff_va = if sib.is_varargs {
-                        site_vargs.max(sib.vargs)
-                    } else {
-                        sib.vargs
-                    };
+                    let eff_va = sibling_vargs(sib);
                     let eff_vr = if dw.uses_sret {
                         0
                     } else {
@@ -4019,11 +4024,7 @@ fn infer_fn_abi_inner(
                     } else {
                         sib.vrets.max(site_vrets)
                     };
-                    let eff_vargs = if sib.is_varargs {
-                        site_vargs.max(sib.vargs)
-                    } else {
-                        sib.vargs
-                    };
+                    let eff_vargs = sibling_vargs(sib);
                     (
                         eff_args,
                         eff_rets,
@@ -4473,7 +4474,7 @@ fn infer_fn_abi_inner(
     let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
         cli_vargs
     } else {
-        infer_entry_vargs_static(&cfg, &succs, &ret_vregs, required_fp_calls)
+        infer_entry_vargs_static(&cfg, &succs, &ret_vregs, Some(&required_fp_calls))
     };
     let self_varg_count = entry_vargs
         .iter()

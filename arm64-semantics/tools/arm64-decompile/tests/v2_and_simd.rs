@@ -318,6 +318,88 @@ end VariadicAtoms
 }
 
 #[test]
+fn fixed_sibling_tail_calls_forward_incoming_fp_arguments() {
+    let tmp = TestDir::new("sibling_fp");
+    let atoms_path = tmp.path().join("SiblingAtoms.lean");
+    let caller = fmt_inline_bytes(&[
+        0x3400_0040, // cbz w0, call
+        0x9e67_0000, // fmov d0, x0
+        0x1400_0000, // call: b take_fp
+    ]);
+    let callee = fmt_inline_bytes(&[
+        0x9e66_0000, // fmov x0, d0
+        0xd65f_03c0, // ret
+    ]);
+    fs::write(
+        &atoms_path,
+        format!(
+            r#"namespace SiblingAtoms
+@[expose] def takeFpAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := takeFpAtomId, debugName := ".text.take_fp", bytes := [{callee}],
+    relocs := []
+  }}
+@[expose] def viaLocalAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := viaLocalAtomId, debugName := ".text.via_local", bytes := [{caller}],
+    relocs := [{{ offset := 8, kind := .jump26, target := .atom takeFpAtomId 0, addend := 0 }}]
+  }}
+@[expose] def viaSymbolAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := viaSymbolAtomId, debugName := ".text.via_symbol", bytes := [{caller}],
+    relocs := [{{ offset := 8, kind := .jump26, target := .sym "take_fp" false, addend := 0 }}]
+  }}
+end SiblingAtoms
+"#
+        ),
+    )
+    .unwrap();
+
+    for (atom, target) in [("viaLocal", "atom:takeFpAtomId"), ("viaSymbol", "take_fp")] {
+        let args = [
+            "--v2",
+            "--no-dwarf",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            atom,
+        ];
+        let output = Command::new(bin_exe()).args(args).arg("--inspect").output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let inspect = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#),
+            "{inspect}"
+        );
+        assert!(
+            inspect.contains(&format!(r#""{target}" = [0, 1, 1, 0]"#)),
+            "{inspect}"
+        );
+
+        let path = tmp.path().join(format!("{atom}.lean"));
+        let output = Command::new(bin_exe())
+            .args(args)
+            .arg("--out")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let lean = fs::read_to_string(path).unwrap();
+        assert!(lean.contains("params := [.i64, .v128]"), "{lean}");
+        assert!(lean.contains("term := .condBr (.eqZero32 0) 2 [1] 1 [2]"), "{lean}");
+        assert!(lean.contains(".pure .fmovDFrom64 [0]"), "{lean}");
+        assert!(lean.contains("term := .jump 2 [0]"), "{lean}");
+        assert!(lean.contains("term := .tailCall 0 [0]"), "{lean}");
+        assert!(!lean.contains(".undef64"), "{lean}");
+    }
+}
+
+#[test]
 fn v2_config_suppresses_v1_extract_and_supports_skeleton_and_call_sigs() {
     let tmp = TestDir::new("config");
     let atoms_path = write_fixture_atoms(tmp.path());
