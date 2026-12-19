@@ -339,12 +339,13 @@ private def variadicJoinCertifies : Bool := Id.run do
   let v0 : Loc × Ty := (.vreg 0#5, .v128)
   let entry := inputs [x0]
   let saved := entry.symLocs.filter (fun p => p.1 != .gpr 29#5 && p.1 != .gpr 30#5)
-  let framed := { entry with spOff := -16
-                            symLocs := saved ++ [(.slot 0, .savedCallee .x29), (.slot 1, .savedCallee .x30)] }
+  let framed :=
+    { entry with spOff := -16
+                 symLocs := saved ++ [(.slot 0, .savedCallee .x29), (.slot 1, .savedCallee .x30)] }
   let hints : FnHints :=
     { layout := { frameSize := 16, maxCalleeStack := 0, regions := [.slot 0 0 8, .slot 1 8 8] }
       blockIns := [entry, framed, { framed with ssaLocs := [] }, { framed with ssaLocs := [x0, v0] }]
-      retRegs := [x0] }
+      retRegs := [(.gpr 0#5, .i64)] }
   let fn : IRFn :=
     { entry := 0, params := [.i64], retTys := [.i64], allocas := []
       blocks := [
