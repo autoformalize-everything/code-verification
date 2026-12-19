@@ -185,9 +185,11 @@ on every path to that site, since a branch can use vector registers as scratch. 
 `call_sigs` to specify conditional vector arguments explicitly.
 
 At a shared call, each predecessor supplies its prepared value or an undefined vector
-where the argument is absent. Inference also recognizes an incoming SIMD register
-forwarded to a separate call site. Use `args` to declare an incoming register that should
-be forwarded through a join where another path writes it locally.
+where the argument is absent. A separate site with no local SIMD value also uses an
+undefined vector if its slot was inferred from another site to the same external
+symbol. Extra GPR slots in an external call signature can likewise take undefined
+values, including on edges into a shared site. Use `args` to declare an incoming
+register used only by forwarding at an otherwise unprepared site.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
 functions and at private save slots. The lifter truncates an existing alloca address or

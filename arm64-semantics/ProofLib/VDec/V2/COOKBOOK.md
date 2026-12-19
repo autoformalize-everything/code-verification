@@ -314,7 +314,10 @@ For direct variadic calls and tail calls, inference keeps the largest scalar FP 
 prefix prepared across paths to the call sites.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor
 prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
-is absent supplies an undefined value. For conditional full-vector arguments, specify the
+is absent supplies an undefined value. A separate integer-only site also supplies an
+undefined vector for V0. Extra GPR slots can take undefined values when a site or edge
+has no value to pass. Use `args` when the caller only forwards an incoming register at
+a site with no local definition. For conditional full-vector arguments, specify the
 register count in `call_sigs` because an unused vector write may be scratch storage.
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`

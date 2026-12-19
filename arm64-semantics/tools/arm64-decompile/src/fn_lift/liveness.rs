@@ -20,6 +20,7 @@ use super::{
     CalleeReg, FnBlockInHint, FnHints, FnMachBlock, FnMachCfg, FnMachInst, FrameLayout,
     FrameRegion, Loc, RelocExpect, SymVal,
 };
+use crate::atoms::TargetRef;
 use crate::cfg::IrTy;
 use crate::decode::{Instr, MemWidth, Reg, SimdMemSize};
 use anyhow::{Result, bail};
@@ -733,6 +734,17 @@ pub(crate) struct SimdCallPrep {
     pub(crate) possible_vargs: usize,
     pub(crate) guaranteed_vargs: usize,
     conditional: u8,
+    available: u8,
+}
+
+fn external_call_id(reloc: &RelocExpect) -> Option<usize> {
+    match reloc {
+        RelocExpect::Call26 { sym_id, target: TargetRef::Sym { .. }, .. }
+        | RelocExpect::Call26Sret { sym_id, target: TargetRef::Sym { .. }, .. }
+        | RelocExpect::Jump26 { sym_id, target: TargetRef::Sym { .. }, .. }
+        | RelocExpect::Jump26Sret { sym_id, target: TargetRef::Sym { .. }, .. } => Some(*sym_id),
+        _ => None,
+    }
 }
 
 /// Keep validity masks from different paths distinct, so a prepared prefix cannot
@@ -833,6 +845,7 @@ pub(crate) fn compute_simd_call_prep(
             possible_vargs: guaranteed_vargs.max(scalar_vargs),
             guaranteed_vargs,
             conditional: may & !must,
+            available: may,
         }
     }
 
@@ -885,6 +898,19 @@ fn compute_live_in_vbytes(
     ret_vregs: &[u8],
 ) -> Vec<[u16; 32]> {
     let call_prep = compute_simd_call_prep(cfg, succs, 0);
+    let mut target_vargs = BTreeMap::new();
+    for block in &cfg.blocks {
+        let mut off = block.start_off;
+        for mi in block.insts.iter().chain(&block.term) {
+            if let Some(id) = external_call_id(&mi.reloc) {
+                if let Some(prep) = call_prep.get(&off) {
+                    let count = target_vargs.entry(id).or_insert(0);
+                    *count = (*count).max(prep.possible_vargs);
+                }
+            }
+            off += mi.byte_len();
+        }
+    }
     let n = cfg.blocks.len();
     let mut live_in: Vec<[u16; 32]> = vec![[0u16; 32]; n];
     loop {
@@ -911,14 +937,24 @@ fn compute_live_in_vbytes(
             for mi in block.insts.iter().chain(&block.term).rev() {
                 off -= mi.byte_len();
                 let eff = simd_vreg_effects(mi);
-                let conditional = if matches!(
+                let optional = if matches!(
                     mi.reloc,
                     RelocExpect::Call26 { .. }
                         | RelocExpect::Call26Sret { .. }
                         | RelocExpect::Jump26 { .. }
                         | RelocExpect::Jump26Sret { .. }
                 ) {
-                    call_prep.get(&off).map_or(0, |prep| prep.conditional)
+                    call_prep.get(&off).map_or(0, |prep| {
+                        let count = external_call_id(&mi.reloc)
+                            .and_then(|id| target_vargs.get(&id))
+                            .copied()
+                            .unwrap_or(0);
+                        // An external target's shared signature can include arguments that
+                        // are prepared only at other sites. Such a read alone cannot establish
+                        // that the caller forwards an entry register to this site.
+                        let other_site = ((1u16 << count) - 1) as u8 & !prep.available;
+                        prep.conditional | other_site
+                    })
                 } else {
                     0
                 };
@@ -932,11 +968,9 @@ fn compute_live_in_vbytes(
                     }
                 }
                 for &(v, rm) in &eff.reads {
-                    // A direct call using a value prepared on one incoming path
-                    // may use undef on another. Do not infer an entry argument
-                    // solely from that read. Block argument synthesis still
-                    // carries the prepared value on its incoming edge.
-                    if v >= 8 || conditional & (1 << v) == 0 {
+                    // Block argument synthesis carries locally prepared values on their
+                    // incoming edges and can supply undef for an absent optional argument.
+                    if v >= 8 || optional & (1 << v) == 0 {
                         cur[v as usize] |= rm;
                     }
                 }
@@ -1316,6 +1350,8 @@ fn compute_fn_hints_once(
     let mut first_use: Vec<BTreeMap<Loc, (usize, usize)>> = vec![BTreeMap::new(); n];
     let mut blk_use_fl = vec![false; n];
     let mut blk_def_fl = vec![false; n];
+    let mut required_gpr_uses = vec![0u8; n];
+    let mut gpr_defs = vec![0u8; n];
     let mut is_ret = vec![false; n];
     let mut is_tail_call = vec![false; n];
 
@@ -1323,42 +1359,30 @@ fn compute_fn_hints_once(
         let Some(mut st) = abs_in[bid].clone() else {
             continue;
         };
-        for (inst_idx, mi) in cfg.blocks[bid].insts.iter().enumerate() {
-            let (u, d, uf, df) = st.step_inst(&layout, mi)?;
-            for (slot_idx, loc) in u.into_iter().enumerate() {
-                if !blk_def[bid].contains(&loc) {
-                    blk_use[bid].insert(loc);
-                    first_use[bid].entry(loc).or_insert((inst_idx, slot_idx));
-                }
-            }
-            if uf && !blk_def_fl[bid] {
-                blk_use_fl[bid] = true;
-            }
-            for loc in d {
-                blk_def[bid].insert(loc);
-            }
-            if df {
-                blk_def_fl[bid] = true;
-            }
-        }
-        let term_inst_idx = cfg.blocks[bid].insts.len();
-        if let Some(t) = &cfg.blocks[bid].term {
-            if matches!(t.inst, Instr::Ret(_)) {
-                is_ret[bid] = true;
-            } else if matches!(
-                t.reloc,
+        let block = &cfg.blocks[bid];
+        let term_inst_idx = block.insts.len();
+        if let Some(term) = &block.term {
+            is_ret[bid] = matches!(term.inst, Instr::Ret(_));
+            is_tail_call[bid] = matches!(
+                term.reloc,
                 RelocExpect::TailBr { .. }
                     | RelocExpect::Jump26 { .. }
                     | RelocExpect::Jump26Sret { .. }
                     | RelocExpect::SelfTailCall { .. }
-            ) {
-                is_tail_call[bid] = true;
-            }
-            let (u, d, uf, df) = st.step_inst(&layout, t)?;
+            );
+        }
+        for (inst_idx, mi) in block.insts.iter().chain(&block.term).enumerate() {
+            let (u, d, uf, df) = st.step_inst(&layout, mi)?;
+            let sparse_args = external_call_id(&mi.reloc).is_some();
             for (slot_idx, loc) in u.into_iter().enumerate() {
                 if !blk_def[bid].contains(&loc) {
                     blk_use[bid].insert(loc);
-                    first_use[bid].entry(loc).or_insert((term_inst_idx, slot_idx));
+                    first_use[bid].entry(loc).or_insert((inst_idx, slot_idx));
+                    if let Loc::Gpr(g) = loc {
+                        if g < 8 && !sparse_args {
+                            required_gpr_uses[bid] |= 1 << g;
+                        }
+                    }
                 }
             }
             if uf && !blk_def_fl[bid] {
@@ -1366,6 +1390,11 @@ fn compute_fn_hints_once(
             }
             for loc in d {
                 blk_def[bid].insert(loc);
+                if let Loc::Gpr(g) = loc {
+                    if g < 8 {
+                        gpr_defs[bid] |= 1 << g;
+                    }
+                }
             }
             if df {
                 blk_def_fl[bid] = true;
@@ -1394,15 +1423,22 @@ fn compute_fn_hints_once(
     // 3. Backward liveness fixpoint.
     let mut live_in: Vec<BTreeSet<Loc>> = vec![BTreeSet::new(); n];
     let mut live_in_fl = vec![false; n];
+    // A sparse external operand can be defined on just some paths. Its block liveness
+    // preserves those values through joins, but it cannot establish a new entry parameter.
+    let mut required_gpr_in = vec![0u8; n];
 
     loop {
         let mut changed = false;
         for bid in (0..n).rev() {
             let mut out: BTreeSet<Loc> = BTreeSet::new();
             let mut out_fl = false;
+            let mut required_gpr_out = 0u8;
             if is_ret[bid] {
                 for &r in ret_regs {
                     out.insert(Loc::Gpr(r));
+                    if r < 8 {
+                        required_gpr_out |= 1 << r;
+                    }
                 }
                 for &v in ret_vregs {
                     out.insert(Loc::Vreg(v));
@@ -1420,6 +1456,7 @@ fn compute_fn_hints_once(
             for &s in &succs[bid] {
                 out.extend(&live_in[s]);
                 out_fl |= live_in_fl[s];
+                required_gpr_out |= required_gpr_in[s];
             }
             let mut new_in = blk_use[bid].clone();
             for loc in out {
@@ -1431,6 +1468,11 @@ fn compute_fn_hints_once(
             if new_in != live_in[bid] || new_in_fl != live_in_fl[bid] {
                 live_in[bid] = new_in;
                 live_in_fl[bid] = new_in_fl;
+                changed = true;
+            }
+            let required = required_gpr_uses[bid] | (required_gpr_out & !gpr_defs[bid]);
+            if required != required_gpr_in[bid] {
+                required_gpr_in[bid] = required;
                 changed = true;
             }
         }
@@ -1458,11 +1500,9 @@ fn compute_fn_hints_once(
                     ordered_args.push(r);
                 }
             }
-            for &loc in &live_in[bid] {
-                if let Loc::Gpr(g) = loc {
-                    if g < 8 && !ordered_args.contains(&g) {
-                        ordered_args.push(g);
-                    }
+            for g in 0..8 {
+                if required_gpr_in[bid] & (1 << g) != 0 && !ordered_args.contains(&g) {
+                    ordered_args.push(g);
                 }
             }
             if let Some(pos) = ordered_args.iter().position(|&r| r == 8) {
