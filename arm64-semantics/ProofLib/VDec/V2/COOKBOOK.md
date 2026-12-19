@@ -332,7 +332,13 @@ If the slot holds the caller's original `d8`, V2 models the word load as a trunc
 
 If one branch keeps the address in X0 and another writes W0, the join takes an
 `.i64` argument. The first edge passes the full address and the second uses
-`.zext32to64` on the word. In `mov x1, sp; dup v0.4s, w1`, the
+`.zext32to64` on the word. A private spill works the same way if both paths
+store X0. If one path stores W0 instead, the decompiler promotes the slot to
+an alloca so the four-byte store leaves the upper bytes intact. The address
+stored by `str x0, [sp]` can still use `.entrySp64` even if it points outside
+all allocas.
+
+In `mov x1, sp; dup v0.4s, w1`, the
 `.simdInsDup` operation consumes a zero-extended stack word when no full-width
 address is available. The same rule applies to W-source `INS` and byte or
 halfword extensions such as `add x0, x0, w1, sxtb`. Standalone extensions such as

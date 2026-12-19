@@ -177,6 +177,9 @@ Frame inference distinguishes private saves of `d8..d15` from spills of computed
 A word load at the start of a private slot truncates a spilled stack address or a
 computed 64-bit value. For an original callee-saved register, the load produces an
 undefined word in LowIR. The full slot remains available for restoration.
+At a join, full-width spills can pass a stack address as an `.i64` block argument.
+When a word store and a full-width store meet, the decompiler can promote the slot
+to an alloca and store the original address as data.
 
 For direct calls and direct tail calls, inference retains the largest scalar FP argument
 prefix prepared on a path to any of the target's call sites. An unused scalar result can
