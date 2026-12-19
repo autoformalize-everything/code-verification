@@ -153,17 +153,20 @@ fn write_fixture_atoms(dir: &Path) -> std::path::PathBuf {
 fn variadic_fp_inspection_round_trips_joined_and_forwarded_arguments() {
     let tmp = TestDir::new("variadic_fp");
     let atoms_path = tmp.path().join("VariadicAtoms.lean");
-    let join = fmt_inline_bytes(&[
-        0xa9bf_7bfd, // stp x29, x30, [sp, #-16]!
+    let branches = [
         0x3400_0080, // cbz w0, +16
         0x1e62_0000, // scvtf d0, w0
         0xd280_0020, // mov x0, #1
         0x1400_0002, // b +8
         0xd280_0000, // mov x0, #0
-        0x9400_0000, // bl variadic_log
-        0xa8c1_7bfd, // ldp x29, x30, [sp], #16
-        0xd65f_03c0, // ret
-    ]);
+    ];
+    let mut join = vec![0xa9bf_7bfd]; // stp x29, x30, [sp, #-16]!
+    join.extend(branches);
+    join.extend([0x9400_0000, 0xa8c1_7bfd, 0xd65f_03c0]); // bl variadic_log; ldp; ret
+    let join = fmt_inline_bytes(&join);
+    let mut tail = branches.to_vec();
+    tail.push(0x1400_0000); // b variadic_log
+    let tail = fmt_inline_bytes(&tail);
     let forward = fmt_inline_bytes(&[
         0xa9bf_7bfd, 0x3400_0080, 0x1e62_0000,
         0x9400_0000, // bl variadic_log with the computed D0
@@ -176,6 +179,10 @@ fn variadic_fp_inspection_round_trips_joined_and_forwarded_arguments() {
   {{ id := joinedAtomId, debugName := ".text.joined", bytes := [{join}],
     relocs := [{{ offset := 24, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
   }}
+@[expose] def tailAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := tailAtomId, debugName := ".text.tail", bytes := [{tail}],
+    relocs := [{{ offset := 20, kind := .jump26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
 @[expose] def forwardedAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := forwardedAtomId, debugName := ".text.forwarded", bytes := [{forward}],
     relocs := [{{ offset := 12, kind := .call26, target := .sym "variadic_log" false, addend := 0 }},
@@ -186,7 +193,11 @@ end VariadicAtoms
 
     let config_path = tmp.path().join("decompile.toml");
     let mut config_src = String::from("atoms = \"VariadicAtoms.lean\"\nout_dir = \".\"\nno_dwarf = true\n");
-    for (atom, args) in [("joined", r#"["x0"]"#), ("forwarded", r#"["x0", "v0"]"#)] {
+    for (atom, args) in [
+        ("joined", r#"["x0"]"#),
+        ("tail", r#"["x0"]"#),
+        ("forwarded", r#"["x0", "v0"]"#),
+    ] {
         let output = Command::new(bin_exe())
             .args(["--inspect", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(), "--atom", atom])
             .output().unwrap();
@@ -204,9 +215,11 @@ end VariadicAtoms
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 
     let joined = fs::read_to_string(tmp.path().join("joined.lean")).unwrap();
+    let tail = fs::read_to_string(tmp.path().join("tail.lean")).unwrap();
     let forwarded = fs::read_to_string(tmp.path().join("forwarded.lean")).unwrap();
     for (lean, params, call) in [
         (&joined, "[.i64]", ".call 0 [1, 0]"),
+        (&tail, "[.i64]", "term := .tailCall 0 [1, 0]"),
         (&forwarded, "[.i64, .v128]", ".call 0 [0]"),
     ] {
         let (_, ir) = lean.split_once(" : IRFn :=").unwrap();
@@ -215,9 +228,17 @@ end VariadicAtoms
         assert!(lean.contains(call), "{lean}");
         assert!(ir.contains("checkFnDecompiled"), "{ir}");
     }
-    assert_eq!(joined.matches(".undef64").count(), 2, "{joined}");
-    assert!(joined.contains("term := .jump 3 [0, 1]"), "{joined}");
-    assert!(joined.contains("term := .jump 3 [4, 0]"), "{joined}");
+    for lean in [&joined, &tail] {
+        let (_, branches) = lean.split_once("-- Block 1 (").unwrap();
+        let (computed, rest) = branches.split_once("-- Block 2 (").unwrap();
+        let (missing, _) = rest.split_once("-- Block 3 (").unwrap();
+        assert!(computed.contains(".pure (.intToFp false false true false 0) [0]"), "{computed}");
+        assert!(computed.contains("term := .jump 3 [0, 1]"), "{computed}");
+        assert_eq!(missing.matches(".undef64").count(), 2, "{missing}");
+        assert!(missing.contains(".pure .fmovDFrom64 [1]"), "{missing}");
+        assert!(missing.contains(".pure .fmovHiDFrom64 [0, 1]"), "{missing}");
+        assert!(missing.contains("term := .jump 3 [4, 0]"), "{missing}");
+    }
     assert_eq!(joined.matches(".call 0 [").count(), 1, "{joined}");
     assert!(!forwarded.contains(".undef64"), "{forwarded}");
     assert!(forwarded.contains("term := .condBr (.eqZero32 0) 2 [1] 1 [2]"), "{forwarded}");

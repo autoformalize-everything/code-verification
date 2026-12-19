@@ -1992,16 +1992,12 @@ fn infer_simd_call_sites(
             if let Some(site) = prep.get(&off) {
                 match &mi.reloc {
                     RelocExpect::Call26 { target, addend, .. }
-                    | RelocExpect::Call26Sret { target, addend, .. } => {
-                        let eff = fn_lift::effective_call_target(target, *addend)
-                            .unwrap_or_else(|| target.clone());
-                        record_direct(eff, site.possible_vargs);
-                    }
-                    RelocExpect::Jump26 { target, addend, .. }
+                    | RelocExpect::Call26Sret { target, addend, .. }
+                    | RelocExpect::Jump26 { target, addend, .. }
                     | RelocExpect::Jump26Sret { target, addend, .. } => {
                         let eff = fn_lift::effective_call_target(target, *addend)
                             .unwrap_or_else(|| target.clone());
-                        record_direct(eff, site.guaranteed_vargs);
+                        record_direct(eff, site.possible_vargs);
                     }
                     RelocExpect::SelfCall { sym_id, .. } | RelocExpect::SelfTailCall { sym_id, .. } => {
                         if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
