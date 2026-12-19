@@ -167,6 +167,15 @@ private theorem frameless_wsp :
       [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure (.const32 1#32) [], .pure .add32 [1, 0],
        .pure .zext32to64 [0]] = true := by decide +kernel
 
+-- add/sub x1, sp, #16; sub w0, w1, w0; ret, with no frame.
+private theorem stack_word_outside_frame :
+    (let hints := { stackHints [(.gpr 0#5, .i64)] with
+                     layout := { frameSize := 0, maxCalleeStack := 0, regions := [] } }
+     let ops (off : Int) := [Op.pure (.entrySp64 0 off) [], .pure .trunc64to32 [0],
+       .pure .trunc64to32 [2], .pure .sub32 [1, 0], .pure .zext32to64 [0]]
+     certifies [0x910043e1#32, 0x4b000020#32] hints (ops 16) &&
+     certifies [0xd10043e1#32, 0x4b000020#32] hints (ops (-16))) = true := by decide +kernel
+
 private def framelessStackWord : List Op :=
   [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]]
 

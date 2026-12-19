@@ -1261,16 +1261,9 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
               if decide (-(Int.ofNat lay.frameSize) ≤ newOff) && decide (newOff ≤ 0) && (newOff % 16 == 0) then
                 some { st with spOff := newOff }
               else none
-          | .W64, .ADD, .gpr _ =>
-              let newOff : Int := baseOff + Int.ofNat immVal
-              if decide (-(Int.ofNat lay.frameSize) ≤ newOff) && decide (newOff ≤ 0) then
-                st.writeGpr rd (.entrySp newOff)
-              else none
-          | .W64, .SUB, .gpr _ =>
-              let newOff : Int := baseOff - Int.ofNat immVal
-              if decide (-(Int.ofNat lay.frameSize) ≤ newOff) && decide (newOff ≤ 0) then
-                st.writeGpr rd (.entrySp newOff)
-              else none
+          -- A GPR can represent an address outside the frame.
+          | .W64, .ADD, .gpr _ => st.writeGpr rd (.entrySp (baseOff + Int.ofNat immVal))
+          | .W64, .SUB, .gpr _ => st.writeGpr rd (.entrySp (baseOff - Int.ofNat immVal))
           | _, _, _ => liftFnAddSubImmGen lay st w op rd rn imm12 shift12
         | _ => liftFnAddSubImmGen lay st w op rd rn imm12 shift12
     | .addSubShift w op rd rn rm sh amt =>

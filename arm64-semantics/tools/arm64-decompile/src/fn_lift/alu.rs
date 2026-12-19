@@ -163,19 +163,13 @@ impl FnLiftState {
                     }
                     bail!("invalid symbolic SP add -> {}", new_off);
                 }
+                // A GPR can hold a numeric address outside the frame. Memory
+                // instructions validate the effective address when it is used.
                 (RegWidth::W64, AddSubOp::ADD, Reg::Gpr(_)) => {
-                    let new_off = base_off + imm_val;
-                    if -(lay.frame_size as i64) <= new_off && new_off <= 0 {
-                        return self.write_gpr(rd, SymVal::EntrySp(new_off));
-                    }
-                    bail!("symbolic add off {} out of frame", new_off);
+                    return self.write_gpr(rd, SymVal::EntrySp(base_off + imm_val));
                 }
                 (RegWidth::W64, AddSubOp::SUB, Reg::Gpr(_)) => {
-                    let new_off = base_off - imm_val;
-                    if -(lay.frame_size as i64) <= new_off && new_off <= 0 {
-                        return self.write_gpr(rd, SymVal::EntrySp(new_off));
-                    }
-                    bail!("symbolic sub off {} out of frame", new_off);
+                    return self.write_gpr(rd, SymVal::EntrySp(base_off - imm_val));
                 }
                 _ => {}
             }

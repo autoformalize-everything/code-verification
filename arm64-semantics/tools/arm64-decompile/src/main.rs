@@ -9873,6 +9873,48 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_from_address_outside_frame() {
+        use lift::{Op::Pure, ParamTy, PureOp::*};
+        // add/sub x1, sp, #16; [b +4]; sub w0, w1, w0; ret
+        for (producer, offset) in [(0x9100_43e1, 16), (0xd100_43e1, -16)] {
+            for split in [false, true] {
+                let mut words = vec![producer];
+                if split {
+                    words.push(0x1400_0001);
+                }
+                words.extend([0x4b00_0020, 0xd65f_03c0]);
+                let mach = fn_lift::build_fn_mach_cfg(
+                    &words_to_bytes(&words),
+                    &[],
+                    &[],
+                    &fn_lift::IndirectSigs::default(),
+                )
+                .unwrap();
+                let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+                assert_eq!(layout.frame_size, 0);
+                let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+                let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+                assert_eq!(ir.blocks.len(), if split { 2 } else { 1 });
+                if split {
+                    assert!(ir.blocks[0].ops.is_empty());
+                }
+                let consumer = ir.blocks.last().unwrap();
+                assert_eq!(consumer.params, [ParamTy::I64]);
+                assert_eq!(
+                    consumer.ops,
+                    [
+                        Pure(EntrySp64(0, offset), vec![]),
+                        Pure(Trunc64to32, vec![0]),
+                        Pure(Trunc64to32, vec![2]),
+                        Pure(Sub32, vec![1, 0]),
+                        Pure(Zext32to64, vec![0]),
+                    ],
+                );
+            }
+        }
+    }
+
+    #[test]
     fn low_stack_word_from_stack_alias_without_alloca() {
         use lift::{Cond, Op::Pure, PureOp::*, Term};
         // sub sp, sp, #16; mov x1, sp; cbz w1, +12

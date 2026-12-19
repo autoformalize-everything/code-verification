@@ -201,8 +201,10 @@ of `b fprintf` that forwards a double in V0, set `args = ["x0", "x1", "v0"]` and
 omitted, an explicit `call_sigs` entry makes its FP operands live for caller ABI inference.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
-functions and at private save slots. The lifter truncates an existing alloca address or
-an `entrySp64` value computed from the tracked offset. When paths disagree on that
+functions and at private save slots. An immediate `ADD` or `SUB` to a 64-bit GPR
+can form a stack address on either side of the frame. The lifter truncates an
+existing alloca address or an `entrySp64` value computed from the tracked offset.
+When paths disagree on that
 offset, the incoming block argument retains all 64 bits. Arithmetic, tests, stores,
 and the W-source forms of `DUP` and `INS` can consume the low word. This also works
 for 64-bit bitfields whose source ends at bit 31 or below, including `SXTB`, `SXTH`,

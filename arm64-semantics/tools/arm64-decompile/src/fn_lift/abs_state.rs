@@ -670,18 +670,12 @@ impl AbsState {
                             handled_sym = true;
                         }
                         (RegWidth::W64, AddSubOp::ADD, Reg::Gpr(_)) => {
-                            let new_off = base_off + imm_val;
-                            if -(lay.frame_size as i64) <= new_off && new_off <= 0 {
-                                self.write_gpr(rd, AbsVal::Sym(SymVal::EntrySp(new_off)));
-                                handled_sym = true;
-                            }
+                            self.write_gpr(rd, AbsVal::Sym(SymVal::EntrySp(base_off + imm_val)));
+                            handled_sym = true;
                         }
                         (RegWidth::W64, AddSubOp::SUB, Reg::Gpr(_)) => {
-                            let new_off = base_off - imm_val;
-                            if -(lay.frame_size as i64) <= new_off && new_off <= 0 {
-                                self.write_gpr(rd, AbsVal::Sym(SymVal::EntrySp(new_off)));
-                                handled_sym = true;
-                            }
+                            self.write_gpr(rd, AbsVal::Sym(SymVal::EntrySp(base_off - imm_val)));
+                            handled_sym = true;
                         }
                         _ => {}
                     }

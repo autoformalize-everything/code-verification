@@ -347,6 +347,10 @@ at `allocaBase fn.allocas.length`. This index carries no stack ownership.
 Use the V2 weakest precondition to reason about this value. The standalone pure
 extractor has no entry-SP input and rejects blocks containing `.entrySp64`.
 The same forms apply to a stack address held in a GPR or spilled to a private slot.
+In a frameless function, `add x1, sp, #16` or `sub x1, sp, #16` followed by
+`sub w0, w1, w0` uses `.entrySp64` with offset `16` or `-16` before the
+low-word subtraction. SP updates and memory accesses still follow the frame
+layout and their own checks.
 For example, after `str x1, [sp, #8]`, a matching `ldr w0, [sp, #8]` takes the low
 word of the stored X1. A later `ldr x1, [sp, #8]` can still restore the full value.
 If the slot holds the caller's original `d8`, V2 models the word load as a truncated

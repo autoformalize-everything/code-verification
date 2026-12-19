@@ -1853,7 +1853,7 @@ theorem liftFnInst_delta {lay : FrameLayout} {st st' : FnLiftState} {mi : FnMach
               cases rd with
               | xzr => exact liftFnAddSubImmGen_delta hvalid hlift
               | sp => dsimp only at hlift; exact some_ext (ite_none_r hlift) (revOpsExt_refl st)
-              | gpr _ => dsimp only at hlift; exact writeGpr_ext (ite_none_r hlift) (revOpsExt_refl st)
+              | gpr _ => exact writeGpr_ext hlift (revOpsExt_refl st)
         | _ => exact liftFnAddSubImmGen_delta hvalid hlift
     | addSubShift w op rd rn rm sh amt =>
       dsimp only [liftFnInst] at hlift

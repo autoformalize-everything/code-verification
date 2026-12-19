@@ -794,23 +794,18 @@ theorem liftFnInst_addSubImm_sound {onExit : ProcessOutcome → Prop} {pl : Link
               rw [atomOff_add4]
             · simp only [immVal, Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
           | gpr idx =>
-            dsimp only at hlift
-            by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ baseOff - Int.ofNat immVal) &&
-                decide (baseOff - Int.ofNat immVal ≤ 0)) = true
-            · simp only [immVal, hcond, ↓reduceIte] at hlift
-              obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
-              have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
-              subst hd
-              have hval_new : rb.readReg .W64 rn - imm = rb0.sp + BitVec.ofInt 64 (baseOff - Int.ofNat immVal) := by
-                dsimp only [imm, immVal]
-                rw [MachineRegs.readReg, hbase_eq, imm12_shift_eq_ofNat, bv64_ofInt_sub_ofNat,
-                  BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
-              have hrel' := fnWriteGpr_stateRel (v := rb.readReg .W64 rn - imm) hrel hlift trivial hval_new
-              refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
-                (hcont env _ hrel' hsl (fun _ _ => by rw [hn]) hwp)
-              dsimp only [evalPureInstr?, evalAddSubImmPure, evalAddSubNoCarry, applyOptPState, MachineRegs.writeReg]
-              rw [atomOff_add4]
-            · simp only [immVal, Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
+            obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
+            have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
+            subst hd
+            have hval_new : rb.readReg .W64 rn - imm = rb0.sp + BitVec.ofInt 64 (baseOff - Int.ofNat immVal) := by
+              dsimp only [imm, immVal]
+              rw [MachineRegs.readReg, hbase_eq, imm12_shift_eq_ofNat, bv64_ofInt_sub_ofNat,
+                BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
+            have hrel' := fnWriteGpr_stateRel (v := rb.readReg .W64 rn - imm) hrel hlift trivial hval_new
+            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+              (hcont env _ hrel' hsl (fun _ _ => by rw [hn]) hwp)
+            dsimp only [evalPureInstr?, evalAddSubImmPure, evalAddSubNoCarry, applyOptPState, MachineRegs.writeReg]
+            rw [atomOff_add4]
         | ADD =>
           cases rd with
           | xzr => exact liftFnInst_addSubImm_gen hlift hvalid hctx hatom_align hchk hrev hrel hwp hcont
@@ -832,21 +827,16 @@ theorem liftFnInst_addSubImm_sound {onExit : ProcessOutcome → Prop} {pl : Link
               rw [atomOff_add4]
             · simp only [immVal, Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
           | gpr idx =>
-            dsimp only at hlift
-            by_cases hcond : (decide (-(Int.ofNat lay.frameSize) ≤ baseOff + Int.ofNat immVal) &&
-                decide (baseOff + Int.ofNat immVal ≤ 0)) = true
-            · simp only [immVal, hcond, ↓reduceIte] at hlift
-              obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
-              have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
-              subst hd
-              have hval_new : rb.readReg .W64 rn + imm = rb0.sp + BitVec.ofInt 64 (baseOff + Int.ofNat immVal) := by
-                dsimp only [imm, immVal]
-                rw [MachineRegs.readReg, hbase_eq, imm12_shift_eq_ofNat, bv64_ofInt_add_ofNat, BitVec.add_assoc]
-              have hrel' := fnWriteGpr_stateRel (v := rb.readReg .W64 rn + imm) hrel hlift trivial hval_new
-              refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
-                (hcont env _ hrel' hsl (fun _ _ => by rw [hn]) hwp)
-              dsimp only [evalPureInstr?, evalAddSubImmPure, evalAddSubNoCarry, applyOptPState, MachineRegs.writeReg]
-              rw [atomOff_add4]
-            · simp only [immVal, Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
+            obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
+            have hd : delta = [] := List.append_cancel_right (hrev.symm.trans hwr)
+            subst hd
+            have hval_new : rb.readReg .W64 rn + imm = rb0.sp + BitVec.ofInt 64 (baseOff + Int.ofNat immVal) := by
+              dsimp only [imm, immVal]
+              rw [MachineRegs.readReg, hbase_eq, imm12_shift_eq_ofNat, bv64_ofInt_add_ofNat, BitVec.add_assoc]
+            have hrel' := fnWriteGpr_stateRel (v := rb.readReg .W64 rn + imm) hrel hlift trivial hval_new
+            refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
+              (hcont env _ hrel' hsl (fun _ _ => by rw [hn]) hwp)
+            dsimp only [evalPureInstr?, evalAddSubImmPure, evalAddSubNoCarry, applyOptPState, MachineRegs.writeReg]
+            rw [atomOff_add4]
 
 end VDec.Lift
