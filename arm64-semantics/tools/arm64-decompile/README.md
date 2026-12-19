@@ -164,8 +164,10 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 - **`--allocas`**: inferred from escaped `sp`/`x29` addresses (promoting directly-stored escaped buffers from private slots) and refined with DWARF local variable sizes when available.
 
 V2 lifts single- and double-precision scalar `SCVTF`/`UCVTF` from W/X or SIMD scalar
-registers. Both integer and fixed-point inputs work, with up to 32 fractional bits for
-W/S and 64 for X/D. V2 also lifts `FCVT` (S↔D), `FMOV`, `FABS`, `FNEG`, `FSQRT`, the
+registers. W and X each convert to either S or D. A SIMD scalar source has the
+same width as its destination. Both integer and fixed-point inputs work, with
+up to 32 fractional bits for a 32-bit source and 64 for a 64-bit source.
+V2 also lifts `FCVT` (S↔D), `FMOV`, `FABS`, `FNEG`, `FSQRT`, the
 modeled `FRINT*` forms, `FMUL`, `FDIV`, `FADD`, `FSUB`, `FMAX`, `FMIN`, `FMAXNM`, `FMINNM`,
 and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed element
 (`Vm.S[0..3]` or `Vm.D[0..1]`) as its second operand. The `LowIR` evaluators call

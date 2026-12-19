@@ -302,7 +302,7 @@ Use `wp_step` or `wp_steps` for scalar S/D operations such as `SCVTF`/`UCVTF`, S
 `FCVT`, and `FMUL`/`FDIV`/`FADD`/`FSUB`. These pure operators use the trusted Arm64
 semantics. For example, `scvtf s0, w0, #1` truncates X0 to W0 and emits
 `.intToFp false false false false 1`. The final argument counts fractional bits
-(zero for integer inputs, 1–32 for fixed-point W/S, 1–64 for X/D).
+(zero for integer inputs, 1–32 for 32-bit fixed-point sources, 1–64 for 64-bit sources).
 `fmul d0, d1, v2.d[1]` emits `.fmulElem true 1#3` and reads the upper lane of V2.
 V2 rejects FP16 forms. See [ScalarFpTests.lean](../../Testing/VDec/ScalarFpTests.lean)
 for a complete `wp_steps` example.
