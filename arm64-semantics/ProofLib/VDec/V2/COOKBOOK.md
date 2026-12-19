@@ -320,7 +320,9 @@ address in X0 and another writes W0, the join takes an `.i64` argument. The firs
 edge passes the full address and the second uses `.zext32to64` on the word. In `mov x1, sp; dup v0.4s, w1`, the
 `.simdInsDup` operation consumes a zero-extended stack word when no full-width
 address is available. The same rule applies to W-source `INS` and byte or
-halfword extensions such as `add x0, x0, w1, sxtb`.
+halfword extensions such as `add x0, x0, w1, sxtb`. Standalone extensions such as
+`sxtw x0, w1` use the same low-word read. Their 64-bit bitfield instruction reads
+only source bits through `imms`, including the sign bit for `SBFM`.
 
 In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, `fn_x2_v1`, `fn_x1_v1_pair`, `fn_v1_ret_v1`, `fn_v2_ret_v1`, `fn_x1_v1_ret_v1`, `fn_v1_void`, `fn_x1_v1_void`, or `CallSig.mixed` + `a64`/`a128`):
 

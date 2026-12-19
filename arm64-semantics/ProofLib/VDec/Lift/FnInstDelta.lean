@@ -1651,20 +1651,20 @@ private theorem liftFnBitfield_delta {lay : FrameLayout} {st st' : FnLiftState}
     | BFM =>
       dsimp only at hlift
       exact bind_readReg64 hvalid (ite_none_r hlift) (revOpsExt_refl st) fun _ _ h1 h =>
-        bind_readReg64 hvalid h h1 fun _ _ h2 h => writeGpr_ext h (fnDelta_cons _ h2)
+        bind_readRegLowBits64 hvalid h h1 fun _ _ h2 h => writeGpr_ext h (fnDelta_cons _ h2)
     | UBFM =>
       dsimp only at hlift
       exact ite_ext hlift
-        (fun h => bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeGpr_ext h (fnDelta_cons _ h1))
+        (fun h => bind_readRegLowBits64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeGpr_ext h (fnDelta_cons _ h1))
         fun h => ite_ext h
-          (fun h => bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeGpr_ext h (fnDelta_cons _ h1))
-          fun h => bind_readReg64 hvalid (ite_none_r h) (revOpsExt_refl st) fun _ _ h1 h =>
+          (fun h => bind_readRegLowBits64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeGpr_ext h (fnDelta_cons _ h1))
+          fun h => bind_readRegLowBits64 hvalid (ite_none_r h) (revOpsExt_refl st) fun _ _ h1 h =>
             writeGpr_ext h (fnDelta_cons _ h1)
     | SBFM =>
       dsimp only at hlift
       exact ite_ext hlift
-        (fun h => bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeGpr_ext h (fnDelta_cons _ h1))
-        fun h => bind_readReg64 hvalid (ite_none_r h) (revOpsExt_refl st) fun _ _ h1 h =>
+        (fun h => bind_readRegLowBits64 hvalid h (revOpsExt_refl st) fun _ _ h1 h => writeGpr_ext h (fnDelta_cons _ h1))
+        fun h => bind_readRegLowBits64 hvalid (ite_none_r h) (revOpsExt_refl st) fun _ _ h1 h =>
           writeGpr_ext h (fnDelta_cons _ h1)
   | W32 =>
     cases op with

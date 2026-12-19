@@ -9987,6 +9987,41 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_supplies_bitfield_sources() {
+        use lift::{Op::Pure, PureOp::*};
+        // mov x1, sp; <bitfield> x0, x1, ...; ret. BFM also consumes the old X0.
+        for (word, op) in [
+            (0x9340_1c20, Sbfm64(0, 7)),   // sxtb x0, w1
+            (0x9340_3c20, Sbfm64(0, 15)),  // sxth x0, w1
+            (0x9340_7c20, Sbfm64(0, 31)),  // sxtw x0, w1
+            (0xd340_7c20, Ubfm64(0, 31)),  // uxtw x0, w1
+            (0xd349_7c20, Ubfm64(9, 31)),  // ubfx x0, x1, #9, #23
+            (0x9374_5020, Sbfm64(52, 20)), // sbfiz x0, x1, #12, #21
+            (0xd360_7c20, Shl64Imm(32)),   // lsl x0, x1, #32
+            (0xb374_5420, Bfm64(52, 21)),  // bfi x0, x1, #12, #22
+            (0xb341_7c20, Bfm64(1, 31)),   // bfxil x0, x1, #1, #31
+        ] {
+            let words = [0x9100_03e1, word, 0xd65f_03c0];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let (args, operands) = if matches!(op, Bfm64(..)) {
+                (&[0][..], vec![3, 0])
+            } else {
+                (&[][..], vec![0])
+            };
+            let hints = fn_lift::compute_fn_hints(&mach, layout, args, &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, [
+                Pure(EntrySp64(0, 0), vec![]), Pure(Trunc64to32, vec![0]),
+                Pure(Zext32to64, vec![0]), Pure(op, operands),
+            ], "{word:#x}");
+        }
+    }
+
+    #[test]
     fn low_stack_word_supplies_byte_and_halfword_extensions() {
         use lift::{Op::Pure, PureOp::*};
         // mov x1, sp; add x0, x0, w1, <extend> #<shift>; ret

@@ -811,19 +811,21 @@ impl FnLiftState {
         immr: u8,
         imms: u8,
     ) -> Result<()> {
+        // Extraction and insertion both use source bits at most through imms.
+        let src_bits = usize::from(imms) + 1;
         match (w, op) {
             (RegWidth::W64, BitfieldOp::UBFM) if imms == 63 && immr < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Lsr64Imm(immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W64, BitfieldOp::UBFM) if immr < 64 && imms + 1 == immr => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Shl64Imm(64 - immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W64, BitfieldOp::UBFM) if immr < 64 && imms < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Ubfm64(immr, imms), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
@@ -855,12 +857,12 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W64, BitfieldOp::SBFM) if imms == 63 && immr < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Asr64Imm(immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W64, BitfieldOp::SBFM) if immr < 64 && imms < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Sbfm64(immr, imms), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
@@ -876,7 +878,7 @@ impl FnLiftState {
             }
             (RegWidth::W64, BitfieldOp::BFM) if immr < 64 && imms < 64 => {
                 let vd = self.read_reg64(lay, rd)?;
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit2(PureOp::Bfm64(immr, imms), vd, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }

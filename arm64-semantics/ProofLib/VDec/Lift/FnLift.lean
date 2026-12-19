@@ -1733,15 +1733,15 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         match w, op with
         | .W64, .UBFM =>
             if imms == 63 && decide (immr < 64) then do
-              let (rnId, st1) ← st.readReg64 lay rn
+              let (rnId, st1) ← st.readRegLowBits64 lay rn (imms + 1)
               let (resId, st2) := st1.emit1 (.lsr64Imm immr) rnId
               st2.writeGpr rd (.ssa resId .i64)
             else if decide (immr < 64) && imms + 1 == immr then do
-              let (rnId, st1) ← st.readReg64 lay rn
+              let (rnId, st1) ← st.readRegLowBits64 lay rn (imms + 1)
               let (resId, st2) := st1.emit1 (.shl64Imm (64 - immr)) rnId
               st2.writeGpr rd (.ssa resId .i64)
             else if decide (immr < 64) && decide (imms < 64) then do
-              let (rnId, st1) ← st.readReg64 lay rn
+              let (rnId, st1) ← st.readRegLowBits64 lay rn (imms + 1)
               let (resId, st2) := st1.emit1 (.ubfm64 immr imms) rnId
               st2.writeGpr rd (.ssa resId .i64)
             else none
@@ -1768,11 +1768,11 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             else none
         | .W64, .SBFM =>
             if imms == 63 && decide (immr < 64) then do
-              let (rnId, st1) ← st.readReg64 lay rn
+              let (rnId, st1) ← st.readRegLowBits64 lay rn (imms + 1)
               let (resId, st2) := st1.emit1 (.asr64Imm immr) rnId
               st2.writeGpr rd (.ssa resId .i64)
             else if decide (immr < 64) && decide (imms < 64) then do
-              let (rnId, st1) ← st.readReg64 lay rn
+              let (rnId, st1) ← st.readRegLowBits64 lay rn (imms + 1)
               let (resId, st2) := st1.emit1 (.sbfm64 immr imms) rnId
               st2.writeGpr rd (.ssa resId .i64)
             else none
@@ -1789,7 +1789,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         | .W64, .BFM =>
             if decide (immr < 64) && decide (imms < 64) then do
               let (rdId, st1) ← st.readReg64 lay rd
-              let (rnId, st2) ← st1.readReg64 lay rn
+              let (rnId, st2) ← st1.readRegLowBits64 lay rn (imms + 1)
               let (resId, st3) := st2.emit2 (.bfm64 immr imms) rdId rnId
               st3.writeGpr rd (.ssa resId .i64)
             else none

@@ -187,6 +187,27 @@ private theorem stack_word_simd :
      stackWordSimd 0x4e1e1c20#32 true 30#5 true &&
      stackWordSimd 0x4e1c1c20#32 true 28#5 true) = true := by decide +kernel
 
+-- Frameless extensions, extracts, insertions and the optimized LSL alias.
+private def stackWordBitfield (word : BitVec 32) (op : PureOp) : Bool :=
+  let merge := match op with | .bfm64 .. => true | _ => false
+  let args := if merge then [(.gpr 0#5, .i64)] else []
+  let hints : FnHints :=
+    { layout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
+      blockIns := [inputs args], retRegs := [(.gpr 0#5, .i64)] }
+  let operands := if merge then [3, 0] else [0]
+  certifies [0x910003e1#32, word] hints (framelessStackWord ++ [.pure op operands])
+
+private theorem stack_word_bitfield :
+    (stackWordBitfield 0x93401c20#32 (.sbfm64 0 7) &&
+     stackWordBitfield 0x93403c20#32 (.sbfm64 0 15) &&
+     stackWordBitfield 0x93407c20#32 (.sbfm64 0 31) &&
+     stackWordBitfield 0xd3407c20#32 (.ubfm64 0 31) &&
+     stackWordBitfield 0xd3497c20#32 (.ubfm64 9 31) &&
+     stackWordBitfield 0x93745020#32 (.sbfm64 52 20) &&
+     stackWordBitfield 0xd3607c20#32 (.shl64Imm 32) &&
+     stackWordBitfield 0xb3745420#32 (.bfm64 52 21) &&
+     stackWordBitfield 0xb3417c20#32 (.bfm64 1 31)) = true := by decide +kernel
+
 -- mov x1, sp; add x0, x0, w1, <extend> #<shift>.
 private def stackWordExtend (word : BitVec 32) (ext : PureOp) (shift : Nat) : Bool :=
   let hints : FnHints :=
