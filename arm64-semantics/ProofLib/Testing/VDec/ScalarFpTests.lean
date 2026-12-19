@@ -330,6 +330,65 @@ private def stackWordJoinCertifies : Bool := Id.run do
 
 private theorem stack_word_join : stackWordJoinCertifies = true := by decide +kernel
 
+-- Store the entry SP as data with both pre- and post-indexed addressing.
+-- The two stores access the alloca at SP - 16 and bracket a low-word reload.
+private theorem stack_spill_writeback :
+    certifies [0x910003e1#32, 0xf81f0fe1#32, 0xb94003e0#32, 0xf80107e1#32]
+      { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
+                                       regions := [.alloca 0 0 8, .pad 8 8] } }
+      [.pure (.allocaAddr 0 0) [], .pure (.entrySp64 1 0) [], .store .X64 1 0,
+       .pure (.allocaAddr 0 0) [], .load .W32 false false 0,
+       .pure (.allocaAddr 0 0) [], .pure (.entrySp64 1 0) [], .store .X64 1 0,
+       .pure .zext32to64 [2]] = true := by decide +kernel
+
+-- Spill the entry SP, conditionally overwrite the slot with X1 or W1 after
+-- adding one to W1, then load W0. A word store retains the original high bytes.
+private def stackSpillJoinCertifies (wordStore : Bool) : Bool := Id.run do
+  let store := if wordStore then 0xb90003e1#32 else 0xf90003e1#32
+  let words := [0x910003e1#32, 0xd10043ff#32, 0xf90003e1#32, 0x34000060#32,
+                0x11000421#32, store, 0xb94003e0#32, 0x910043ff#32, 0xd65f03c0#32]
+  let atom : CodeAtom :=
+    { id := { unit := "scalar_fp_test", idx := 0 }, debugName := ".text.fixture"
+      bytes := words.flatMap AsmCore.leBytes32, relocs := [] }
+  let some [movSp, sub, spill, cbz, add, overwrite, load, restore, ret] := words.mapM Arm64.decode
+    | return false
+  let cfg : FnMachCFG :=
+    { blocks := [
+        { startOff := 0, insts := [{ inst := movSp }, { inst := sub }, { inst := spill }]
+          term := some { inst := cbz } },
+        { startOff := 16, insts := [{ inst := add }, { inst := overwrite }] },
+        { startOff := 24, insts := [{ inst := load }, { inst := restore }]
+          term := some { inst := ret } }] }
+  let region := if wordStore then FrameRegion.alloca 0 0 8 else FrameRegion.slot 0 0 8
+  let entry := inputs [(.gpr 0#5, .i64)]
+  let fallthrough :=
+    { inputs [] with spOff := -16, symLocs := (.gpr 1#5, .entrySp 0) :: entry.symLocs }
+  let join := { inputs (if wordStore then [] else [(.slot 0, .i64)]) with spOff := -16 }
+  let hints : FnHints :=
+    { layout := { frameSize := 16, maxCalleeStack := 0, regions := [region, .pad 8 8] }
+      blockIns := [entry, fallthrough, join], retRegs := [(.gpr 0#5, .i64)] }
+  let value := Op.pure (.entrySp64 (if wordStore then 1 else 0) 0) []
+  let addr := Op.pure (.allocaAddr 0 0) []
+  let incr := [value, .pure .trunc64to32 [0], .pure (.const32 1#32) [], .pure .add32 [1, 0]]
+  let blocks : List BasicBlock := if wordStore then [
+      { params := [.i64], ops := [addr, value, .store .X64 1 0, .pure .trunc64to32 [2]]
+        term := .condBr (.eqZero32 0) 2 [] 1 [] },
+      { params := [], ops := incr ++ [addr, .store .W32 0 1], term := .jump 2 [] },
+      { params := [], ops := [addr, .load .W32 false false 0, .pure .zext32to64 [0]]
+        term := .ret [0] }]
+    else [
+      { params := [.i64], ops := [.pure .trunc64to32 [0], value]
+        term := .condBr (.eqZero32 1) 2 [0] 1 [] },
+      { params := [], ops := incr ++ [.pure .zext32to64 [0]], term := .jump 2 [0] },
+      { params := [.i64], ops := [.pure .trunc64to32 [0], .pure .zext32to64 [0]]
+        term := .ret [0] }]
+  let fn : IRFn :=
+    { entry := 0, params := [.i64], retTys := [.i64], allocas := hints.layout.allocaSizes, blocks }
+  return checkFnDecompiled atom cfg hints fn
+
+private theorem stack_spill_join :
+    (stackSpillJoinCertifies false && stackSpillJoinCertifies true) = true := by decide +kernel
+
 -- The tag selects whether the call observes a double. One predecessor
 -- passes the conversion and the other passes an undefined vector.
 private def variadicJoinCertifies : Bool := Id.run do
