@@ -328,6 +328,8 @@ For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
 is measured from entry SP. The address environment supplies the concrete entry SP
 at `allocaBase fn.allocas.length`. This index carries no stack ownership.
+Use the V2 weakest precondition to reason about this value. The standalone pure
+extractor has no entry-SP input and rejects blocks containing `.entrySp64`.
 The same forms apply to a stack address held in a GPR or spilled to a private slot.
 For example, after `str x1, [sp, #8]`, a matching `ldr w0, [sp, #8]` takes the low
 word of the stored X1. A later `ldr x1, [sp, #8]` can still restore the full value.
