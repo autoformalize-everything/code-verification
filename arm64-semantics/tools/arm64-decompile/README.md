@@ -171,11 +171,12 @@ V2 also lifts `FCVT` (S↔D), `FMOV`, `FABS`, `FNEG`, `FSQRT`, the
 modeled `FRINT*` forms, `FMUL`, `FDIV`, `FADD`, `FSUB`, `FMAX`, `FMIN`, `FMAXNM`, `FMINNM`,
 and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed element
 (`Vm.S[0..3]` or `Vm.D[0..1]`) as its second operand. The `LowIR` evaluators call
-the trusted Arm64 definitions. V2 rejects scalar FP16 forms.
+the trusted Arm64 definitions with `FPCR = 0`. V2 rejects scalar FP16 forms.
 
 Frame inference distinguishes private saves of `d8..d15` from spills of computed values.
-A word load at the start of a private slot can read the low 32 bits of a saved register,
-a spilled stack address or a computed 64-bit value. The full slot remains available for restoration.
+A word load at the start of a private slot truncates a spilled stack address or a
+computed 64-bit value. For an original callee-saved register, the load produces an
+undefined word in LowIR. The full slot remains available for restoration.
 
 For direct calls and direct tail calls, inference retains the largest scalar FP argument
 prefix prepared on a path to any of the target's call sites. An unused scalar result can

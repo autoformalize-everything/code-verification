@@ -300,7 +300,9 @@ call_sigs = { "scale_f64" = [0, 0, 2, 1], "round_f64" = { args = 1, rets = 1, va
 
 Use `wp_step` or `wp_steps` for scalar S/D operations such as `SCVTF`/`UCVTF`, S↔D
 `FCVT`, and `FMUL`/`FDIV`/`FADD`/`FSUB`. These pure operators use the trusted Arm64
-semantics. For example, `scvtf s0, w0, #1` truncates X0 to W0 and emits
+semantics with `FPCR = 0`. The LowIR operation produces the register value, and the
+instruction soundness lemma accounts for the machine's FPSR update. For example,
+`scvtf s0, w0, #1` truncates X0 to W0 and emits
 `.intToFp false false false false 1`. The final argument counts fractional bits
 (zero for integer inputs, 1–32 for 32-bit fixed-point sources, 1–64 for 64-bit sources).
 `fmul d0, d1, v2.d[1]` emits `.fmulElem true 1#3` and reads the upper lane of V2.
@@ -322,6 +324,8 @@ at `allocaBase fn.allocas.length`. This index carries no stack ownership.
 The same forms apply to a stack address held in a GPR or spilled to a private slot.
 For example, after `str x1, [sp, #8]`, a matching `ldr w0, [sp, #8]` takes the low
 word of the stored X1. A later `ldr x1, [sp, #8]` can still restore the full value.
+If the slot holds the caller's original `d8`, V2 models the word load as a truncated
+`.undef64` and keeps the saved value available to restore `d8`.
 
 If one branch keeps the address in X0 and another writes W0, the join takes an
 `.i64` argument. The first edge passes the full address and the second uses
