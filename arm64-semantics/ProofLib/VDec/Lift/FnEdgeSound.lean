@@ -47,7 +47,7 @@ private noncomputable def materializeEdge64_run {pl : LinkPlacement} {lay : Fram
         obtain ⟨_, hv⟩ := hden atomBase env hrel
         obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
         exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
-  | _ => exact materialize64_run hvalid h hden
+  | _ => exact materialize64_run hvalid (by exact h) hden
 
 private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
     {rb0 : MachineRegs} {atomBase : BitVec 64} {st st' : FnLiftState} {rb : MachineRegs} {sv : SymVal} {id : Nat}
