@@ -317,8 +317,10 @@ prepares V0 at a shared call, its edge supplies the computed value and an edge w
 is absent supplies an undefined value. A separate integer-only site also supplies an
 undefined vector for V0. Extra GPR slots can take undefined values when a site or edge
 has no value to pass. Use `args` when the caller only forwards an incoming register at
-a site with no local definition. For conditional full-vector arguments, specify the
-register count in `call_sigs` because an unused vector write may be scratch storage.
+a variadic site with no local definition. When `args` is omitted, explicit `call_sigs`
+make their FP operands required reads for caller ABI inference. For conditional
+full-vector arguments, specify the register count in `call_sigs` because an unused
+vector write may be scratch storage.
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`

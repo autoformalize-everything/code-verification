@@ -167,7 +167,7 @@ V2 lifts single- and double-precision scalar `SCVTF`/`UCVTF` from W/X or SIMD sc
 registers. W and X each convert to either S or D. A SIMD scalar source has the
 same width as its destination. Both integer and fixed-point inputs work, with
 up to 32 fractional bits for a 32-bit source and 64 for a 64-bit source.
-V2 also lifts `FCVT` (S↔D), `FMOV`, `FABS`, `FNEG`, `FSQRT`, the
+V2 also lifts `FCVT` (S↔D), scalar register-to-register `FMOV` (S or D), `FABS`, `FNEG`, `FSQRT`, the
 modeled `FRINT*` forms, `FMUL`, `FDIV`, `FADD`, `FSUB`, `FMAX`, `FMIN`, `FMAXNM`, `FMINNM`,
 and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed element
 (`Vm.S[0..3]` or `Vm.D[0..1]`) as its second operand. The `LowIR` evaluators call
@@ -192,7 +192,8 @@ where the argument is absent. A separate site with no local SIMD value also uses
 undefined vector if its slot was inferred from another site to the same external
 symbol. Extra GPR slots in an external call signature can likewise take undefined
 values, including on edges into a shared site. Use `args` to declare an incoming
-register used only by forwarding at an otherwise unprepared site.
+register used only by forwarding at an otherwise unprepared variadic site. An explicit
+`call_sigs` entry makes its FP operands live for caller ABI inference when `args` is omitted.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
 functions and at private save slots. The lifter truncates an existing alloca address or
