@@ -172,12 +172,15 @@ and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed elemen
 the trusted Arm64 definitions. V2 rejects scalar FP16 forms.
 
 Frame inference distinguishes private saves of `d8..d15` from spills of computed values.
-A 32-bit load can read the low word of a saved slot.
-Direct variadic-call inference retains the largest FP/SIMD argument prefix observed on a path
-to any of the target's call sites. A shared call passes the prepared value from each predecessor
-that provides it and an undefined value on paths where it is absent. Inference also recognizes
-an incoming SIMD register forwarded to a separate call site. Use `args` to declare an incoming
-register that should be forwarded through a join where another path writes it locally.
+A word load at the start of a private slot can read the low 32 bits of a saved register,
+a spilled stack address or a computed 64-bit value. The full slot remains available for restoration.
+
+For direct calls and direct tail calls, variadic argument inference retains the largest FP/SIMD
+argument prefix observed on a path to any of the target's call sites. A shared call passes the
+prepared value from each predecessor that provides it and an undefined value on paths where
+it is absent. Inference also recognizes an incoming SIMD register forwarded to a separate
+call site. Use `args` to declare an incoming register that should be forwarded through a join
+where another path writes it locally.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
 functions and at private save slots. The lifter truncates an existing alloca address or

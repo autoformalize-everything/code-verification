@@ -308,7 +308,7 @@ V2 rejects FP16 forms. See [ScalarFpTests.lean](../../Testing/VDec/ScalarFpTests
 for a complete `wp_steps` example.
 
 Frame inference keeps private saves of `d8..d15` separate from spills after an FP write.
-For a direct variadic callee, use the largest FP/SIMD prefix across paths to the call sites.
+For direct variadic calls and tail calls, use the largest FP/SIMD prefix across paths to the call sites.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor
 prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
 is absent supplies an undefined value.
@@ -317,9 +317,13 @@ For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
 is measured from entry SP. The address environment supplies the concrete entry SP
 at `allocaBase fn.allocas.length`. This index carries no stack ownership.
-The same forms apply to a stack address held in a GPR. If one branch keeps the
-address in X0 and another writes W0, the join takes an `.i64` argument. The first
-edge passes the full address and the second uses `.zext32to64` on the word. In `mov x1, sp; dup v0.4s, w1`, the
+The same forms apply to a stack address held in a GPR or spilled to a private slot.
+For example, after `str x1, [sp, #8]`, a matching `ldr w0, [sp, #8]` takes the low
+word of the stored X1. A later `ldr x1, [sp, #8]` can still restore the full value.
+
+If one branch keeps the address in X0 and another writes W0, the join takes an
+`.i64` argument. The first edge passes the full address and the second uses
+`.zext32to64` on the word. In `mov x1, sp; dup v0.4s, w1`, the
 `.simdInsDup` operation consumes a zero-extended stack word when no full-width
 address is available. The same rule applies to W-source `INS` and byte or
 halfword extensions such as `add x0, x0, w1, sxtb`. Standalone extensions such as
