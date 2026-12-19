@@ -308,8 +308,10 @@ V2 rejects FP16 forms. See [ScalarFpTests.lean](../../Testing/VDec/ScalarFpTests
 for a complete `wp_steps` example.
 
 Frame inference keeps private saves of `d8..d15` separate from spills after an FP write.
-For a direct variadic callee, use the largest FP/SIMD prefix across call sites.
-For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments.
+For a direct variadic callee, use the largest FP/SIMD prefix across paths to the call sites.
+For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor
+prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
+is absent supplies an undefined value.
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
@@ -322,7 +324,9 @@ edge passes the full address and the second uses `.zext32to64` on the word. In `
 address is available. The same rule applies to W-source `INS` and byte or
 halfword extensions such as `add x0, x0, w1, sxtb`. Standalone extensions such as
 `sxtw x0, w1` use the same low-word read. Their 64-bit bitfield instruction reads
-only source bits through `imms`, including the sign bit for `SBFM`.
+only source bits through `imms`, including the sign bit for `SBFM`. A 64-bit
+`AND` or `ANDS` with a low-word mask uses the same operand path. The result
+and the `ANDS` flags are evaluated at 64 bits.
 
 In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, `fn_x2_v1`, `fn_x1_v1_pair`, `fn_v1_ret_v1`, `fn_v2_ret_v1`, `fn_x1_v1_ret_v1`, `fn_v1_void`, `fn_x1_v1_void`, or `CallSig.mixed` + `a64`/`a128`):
 

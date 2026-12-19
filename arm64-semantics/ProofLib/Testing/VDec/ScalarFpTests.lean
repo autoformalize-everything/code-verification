@@ -187,6 +187,16 @@ private theorem stack_word_simd :
      stackWordSimd 0x4e1e1c20#32 true 30#5 true &&
      stackWordSimd 0x4e1c1c20#32 true 28#5 true) = true := by decide +kernel
 
+-- mov x8, sp; and{s} x0, x8, #0xffffffff with no alloca. The ANDS case
+-- then uses ADD to put the i64 return value at the head of the environment.
+private theorem stack_word_logical_mask :
+    (let hints := { stackHints [] with layout := { frameSize := 0, maxCalleeStack := 0, regions := [] } }
+     let ops := framelessStackWord ++ [.pure (.const64 0xffffffff#64) [], .pure .and64 [1, 0]]
+     certifies [0x910003e8#32, 0x92407d00#32] hints ops &&
+     certifies [0x910003e8#32, 0xf2407d00#32, 0x91000400#32] hints
+       (ops ++ [.pure .andFlags64 [2, 1], .pure (.const64 1#64) [], .pure .add64 [2, 0]])) = true := by
+  decide +kernel
+
 -- Frameless extensions, extracts, insertions and the optimized LSL alias.
 private def stackWordBitfield (word : BitVec 32) (op : PureOp) : Bool :=
   let merge := match op with | .bfm64 .. => true | _ => false
@@ -303,6 +313,54 @@ private def stackWordJoinCertifies : Bool := Id.run do
   return checkFnDecompiled atom cfg hints fn
 
 private theorem stack_word_join : stackWordJoinCertifies = true := by decide +kernel
+
+-- The tag selects whether the call observes a double. One predecessor
+-- passes the conversion and the other passes an undefined vector.
+private def variadicJoinCertifies : Bool := Id.run do
+  let words := [0xa9bf7bfd#32, 0x34000080#32, 0x1e620000#32, 0xd2800020#32,
+                0x14000002#32, 0xd2800000#32, 0x94000000#32, 0xa8c17bfd#32, 0xd65f03c0#32]
+  let target : TargetRef := .sym "variadic_log" false
+  let atom : CodeAtom :=
+    { id := { unit := "scalar_fp_test", idx := 0 }, debugName := ".text.fixture"
+      bytes := words.flatMap AsmCore.leBytes32
+      relocs := [{ offset := 24, kind := .call26, target, addend := 0 }] }
+  let some [save, cbz, conv, one, br, zero, call, restore, ret] := words.mapM Arm64.decode
+    | return false
+  let cfg : FnMachCFG :=
+    { symSigs := [(target, 1, 1)], symSimdSigs := [(0, 1, 0)]
+      blocks := [
+        { startOff := 0, insts := [{ inst := save }], term := some { inst := cbz } },
+        { startOff := 8, insts := [{ inst := conv }, { inst := one }], term := some { inst := br } },
+        { startOff := 20, insts := [{ inst := zero }] },
+        { startOff := 24
+          insts := [{ inst := call, reloc := .call26 0 target 1 1 0#8 0 1 0 }, { inst := restore }]
+          term := some { inst := ret } }] }
+  let x0 : Loc × Ty := (.gpr 0#5, .i64)
+  let v0 : Loc × Ty := (.vreg 0#5, .v128)
+  let entry := inputs [x0]
+  let saved := entry.symLocs.filter (fun p => p.1 != .gpr 29#5 && p.1 != .gpr 30#5)
+  let framed := { entry with spOff := -16
+                            symLocs := saved ++ [(.slot 0, .savedCallee .x29), (.slot 1, .savedCallee .x30)] }
+  let hints : FnHints :=
+    { layout := { frameSize := 16, maxCalleeStack := 0, regions := [.slot 0 0 8, .slot 1 8 8] }
+      blockIns := [entry, framed, { framed with ssaLocs := [] }, { framed with ssaLocs := [x0, v0] }]
+      retRegs := [x0] }
+  let fn : IRFn :=
+    { entry := 0, params := [.i64], retTys := [.i64], allocas := []
+      blocks := [
+        { params := [.i64], ops := [.pure .trunc64to32 [0]]
+          term := .condBr (.eqZero32 0) 2 [] 1 [1] },
+        { params := [.i64]
+          ops := [.pure .trunc64to32 [0], .pure (.intToFp false false true false 0) [0],
+                  .pure (.const64 1#64) []]
+          term := .jump 3 [0, 1] },
+        { params := [], ops := [.pure (.const64 0#64) [], .undef64, .undef64,
+                                 .pure .fmovDFrom64 [1], .pure .fmovHiDFrom64 [0, 1]]
+          term := .jump 3 [4, 0] },
+        { params := [.i64, .v128], ops := [.call 0 [1, 0] 1], term := .ret [0] }] }
+  return checkFnDecompiled atom cfg hints fn
+
+private theorem variadic_fp_join : variadicJoinCertifies = true := by decide +kernel
 
 -- Exercise the same fast proof path as --emit-pure. The first conversion
 -- widens an i32 payload and the second takes the low word of a SIMD value.

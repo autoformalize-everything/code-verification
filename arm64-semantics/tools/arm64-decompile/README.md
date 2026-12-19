@@ -173,8 +173,11 @@ the trusted Arm64 definitions. V2 rejects scalar FP16 forms.
 
 Frame inference distinguishes private saves of `d8..d15` from spills of computed values.
 A 32-bit load can read the low word of a saved slot.
-Direct variadic-call inference retains the largest FP/SIMD argument prefix observed across
-the target's call sites. Missing arguments at shorter sites use explicit undefined values.
+Direct variadic-call inference retains the largest FP/SIMD argument prefix observed on a path
+to any of the target's call sites. A shared call passes the prepared value from each predecessor
+that provides it and an undefined value on paths where it is absent. Inference also recognizes
+an incoming SIMD register forwarded to a separate call site. Use `args` to declare an incoming
+register that should be forwarded through a join where another path writes it locally.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
 functions and at private save slots. The lifter truncates an existing alloca address or
@@ -182,7 +185,9 @@ an `entrySp64` value computed from the tracked offset. When paths disagree on th
 offset, the incoming block argument retains all 64 bits. Arithmetic, tests, stores,
 and the W-source forms of `DUP` and `INS` can consume the low word. This also works
 for 64-bit bitfields whose source ends at bit 31 or below, including `SXTB`, `SXTH`,
-`SXTW` and `UXTW`. A later X-register read zero-extends a W-register result.
+`SXTW` and `UXTW`, and for 64-bit `AND` and `ANDS` with immediate masks confined to
+the low word. These instructions keep their 64-bit result and flag semantics. A later
+X-register read zero-extends a W-register result.
 
 ### Key CLI Flags
 

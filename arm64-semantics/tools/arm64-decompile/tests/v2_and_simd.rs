@@ -150,6 +150,81 @@ fn write_fixture_atoms(dir: &Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn variadic_fp_inspection_round_trips_joined_and_forwarded_arguments() {
+    let tmp = TestDir::new("variadic_fp");
+    let atoms_path = tmp.path().join("VariadicAtoms.lean");
+    let join = fmt_inline_bytes(&[
+        0xa9bf_7bfd, // stp x29, x30, [sp, #-16]!
+        0x3400_0080, // cbz w0, +16
+        0x1e62_0000, // scvtf d0, w0
+        0xd280_0020, // mov x0, #1
+        0x1400_0002, // b +8
+        0xd280_0000, // mov x0, #0
+        0x9400_0000, // bl variadic_log
+        0xa8c1_7bfd, // ldp x29, x30, [sp], #16
+        0xd65f_03c0, // ret
+    ]);
+    let forward = fmt_inline_bytes(&[
+        0xa9bf_7bfd, 0x3400_0080, 0x1e62_0000,
+        0x9400_0000, // bl variadic_log with the computed D0
+        0x1400_0002,
+        0x9400_0000, // bl variadic_log with incoming V0
+        0xa8c1_7bfd, 0xd65f_03c0,
+    ]);
+    fs::write(&atoms_path, format!(r#"namespace VariadicAtoms
+@[expose] def joinedAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := joinedAtomId, debugName := ".text.joined", bytes := [{join}],
+    relocs := [{{ offset := 24, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+@[expose] def forwardedAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := forwardedAtomId, debugName := ".text.forwarded", bytes := [{forward}],
+    relocs := [{{ offset := 12, kind := .call26, target := .sym "variadic_log" false, addend := 0 }},
+               {{ offset := 20, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+end VariadicAtoms
+"#)).unwrap();
+
+    let config_path = tmp.path().join("decompile.toml");
+    let mut config_src = String::from("atoms = \"VariadicAtoms.lean\"\nout_dir = \".\"\nno_dwarf = true\n");
+    for (atom, args) in [("joined", r#"["x0"]"#), ("forwarded", r#"["x0", "v0"]"#)] {
+        let output = Command::new(bin_exe())
+            .args(["--inspect", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(), "--atom", atom])
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let inspect = String::from_utf8(output.stdout).unwrap();
+        assert!(inspect.contains("vargs=1, vrets=0"), "{inspect}");
+        let (_, stanza) = inspect.split_once("[[fn]]\n").unwrap();
+        assert!(stanza.lines().any(|line| line == format!("args = {args}")), "{inspect}");
+        config_src += &format!("\n[[fn]]\n{stanza}out = \"{atom}.lean\"\n");
+    }
+    fs::write(&config_path, config_src).unwrap();
+    let output = Command::new(bin_exe())
+        .args(["--config", config_path.to_str().unwrap(), "-q"])
+        .output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    let joined = fs::read_to_string(tmp.path().join("joined.lean")).unwrap();
+    let forwarded = fs::read_to_string(tmp.path().join("forwarded.lean")).unwrap();
+    for (lean, params, call) in [
+        (&joined, "[.i64]", ".call 0 [1, 0]"),
+        (&forwarded, "[.i64, .v128]", ".call 0 [0]"),
+    ] {
+        let (_, ir) = lean.split_once(" : IRFn :=").unwrap();
+        assert_eq!(ir.lines().find(|l| l.trim_start().starts_with("params :=")).unwrap().trim(),
+            format!("params := {params},"));
+        assert!(lean.contains(call), "{lean}");
+        assert!(ir.contains("checkFnDecompiled"), "{ir}");
+    }
+    assert_eq!(joined.matches(".undef64").count(), 2, "{joined}");
+    assert!(joined.contains("term := .jump 3 [0, 1]"), "{joined}");
+    assert!(joined.contains("term := .jump 3 [4, 0]"), "{joined}");
+    assert_eq!(joined.matches(".call 0 [").count(), 1, "{joined}");
+    assert!(!forwarded.contains(".undef64"), "{forwarded}");
+    assert!(forwarded.contains("term := .condBr (.eqZero32 0) 2 [1] 1 [2]"), "{forwarded}");
+    assert_eq!(forwarded.matches(".call 0 [0]").count(), 2, "{forwarded}");
+}
+
+#[test]
 fn v2_config_suppresses_v1_extract_and_supports_skeleton_and_call_sigs() {
     let tmp = TestDir::new("config");
     let atoms_path = write_fixture_atoms(tmp.path());

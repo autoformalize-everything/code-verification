@@ -1965,103 +1965,10 @@ fn infer_simd_call_sites(
 ) -> SimdCallSiteInf {
     let n = cfg.blocks.len();
 
-    // 1. Forward pass: track `v0..v7` guaranteed initialized (intrinsically live-in or full-written
-    // on every path) and written without subsequent local consumption before a call.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    struct VPrep {
-        valid: [bool; 8],
-        dead_written: [bool; 8],
-    }
-    impl VPrep {
-        fn entry(valid: [bool; 8]) -> Self {
-            Self {
-                valid,
-                dead_written: [false; 8],
-            }
-        }
-        fn step(&mut self, mi: &FnMachInst) {
-            let eff = fn_lift::simd_vreg_effects(mi);
-            if eff.is_call {
-                self.valid = [false; 8];
-                self.dead_written = [false; 8];
-                for &(w, wm) in &eff.writes {
-                    if (w as usize) < 8 && wm == 0xffff {
-                        self.valid[w as usize] = true;
-                        self.dead_written[w as usize] = true;
-                    }
-                }
-                return;
-            }
-            for &(r, _) in &eff.reads {
-                if (r as usize) < 8 {
-                    self.dead_written[r as usize] = false;
-                }
-            }
-            for &(w, wm) in &eff.writes {
-                if (w as usize) < 8 {
-                    if wm == 0xffff {
-                        self.valid[w as usize] = true;
-                    }
-                    self.dead_written[w as usize] = true;
-                }
-            }
-        }
-        fn join_with(&mut self, other: &Self) -> bool {
-            let mut changed = false;
-            for i in 0..8 {
-                let nv = self.valid[i] && other.valid[i];
-                let nd = self.dead_written[i] || other.dead_written[i];
-                if nv != self.valid[i] || nd != self.dead_written[i] {
-                    self.valid[i] = nv;
-                    self.dead_written[i] = nd;
-                    changed = true;
-                }
-            }
-            changed
-        }
-        fn inferred_vargs(&self) -> usize {
-            let k_max = (0..8).take_while(|&i| self.valid[i]).count();
-            (0..k_max)
-                .filter(|&i| self.dead_written[i])
-                .map(|i| i + 1)
-                .max()
-                .unwrap_or(0)
-        }
-    }
-
-    let mut in_st: Vec<Option<VPrep>> = vec![None; n];
-    in_st[cfg.entry] = Some(VPrep::entry(entry_v_valid));
-    loop {
-        let mut changed = false;
-        for bid in 0..n {
-            let Some(mut st) = in_st[bid] else { continue };
-            if cfg.blocks[bid].is_unreachable {
-                continue;
-            }
-            for mi in &cfg.blocks[bid].insts {
-                st.step(mi);
-            }
-            if let Some(t) = &cfg.blocks[bid].term {
-                st.step(t);
-            }
-            for &s in &succs[bid] {
-                match &mut in_st[s] {
-                    None => {
-                        in_st[s] = Some(st);
-                        changed = true;
-                    }
-                    Some(prev) => {
-                        if prev.join_with(&st) {
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    let entry_mask = entry_v_valid.iter().enumerate().fold(0, |mask, (v, valid)| {
+        if *valid { mask | (1 << v) } else { mask }
+    });
+    let prep = fn_lift::compute_simd_call_prep(cfg, succs, entry_mask);
 
     // A direct target has one signature. Keep the largest prepared prefix across
     // sites and let the lifter supply undef for holes at shorter variadic calls.
@@ -2076,53 +1983,41 @@ fn infer_simd_call_sites(
             .or_insert(kd);
     };
 
-    for bid in 0..n {
-        let Some(mut st) = in_st[bid] else { continue };
-        if cfg.blocks[bid].is_unreachable {
+    for block in &cfg.blocks {
+        if block.is_unreachable {
             continue;
         }
-        let mut off = cfg.blocks[bid].start_off;
-        for mi in &cfg.blocks[bid].insts {
-            match &mi.reloc {
-                RelocExpect::Call26 { target, addend, .. }
-                | RelocExpect::Call26Sret { target, addend, .. } => {
-                    let eff = fn_lift::effective_call_target(target, *addend)
-                        .unwrap_or_else(|| target.clone());
-                    record_direct(eff, st.inferred_vargs());
-                }
-                RelocExpect::SelfCall { sym_id, .. } => {
-                    if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
-                        record_direct(sig.target.clone(), st.inferred_vargs());
+        let mut off = block.start_off;
+        for mi in block.insts.iter().chain(&block.term) {
+            if let Some(site) = prep.get(&off) {
+                match &mi.reloc {
+                    RelocExpect::Call26 { target, addend, .. }
+                    | RelocExpect::Call26Sret { target, addend, .. } => {
+                        let eff = fn_lift::effective_call_target(target, *addend)
+                            .unwrap_or_else(|| target.clone());
+                        record_direct(eff, site.possible_vargs);
                     }
+                    RelocExpect::Jump26 { target, addend, .. }
+                    | RelocExpect::Jump26Sret { target, addend, .. } => {
+                        let eff = fn_lift::effective_call_target(target, *addend)
+                            .unwrap_or_else(|| target.clone());
+                        record_direct(eff, site.guaranteed_vargs);
+                    }
+                    RelocExpect::SelfCall { sym_id, .. } | RelocExpect::SelfTailCall { sym_id, .. } => {
+                        if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
+                            record_direct(sig.target.clone(), site.guaranteed_vargs);
+                        }
+                    }
+                    RelocExpect::Blr { .. } => {
+                        blr_vargs.insert(off, site.guaranteed_vargs);
+                    }
+                    RelocExpect::TailBr { .. } => {
+                        tail_br_vargs.insert(off, site.guaranteed_vargs);
+                    }
+                    _ => {}
                 }
-                RelocExpect::Blr { .. } => {
-                    blr_vargs.insert(off, st.inferred_vargs());
-                }
-                _ => {}
             }
-            st.step(mi);
             off += mi.byte_len();
-        }
-        if let Some(term) = &cfg.blocks[bid].term {
-            match &term.reloc {
-                RelocExpect::Jump26 { target, addend, .. }
-                | RelocExpect::Jump26Sret { target, addend, .. }
-                | RelocExpect::Call26 { target, addend, .. }
-                | RelocExpect::Call26Sret { target, addend, .. } => {
-                    let eff = fn_lift::effective_call_target(target, *addend)
-                        .unwrap_or_else(|| target.clone());
-                    record_direct(eff, st.inferred_vargs());
-                }
-                RelocExpect::SelfTailCall { sym_id, .. } => {
-                    if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
-                        record_direct(sig.target.clone(), st.inferred_vargs());
-                    }
-                }
-                RelocExpect::TailBr { .. } => {
-                    tail_br_vargs.insert(cfg.blocks[bid].term_off(), st.inferred_vargs());
-                }
-                _ => {}
-            }
         }
     }
 
@@ -2392,85 +2287,13 @@ fn infer_ret_vregs_static(
     (0..count as u8).collect()
 }
 
-/// Compute the bitmask of `v0..v7` live-in at `cfg.entry` via backward liveness.
-fn compute_simd_entry_live(
-    cfg: &FnMachCfg,
-    succs: &[Vec<usize>],
-    ret_vregs: &[u8],
-    call_sources: &BTreeMap<TargetRef, InferSource>,
-) -> [bool; 8] {
-    let n = cfg.blocks.len();
-    let mut live_in: Vec<[bool; 8]> = vec![[false; 8]; n];
-    loop {
-        let mut changed = false;
-        for bid in (0..n).rev() {
-            if cfg.blocks[bid].is_unreachable {
-                continue;
-            }
-            let mut cur = [false; 8];
-            if matches!(cfg.blocks[bid].term.as_ref().map(|t| t.inst), Some(Instr::Ret(_))) {
-                for &v in ret_vregs {
-                    if (v as usize) < 8 {
-                        cur[v as usize] = true;
-                    }
-                }
-            }
-            for &s in &succs[bid] {
-                for i in 0..8 {
-                    cur[i] |= live_in[s][i];
-                }
-            }
-            let block = &cfg.blocks[bid];
-            for mi in block.insts.iter().chain(&block.term).rev() {
-                let eff = fn_lift::simd_vreg_effects(mi);
-                if eff.is_call {
-                    cur = [false; 8];
-                } else {
-                    for &(w, wm) in &eff.writes {
-                        if (w as usize) < 8 && wm == 0xffff {
-                            cur[w as usize] = false;
-                        }
-                    }
-                }
-                // A target-wide maximum inferred from call sites can include
-                // undef holes. Only known signatures imply incoming FP args.
-                if let RelocExpect::Call26 { target, addend, .. }
-                | RelocExpect::Call26Sret { target, addend, .. }
-                | RelocExpect::Jump26 { target, addend, .. }
-                | RelocExpect::Jump26Sret { target, addend, .. } = &mi.reloc
-                {
-                    let target = fn_lift::effective_call_target(target, *addend)
-                        .unwrap_or_else(|| target.clone());
-                    if call_sources.get(&target) == Some(&InferSource::Static) {
-                        continue;
-                    }
-                }
-                for &(r, _) in &eff.reads {
-                    if (r as usize) < 8 {
-                        cur[r as usize] = true;
-                    }
-                }
-            }
-            if cur != live_in[bid] {
-                live_in[bid] = cur;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    live_in[cfg.entry]
-}
-
 /// Infer live-in FP/SIMD entry argument registers (`v0..v7`) via backward liveness.
 fn infer_entry_vargs_static(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
-    call_sources: &BTreeMap<TargetRef, InferSource>,
 ) -> Vec<u8> {
-    let entry_live = compute_simd_entry_live(cfg, succs, ret_vregs, call_sources);
+    let entry_live = fn_lift::infer_simd_entry_live(cfg, succs, ret_vregs);
     let max_v = (0..8)
         .filter(|&i| entry_live[i])
         .map(|i| i + 1)
@@ -3910,7 +3733,7 @@ fn infer_fn_abi_inner(
     let probe_succs = fn_lift::build_succs(&probe_cfg)?;
     let site_inf = infer_caller_site_sigs(&probe_cfg, &probe_succs, known_ret_count);
     let mut probe_entry_v_valid =
-        compute_simd_entry_live(&probe_cfg, &probe_succs, &[], &BTreeMap::new());
+        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[]);
     if let Some(cli_vargs) = &explicit_vargs {
         for &v in cli_vargs {
             if (v as usize) < 8 {
@@ -4650,7 +4473,7 @@ fn infer_fn_abi_inner(
     let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
         cli_vargs
     } else {
-        infer_entry_vargs_static(&cfg, &succs, &ret_vregs, &call_sig_sources)
+        infer_entry_vargs_static(&cfg, &succs, &ret_vregs)
     };
     let self_varg_count = entry_vargs
         .iter()
