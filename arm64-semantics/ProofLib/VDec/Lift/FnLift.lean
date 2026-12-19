@@ -1443,13 +1443,10 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             st0.writeGpr rt sv
         | .W32, .W32, false, .Offset rn imm | .W32, .W32, false, .UnscaledOffset rn imm =>
             match resolveDirectPrivateSlot lay rn st imm 8 with
-            | some slotId =>
-                match (st.slots[slotId]?).join with
-                | some (.ssa id .i32) => st.writeGpr rt (.ssa id .i32)
-                | some sv@(.savedD _) => do
-                    let (id, st1) ← materialize32 lay st sv
-                    st1.writeGpr rt (.ssa id .i32)
-                | _ => none
+            | some slotId => do
+                let sv ← (st.slots[slotId]?).join
+                let (id, st1) ← materialize32 lay st sv
+                st1.writeGpr rt (.ssa id .i32)
             | none =>
                 match resolveDirectStackArg lay rn st imm 4 with
                 | some (slotIdx, byteOff) => do

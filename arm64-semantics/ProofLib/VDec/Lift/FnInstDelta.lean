@@ -1366,19 +1366,17 @@ private theorem liftFnLdrInst_delta {lay : FrameLayout} {st st' : FnLiftState}
           | some slotId =>
             rw [hres] at hlift; dsimp only at hlift
             cases hsl : (st.slots[slotId]?).join with
-            | none => rw [hsl] at hlift; cases hlift
+            | none => simp [hsl] at hlift
             | some sv =>
-              rw [hsl] at hlift
-              cases sv with
-              | ssa id ty =>
-                cases ty with
-                | i32 => dsimp only at hlift; exact writeGpr_ext hlift (revOpsExt_refl st)
-                | _ => cases hlift
-              | savedD c =>
-                dsimp only [materialize32, FnLiftState.emit1, FnLiftState.pushOp] at hlift
-                exact writeGpr_ext hlift
-                  (fnDelta_cons _ (fnDelta_cons _ (revOpsExt_refl st)))
-              | _ => cases hlift
+              simp only [hsl, bind, Option.bind] at hlift
+              cases hmat : materialize32 lay st sv with
+              | none => simp [hmat] at hlift
+              | some p =>
+                rcases p with ⟨id, st1⟩
+                rw [hmat] at hlift
+                have pr := materializeSlot32_run (pl := default) (callees := emptyCalleeEnv)
+                  (rb0 := default) (rb := default) (atomBase := 0#64) hvalid hsl hmat
+                exact writeGpr_ext hlift ⟨pr.delta, pr.revOps_eq⟩
         | _ => exact liftFnLdrGen_delta hvalid hlift
   | W64 =>
     cases mw with

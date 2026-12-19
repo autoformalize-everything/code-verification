@@ -2336,23 +2336,17 @@ theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                 cases hsl : (st.slots[slotId]?).join with
                 | none => simp [hsl] at hlift
                 | some sv =>
-                  simp only [hsl] at hlift
-                  cases sv with
-                  | ssa id ty =>
-                    cases ty with
-                    | i32 =>
-                      exact liftFnInst_private_ldr32_sound hvalid hctx hatom_align rfl hchk hres hsl hlift hrev hrel hwp hcont
-                    | i64 | v128 | flags => simp at hlift
-                  | savedD c =>
-                    dsimp only at hlift
-                    cases hmat : materialize32 lay st (.savedD c) with
-                    | none => simp [hmat] at hlift
-                    | some p =>
-                      rcases p with ⟨id, st1⟩
-                      rw [hmat] at hlift
-                      exact liftFnInst_private_ldr32_savedD_sound hvalid hctx hatom_align rfl hchk
-                        hres hsl hmat hlift hrev hrel hwp hcont
-                  | entrySp _ | savedCallee _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ => simp at hlift
+                  simp only [hsl, bind, Option.bind] at hlift
+                  by_cases hpartial : ∃ i, sv = .ssa i .i32
+                  · obtain ⟨i, rfl⟩ := hpartial
+                    exact liftFnInst_private_ldr32_sound hvalid hctx hatom_align rfl hchk hres hsl hlift hrev hrel hwp hcont
+                  cases hmat : materialize32 lay st sv with
+                  | none => simp [hmat] at hlift
+                  | some p =>
+                    rcases p with ⟨id, st1⟩
+                    rw [hmat] at hlift
+                    exact liftFnInst_private_ldr32_full_sound hvalid hctx hatom_align rfl hchk
+                      hres hsl (fun i heq => hpartial ⟨i, heq⟩) hmat hlift hrev hrel hwp hcont
             | _ => exact liftFnLdrGen_sound hvalid hctx hatom_align hchk hlift hrev hrel hwp hcont
       | W64 =>
         cases mw with

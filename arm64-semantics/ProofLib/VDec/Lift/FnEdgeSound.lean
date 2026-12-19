@@ -188,6 +188,60 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
           rw [envGet_cons_succ _ env st.nextId sId hs_lt] at hget'
           rw [envGet_cons_zero, hget'] }
 
+/-- Slot contents are witnessed by the frame assertion, outside `FnStateRel`. Relate the
+    word to any witness for the slot in the extended environment. A partial slot already
+    contains the word, and a full slot uses the same 64-bit value as an outgoing edge. -/
+noncomputable def materializeSlot32_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
+    {rb0 : MachineRegs} {atomBase : BitVec 64} {st st' : FnLiftState} {rb : MachineRegs}
+    {slotId id : Nat} {sv : SymVal}
+    (hvalid : lay.checkValid = true)
+    (hslot : (st.slots[slotId]?).join = some sv)
+    (h : materialize32 lay st sv = some (id, st')) :
+    FnPureRunAt pl lay callees rb0 atomBase st st' rb (fun env' =>
+      id < st'.nextId ∧
+      ∀ v, symValDenotes64 pl rb0 env' st'.nextId sv v atomBase →
+        envGet env' (toDeBruijn st'.nextId id) = .i32 (v.truncate 32)) := by
+  by_cases hpartial : sv = .ssa id .i32
+  · subst sv
+    simp only [materialize32, Option.some.injEq] at h
+    obtain ⟨_, rfl⟩ := Prod.mk.inj h
+    exact {
+      delta := [], revOps_eq := rfl, nextId_le := Nat.le_refl _, spOff_eq := rfl, slots_eq := rfl,
+      run := fun env _ _ _ hrel hwp => by
+        refine ⟨env, hrel, fun _ _ => rfl, ⟨hrel.slots_wf slotId _ hslot, fun v hv => ?_⟩, hwp⟩
+        obtain ⟨w, hget, rfl⟩ := hv
+        simpa [BitVec.truncate_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)] using hget }
+  have hm : (do let (src, st1) ← materializeEdge64 lay st sv
+                some (st1.emit1 .trunc64to32 src)) = some (id, st') := by
+    cases sv with
+    | ssa i ty =>
+      cases ty with
+      | i32 =>
+        have heq : i = id := (Prod.mk.inj (Option.some.inj h)).1
+        exact (hpartial (heq ▸ rfl)).elim
+      | _ => exact h
+    | _ => exact h
+  cases h64 : materializeEdge64 lay st sv with
+  | none => simp [h64] at hm
+  | some p =>
+    rcases p with ⟨src, st1⟩
+    simp only [h64, bind, Option.bind, Option.some.injEq] at hm
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hm
+    have pr1 := materializeEdge64_any_run (pl := pl) (callees := callees) (rb0 := rb0)
+      (rb := rb) (atomBase := atomBase) hvalid h64 (fun _ hr => hr.slots_wf slotId sv hslot)
+    have pr2 := (fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 src).atBase atomBase
+    have pr := pr1.bind pr2
+    exact {
+      delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
+      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
+      run := fun env P rest k hrel hwp => by
+        obtain ⟨env', hrel', hpres, ⟨⟨env1, ⟨hlt, hget⟩, hp⟩, ⟨hlt', htr⟩⟩, hk⟩ :=
+          pr.run env P rest k hrel hwp
+        refine ⟨env', hrel', hpres, ⟨hlt', fun v hv => ?_⟩, hk⟩
+        have hwf := symValWf_mono pr1.nextId_le (hrel.slots_wf slotId sv hslot)
+        have hsrc := hget v (symValDenotes64_rev hp hwf hv)
+        exact htr (.i64 v) (fun _ => (hp src hlt).trans hsrc) hlt }
+
 /-- Agreement between a return register list `regs : List (Reg × Ty)` in `rb` and `vals : List Val`. -/
 @[expose] def valsMatchRetRegs (rb : MachineRegs) : List (Reg × Ty) → List Val → Prop
   | [], [] => True

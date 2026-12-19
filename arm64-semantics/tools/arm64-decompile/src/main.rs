@@ -9920,6 +9920,41 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_from_full_private_spill() {
+        use lift::{Op::Pure, PureOp::*};
+        // mov x1, sp / add w1, wsp, #1
+        for (setup, computed) in [(0x9100_03e1, false), (0x1100_07e1, true)] {
+            let words = [
+                setup,
+                0xd100_43ff, // sub sp, sp, #16
+                0xf900_07e1, // str x1, [sp, #8]
+                0xb940_0be0, // ldr w0, [sp, #8]
+                0x9100_43ff, // add sp, sp, #16
+                0xd65f_03c0, // ret
+            ];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            assert_eq!(layout.num_slots(), 1);
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let mut expected = vec![Pure(EntrySp64(0, 0), vec![])];
+            if computed {
+                expected.extend([
+                    Pure(Trunc64to32, vec![0]),
+                    Pure(Const32(1), vec![]),
+                    Pure(Add32, vec![1, 0]),
+                    Pure(Zext32to64, vec![0]),
+                ]);
+            }
+            expected.extend([Pure(Trunc64to32, vec![0]), Pure(Zext32to64, vec![0])]);
+            assert_eq!(ir.blocks[0].ops, expected);
+        }
+    }
+
+    #[test]
     fn low_stack_word_after_join_with_computed_word() {
         use lift::{Cond, Op::Pure, ParamTy, PureOp::*, Term};
         let words = [
