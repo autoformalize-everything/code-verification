@@ -446,12 +446,12 @@ theorem liftFnStoreAtomic_sound {onExit : ProcessOutcome → Prop} {pl : LinkPla
           ((fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2).map
             fun env2 ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; rfl⟩) hlift
     | B8 | H16 | W32 =>
-      cases hr2 : st1.readReg32 rt with
+      cases hr2 : st1.readReg32 lay rt with
       | none => simp [hr2] at hlift
       | some p2 =>
         rcases p2 with ⟨valId, st2⟩; simp only [hr2] at hlift
         exact hcore valId st2
-          ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr2).map
+          ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2).map
             fun env2 ⟨hlt, hv⟩ => ⟨hlt, by
               rw [hv]; exact encodeStoreVal_sub32_eq _ (rb.readReg64 rt) (by intro hc; cases hc)⟩) hlift
 
@@ -581,12 +581,12 @@ theorem liftFnAtomicRmw_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               rw [decodeUnsigned64_eq, encodeStoreVal_i64_eq]⟩) hlift
     | B8 | H16 | W32 =>
       dsimp only at hlift
-      cases hr2 : st1.readReg32 rs with
+      cases hr2 : st1.readReg32 lay rs with
       | none => simp [hr2] at hlift
       | some p2 =>
         rcases p2 with ⟨valId, st2⟩; simp only [hr2] at hlift
         exact hcore valId st2
-          ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr2).map
+          ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2).map
             fun env2 ⟨hlt, hv⟩ => ⟨hlt, fun oldBs => by
               rw [hv]; dsimp only [encodeAtomicRmwBytes, Val.as64, MachineRegs.readReg32]
               rw [decodeUnsigned64_eq, evalAtomicOp_sub32_eq op _ (by intro hc; cases hc), encodeStoreVal_i64_eq]⟩) hlift
@@ -727,16 +727,16 @@ theorem liftFnCas_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                 rw [hpres23 cmpId hcmp_lt, hcmp_v, hnew_v]; rfl⟩) hlift
     | B8 | H16 | W32 =>
       dsimp only at hlift
-      cases hr2 : st1.readReg32 rs with
+      cases hr2 : st1.readReg32 lay rs with
       | none => simp [hr2] at hlift
       | some p2 =>
         rcases p2 with ⟨cmpId, st2⟩; simp only [hr2] at hlift
-        cases hr3 : st2.readReg32 rt with
+        cases hr3 : st2.readReg32 lay rt with
         | none => simp [hr3] at hlift
         | some p3 =>
           rcases p3 with ⟨newId, st3⟩; simp only [hr3] at hlift
-          have pr2 := fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr2
-          have pr3 := fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr3
+          have pr2 := fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
+          have pr3 := fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr3
           exact hcore cmpId newId st3
             ((pr2.bind pr3).map fun env3 ⟨⟨env2, ⟨hcmp_lt, hcmp_v⟩, hpres23⟩, ⟨hnew_lt, hnew_v⟩⟩ =>
               ⟨Nat.lt_of_lt_of_le hcmp_lt pr3.nextId_le, hnew_lt, fun oldBs => by
@@ -880,12 +880,12 @@ theorem liftFnStxr_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ((fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2).map
             fun env2 ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; rfl⟩) hlift
     | B8 | H16 | W32 =>
-      cases hr2 : st1.readReg32 rt with
+      cases hr2 : st1.readReg32 lay rt with
       | none => simp [hr2] at hlift
       | some p2 =>
         rcases p2 with ⟨valId, st2⟩; simp only [hr2] at hlift
         exact hcore valId st2
-          ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hr2).map
+          ((fnReadReg32_run (pl := pl) (lay := lay) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2).map
             fun env2 ⟨hlt, hv⟩ => ⟨hlt, by
               rw [hv]; exact encodeStoreVal_sub32_eq _ (rb.readReg64 rt) (by intro hc; cases hc)⟩) hlift
 

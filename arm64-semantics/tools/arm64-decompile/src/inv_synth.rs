@@ -1239,6 +1239,7 @@ fn eval_pure_op(op: &PureOp, args: &[usize], env: &[Val], mem: &FlatMem) -> Resu
         PureOp::Const32(v) => Ok(Val::I32(v)),
         PureOp::Const64(v) => Ok(Val::I64(v)),
         PureOp::Const128(v) => Ok(Val::V128(v)),
+        PureOp::EntrySp64(_, _) => bail!("invariant sampling requires an entry stack pointer"),
         PureOp::AllocaAddr(id, off) => {
             let base = *mem
                 .alloca_bases
@@ -1538,7 +1539,11 @@ fn eval_pure_op(op: &PureOp, args: &[usize], env: &[Val], mem: &FlatMem) -> Resu
             let hi = (g64(1)? as u128) << 64;
             Ok(Val::V128(vd | hi))
         }
-        PureOp::SimdThreeSame { .. }
+        PureOp::IntToFp { .. }
+        | PureOp::FmulElem { .. }
+        | PureOp::FpDataProc1 { .. }
+        | PureOp::FpDataProc2 { .. }
+        | PureOp::SimdThreeSame { .. }
         | PureOp::SimdTwoRegMisc { .. }
         | PureOp::SimdImmShift { .. }
         | PureOp::SimdModImmRmw { .. }
@@ -3160,7 +3165,7 @@ fn smt_pure_op(
                 format!("(concat {} {})", smt_bv_hex(hi, 64), smt_bv_hex(lo, 64)),
             ))
         }
-        PureOp::AllocaAddr(id, off) => {
+        PureOp::AllocaAddr(id, off) | PureOp::EntrySp64(id, off) => {
             *uses_alloca = true;
             let base = format!("(alloca_addr {})", smt_bv_hex(id as u64, 64));
             let expr = if off == 0 {

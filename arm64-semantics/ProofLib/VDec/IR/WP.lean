@@ -11,7 +11,7 @@ module
 
 public import ProofLib.Logic.World
 public import ProofLib.Pure.Slice
-public import ProofLib.VDec.IR.Syntax
+public import ProofLib.VDec.IR.FpPure
 public import ProofLib.VDec.IR.WPGeneric
 import ProofLib.Sep.Tactics
 import ProofLib.Sep.Focus

@@ -530,12 +530,15 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
                         side_effect = true;
                     }
                 }
+                Instr::GprFixedToFp { rn, .. } => {
+                    push_gpr(&mut reads, Reg::from_zr(rn as u32));
+                }
                 Instr::FmovGprVec {
                     opcode, rn, rd, ..
                 } => {
                     if opcode == 0b110 {
                         push_gpr(&mut writes, Reg::from_zr(rd as u32));
-                    } else if opcode == 0b111 {
+                    } else if opcode == 0b111 || opcode == 0b010 || opcode == 0b011 {
                         push_gpr(&mut reads, Reg::from_zr(rn as u32));
                     }
                 }
@@ -620,6 +623,10 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
                     }
                 }
                 Instr::SimdImmShift { .. }
+                | Instr::FpDataProc1 { .. }
+                | Instr::FpDataProc2 { .. }
+                | Instr::SimdIntToFpScalar { .. }
+                | Instr::FmulElemScalar { .. }
                 | Instr::SimdThreeSame { .. }
                 | Instr::SimdTwoRegMisc { .. }
                 | Instr::SimdAcrossLanes { .. }
@@ -1958,200 +1965,57 @@ fn infer_simd_call_sites(
 ) -> SimdCallSiteInf {
     let n = cfg.blocks.len();
 
-    // 1. Forward pass: track `v0..v7` guaranteed initialized (intrinsically live-in or full-written
-    // on every path) and written without subsequent local consumption before a call.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    struct VPrep {
-        valid: [bool; 8],
-        dead_written: [bool; 8],
-    }
-    impl VPrep {
-        fn entry(valid: [bool; 8]) -> Self {
-            Self {
-                valid,
-                dead_written: [false; 8],
-            }
-        }
-        fn step(&mut self, mi: &FnMachInst) {
-            let eff = fn_lift::simd_vreg_effects(mi);
-            if eff.is_call {
-                self.valid = [false; 8];
-                self.dead_written = [false; 8];
-                for &(w, wm) in &eff.writes {
-                    if (w as usize) < 8 && wm == 0xffff {
-                        self.valid[w as usize] = true;
-                        self.dead_written[w as usize] = true;
-                    }
-                }
-                return;
-            }
-            for &(r, _) in &eff.reads {
-                if (r as usize) < 8 {
-                    self.dead_written[r as usize] = false;
-                }
-            }
-            for &(w, wm) in &eff.writes {
-                if (w as usize) < 8 {
-                    if wm == 0xffff {
-                        self.valid[w as usize] = true;
-                    }
-                    self.dead_written[w as usize] = true;
-                }
-            }
-        }
-        fn join_with(&mut self, other: &Self) -> bool {
-            let mut changed = false;
-            for i in 0..8 {
-                let nv = self.valid[i] && other.valid[i];
-                let nd = self.dead_written[i] || other.dead_written[i];
-                if nv != self.valid[i] || nd != self.dead_written[i] {
-                    self.valid[i] = nv;
-                    self.dead_written[i] = nd;
-                    changed = true;
-                }
-            }
-            changed
-        }
-        fn inferred_vargs_bounds(&self) -> (usize, usize) {
-            let k_max = (0..8).take_while(|&i| self.valid[i]).count();
-            let k_dead = (0..k_max)
-                .filter(|&i| self.dead_written[i])
-                .map(|i| i + 1)
-                .max()
-                .unwrap_or(0);
-            (k_dead, k_max)
-        }
-    }
+    let entry_mask = entry_v_valid.iter().enumerate().fold(0, |mask, (v, valid)| {
+        if *valid { mask | (1 << v) } else { mask }
+    });
+    let prep = fn_lift::compute_simd_call_prep(cfg, succs, entry_mask);
 
-    let mut in_st: Vec<Option<VPrep>> = vec![None; n];
-    in_st[cfg.entry] = Some(VPrep::entry(entry_v_valid));
-    loop {
-        let mut changed = false;
-        for bid in 0..n {
-            let Some(mut st) = in_st[bid] else { continue };
-            if cfg.blocks[bid].is_unreachable {
-                continue;
-            }
-            for mi in &cfg.blocks[bid].insts {
-                st.step(mi);
-            }
-            if let Some(t) = &cfg.blocks[bid].term {
-                st.step(t);
-            }
-            for &s in &succs[bid] {
-                match &mut in_st[s] {
-                    None => {
-                        in_st[s] = Some(st);
-                        changed = true;
-                    }
-                    Some(prev) => {
-                        if prev.join_with(&st) {
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-
-    let mut direct_k_max: BTreeMap<TargetRef, usize> = BTreeMap::new();
-    let mut direct_k_dead: BTreeMap<TargetRef, usize> = BTreeMap::new();
+    // A direct target has one signature. Keep the largest prepared prefix across
+    // sites and let the lifter supply undef for holes at shorter variadic calls.
+    let mut direct_vargs: BTreeMap<TargetRef, usize> = BTreeMap::new();
     let mut blr_vargs: BTreeMap<usize, usize> = BTreeMap::new();
     let mut tail_br_vargs: BTreeMap<usize, usize> = BTreeMap::new();
 
-    let record_direct = |target: TargetRef,
-                         kd: usize,
-                         km: usize,
-                         direct_k_max: &mut BTreeMap<TargetRef, usize>,
-                         direct_k_dead: &mut BTreeMap<TargetRef, usize>| {
-        direct_k_max
-            .entry(target.clone())
-            .and_modify(|e| *e = (*e).min(km))
-            .or_insert(km);
-        direct_k_dead
+    let mut record_direct = |target: TargetRef, kd: usize| {
+        direct_vargs
             .entry(target)
             .and_modify(|e| *e = (*e).max(kd))
             .or_insert(kd);
     };
 
-    for bid in 0..n {
-        let Some(mut st) = in_st[bid] else { continue };
-        if cfg.blocks[bid].is_unreachable {
+    for block in &cfg.blocks {
+        if block.is_unreachable {
             continue;
         }
-        let mut off = cfg.blocks[bid].start_off;
-        for mi in &cfg.blocks[bid].insts {
-            match &mi.reloc {
-                RelocExpect::Call26 { target, addend, .. }
-                | RelocExpect::Call26Sret { target, addend, .. } => {
-                    let (kd, km) = st.inferred_vargs_bounds();
-                    let eff = fn_lift::effective_call_target(target, *addend)
-                        .unwrap_or_else(|| target.clone());
-                    record_direct(eff, kd, km, &mut direct_k_max, &mut direct_k_dead);
-                }
-                RelocExpect::SelfCall { sym_id, .. } => {
-                    if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
-                        let (kd, km) = st.inferred_vargs_bounds();
-                        record_direct(
-                            sig.target.clone(),
-                            kd,
-                            km,
-                            &mut direct_k_max,
-                            &mut direct_k_dead,
-                        );
+        let mut off = block.start_off;
+        for mi in block.insts.iter().chain(&block.term) {
+            if let Some(site) = prep.get(&off) {
+                match &mi.reloc {
+                    RelocExpect::Call26 { target, addend, .. }
+                    | RelocExpect::Call26Sret { target, addend, .. }
+                    | RelocExpect::Jump26 { target, addend, .. }
+                    | RelocExpect::Jump26Sret { target, addend, .. } => {
+                        let eff = fn_lift::effective_call_target(target, *addend)
+                            .unwrap_or_else(|| target.clone());
+                        record_direct(eff, site.possible_vargs);
                     }
+                    RelocExpect::SelfCall { sym_id, .. } | RelocExpect::SelfTailCall { sym_id, .. } => {
+                        if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
+                            record_direct(sig.target.clone(), site.guaranteed_vargs);
+                        }
+                    }
+                    RelocExpect::Blr { .. } => {
+                        blr_vargs.insert(off, site.guaranteed_vargs);
+                    }
+                    RelocExpect::TailBr { .. } => {
+                        tail_br_vargs.insert(off, site.guaranteed_vargs);
+                    }
+                    _ => {}
                 }
-                RelocExpect::Blr { .. } => {
-                    let (kd, km) = st.inferred_vargs_bounds();
-                    blr_vargs.insert(off, kd.min(km));
-                }
-                _ => {}
             }
-            st.step(mi);
             off += mi.byte_len();
         }
-        if let Some(term) = &cfg.blocks[bid].term {
-            match &term.reloc {
-                RelocExpect::Jump26 { target, addend, .. }
-                | RelocExpect::Jump26Sret { target, addend, .. }
-                | RelocExpect::Call26 { target, addend, .. }
-                | RelocExpect::Call26Sret { target, addend, .. } => {
-                    let (kd, km) = st.inferred_vargs_bounds();
-                    let eff = fn_lift::effective_call_target(target, *addend)
-                        .unwrap_or_else(|| target.clone());
-                    record_direct(eff, kd, km, &mut direct_k_max, &mut direct_k_dead);
-                }
-                RelocExpect::SelfTailCall { sym_id, .. } => {
-                    if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
-                        let (kd, km) = st.inferred_vargs_bounds();
-                        record_direct(
-                            sig.target.clone(),
-                            kd,
-                            km,
-                            &mut direct_k_max,
-                            &mut direct_k_dead,
-                        );
-                    }
-                }
-                RelocExpect::TailBr { .. } => {
-                    let (kd, km) = st.inferred_vargs_bounds();
-                    tail_br_vargs.insert(cfg.blocks[bid].term_off(), kd.min(km));
-                }
-                _ => {}
-            }
-        }
     }
-
-    let direct_vargs: BTreeMap<TargetRef, usize> = direct_k_max
-        .into_iter()
-        .map(|(target, km)| {
-            let kd = direct_k_dead.get(&target).copied().unwrap_or(0);
-            (target, kd.min(km))
-        })
-        .collect();
 
     // 2. Backward liveness over `v0..v7` to detect post-call reads of returned SIMD registers.
     let mut live_in: Vec<[bool; 8]> = vec![[false; 8]; n];
@@ -2419,86 +2283,14 @@ fn infer_ret_vregs_static(
     (0..count as u8).collect()
 }
 
-/// Compute the bitmask of `v0..v7` live-in at `cfg.entry` via backward liveness.
-fn compute_simd_entry_live(
-    cfg: &FnMachCfg,
-    succs: &[Vec<usize>],
-    ret_vregs: &[u8],
-) -> [bool; 8] {
-    let n = cfg.blocks.len();
-    let mut live_in: Vec<[bool; 8]> = vec![[false; 8]; n];
-    loop {
-        let mut changed = false;
-        for bid in (0..n).rev() {
-            if cfg.blocks[bid].is_unreachable {
-                continue;
-            }
-            let mut cur = [false; 8];
-            if matches!(cfg.blocks[bid].term.as_ref().map(|t| t.inst), Some(Instr::Ret(_))) {
-                for &v in ret_vregs {
-                    if (v as usize) < 8 {
-                        cur[v as usize] = true;
-                    }
-                }
-            }
-            for &s in &succs[bid] {
-                for i in 0..8 {
-                    cur[i] |= live_in[s][i];
-                }
-            }
-            if let Some(t) = &cfg.blocks[bid].term {
-                let eff = fn_lift::simd_vreg_effects(t);
-                if eff.is_call {
-                    cur = [false; 8];
-                } else {
-                    for &(w, wm) in &eff.writes {
-                        if (w as usize) < 8 && wm == 0xffff {
-                            cur[w as usize] = false;
-                        }
-                    }
-                }
-                for &(r, _) in &eff.reads {
-                    if (r as usize) < 8 {
-                        cur[r as usize] = true;
-                    }
-                }
-            }
-            for mi in cfg.blocks[bid].insts.iter().rev() {
-                let eff = fn_lift::simd_vreg_effects(mi);
-                if eff.is_call {
-                    cur = [false; 8];
-                } else {
-                    for &(w, wm) in &eff.writes {
-                        if (w as usize) < 8 && wm == 0xffff {
-                            cur[w as usize] = false;
-                        }
-                    }
-                }
-                for &(r, _) in &eff.reads {
-                    if (r as usize) < 8 {
-                        cur[r as usize] = true;
-                    }
-                }
-            }
-            if cur != live_in[bid] {
-                live_in[bid] = cur;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    live_in[cfg.entry]
-}
-
 /// Infer live-in FP/SIMD entry argument registers (`v0..v7`) via backward liveness.
 fn infer_entry_vargs_static(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
+    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> Vec<u8> {
-    let entry_live = compute_simd_entry_live(cfg, succs, ret_vregs);
+    let entry_live = fn_lift::infer_simd_entry_live(cfg, succs, ret_vregs, required_calls);
     let max_v = (0..8)
         .filter(|&i| entry_live[i])
         .map(|i| i + 1)
@@ -3866,8 +3658,14 @@ fn infer_fn_abi_inner(
     for cs in explicit_call_sigs {
         explicit_call_map.insert(cs.target.clone(), (cs.arg_count, cs.ret_count));
     }
-    let override_returning: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
-    for t in &override_returning {
+    let explicit_targets: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
+    // When the caller ABI must be inferred, a declared callee operand is a real
+    // read. A supplied caller ABI can describe a sparse variadic signature.
+    let mut required_fp_calls = BTreeSet::new();
+    if explicit_args.is_none() {
+        required_fp_calls.extend(explicit_targets.iter().cloned());
+    }
+    for t in &explicit_targets {
         extra_noreturn.remove(t);
     }
     extra_noreturn.extend(user_noreturn);
@@ -3929,7 +3727,7 @@ fn infer_fn_abi_inner(
         &probe_indirect,
         max_block_insns,
         &extra_noreturn,
-        &override_returning,
+        &explicit_targets,
         rodata,
         Some(&probe_self_sig),
         entry_off,
@@ -3937,7 +3735,8 @@ fn infer_fn_abi_inner(
     )?;
     let probe_succs = fn_lift::build_succs(&probe_cfg)?;
     let site_inf = infer_caller_site_sigs(&probe_cfg, &probe_succs, known_ret_count);
-    let mut probe_entry_v_valid = compute_simd_entry_live(&probe_cfg, &probe_succs, &[]);
+    let mut probe_entry_v_valid =
+        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[], Some(&required_fp_calls));
     if let Some(cli_vargs) = &explicit_vargs {
         for &v in cli_vargs {
             if (v as usize) < 8 {
@@ -4080,6 +3879,16 @@ fn infer_fn_abi_inner(
             .copied()
             .unwrap_or(0)
             .min(8);
+        let mut sibling_vargs = |sib: SiblingAtomSig| {
+            if sib.is_varargs {
+                site_vargs.max(sib.vargs)
+            } else {
+                // The callee reads these operands even on a path where the
+                // caller does not prepare a new value.
+                required_fp_calls.insert(target.clone());
+                sib.vargs
+            }
+        };
 
         let (arg_count, ret_count, varg_count, vret_count, uses_sret, src) =
             if let Some(ll) = oracle_lookup_target(target, all_atoms, export_map, oracle) {
@@ -4107,11 +3916,7 @@ fn infer_fn_abi_inner(
                 let va = if !ll.may_use_simd_args() {
                     0
                 } else if let Some(sib) = sib_simd {
-                    if sib.is_varargs {
-                        site_vargs.max(sib.vargs)
-                    } else {
-                        sib.vargs
-                    }
+                    sibling_vargs(sib)
                 } else {
                     site_vargs
                 };
@@ -4148,11 +3953,7 @@ fn infer_fn_abi_inner(
                         )
                     });
                 let (va, vr) = if let Some(sib) = sib_simd {
-                    let eff_va = if sib.is_varargs {
-                        site_vargs.max(sib.vargs)
-                    } else {
-                        sib.vargs
-                    };
+                    let eff_va = sibling_vargs(sib);
                     let eff_vr = if dw.uses_sret {
                         0
                     } else {
@@ -4223,11 +4024,7 @@ fn infer_fn_abi_inner(
                     } else {
                         sib.vrets.max(site_vrets)
                     };
-                    let eff_vargs = if sib.is_varargs {
-                        site_vargs.max(sib.vargs)
-                    } else {
-                        sib.vargs
-                    };
+                    let eff_vargs = sibling_vargs(sib);
                     (
                         eff_args,
                         eff_rets,
@@ -4408,7 +4205,7 @@ fn infer_fn_abi_inner(
         &final_indirect,
         max_block_insns,
         &extra_noreturn,
-        &override_returning,
+        &explicit_targets,
         rodata,
         resolved_self_sig.as_ref().or(Some(&probe_self_sig)),
         entry_off,
@@ -4468,7 +4265,7 @@ fn infer_fn_abi_inner(
             &final_indirect,
             max_block_insns,
             &extra_noreturn,
-            &override_returning,
+            &explicit_targets,
             rodata,
             updated_self_sig.as_ref().or(Some(&probe_self_sig)),
             entry_off,
@@ -4507,7 +4304,7 @@ fn infer_fn_abi_inner(
             &final_indirect,
             max_block_insns,
             &extra_noreturn,
-            &override_returning,
+            &explicit_targets,
             rodata,
             updated_self_sig.as_ref().or(Some(&probe_self_sig)),
             entry_off,
@@ -4677,7 +4474,7 @@ fn infer_fn_abi_inner(
     let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
         cli_vargs
     } else {
-        infer_entry_vargs_static(&cfg, &succs, &ret_vregs)
+        infer_entry_vargs_static(&cfg, &succs, &ret_vregs, Some(&required_fp_calls))
     };
     let self_varg_count = entry_vargs
         .iter()
@@ -4738,7 +4535,7 @@ fn infer_fn_abi_inner(
         inferred_blr,
         inferred_tail_br,
         extra_noreturn,
-        override_returning,
+        override_returning: explicit_targets,
         matched_dwarf,
         matched_oracle,
         varargs_fixed_args,
@@ -6974,6 +6771,148 @@ slow_blr:
         assert_eq!(abi_memcpy.call_sigs[0].ret_count, 1);
         assert_eq!(abi_memcpy.call_sigs[0].varg_count, 0);
         assert_eq!(abi_memcpy.call_sigs[0].vret_count, 0);
+    }
+
+    #[test]
+    fn conditional_tail_call_counts_unused_scalar_results() {
+        for (last, expected) in [
+            (0xfd40_0021, 2), // ldr d1, [x1] prepares a second scalar argument
+            (0x3dc0_0021, 1), // ldr q1, [x1] overwrites the second scalar with vector scratch
+            (0x9e66_0021, 1), // fmov x1, d1 consumes the second scalar
+        ] {
+            let words = [
+                0x3400_0080, // cbz w0, +16
+                0x1e62_0000, // scvtf d0, w0
+                0x1e62_0001, // scvtf d1, w0
+                last,
+                0x1400_0000, // b variadic_log
+            ];
+            let atom = mk_atom(
+                "conditional_tail",
+                &words,
+                vec![ParsedReloc {
+                    offset: 16,
+                    kind: RelocKind::Jump26,
+                    target: Some(TargetRef::Sym {
+                        name: "variadic_log".to_string(),
+                        weak: false,
+                    }),
+                    addend: 0,
+                }],
+            );
+            let abi = infer_fn_abi(
+                &atom,
+                &words_to_bytes(&words),
+                std::slice::from_ref(&atom),
+                &BTreeMap::new(),
+                Path::new("."),
+                &DwarfIndex::default(),
+                None,
+                None,
+                &[],
+                &IndirectSigs::default(),
+                64,
+            )
+            .unwrap();
+            assert!(abi.entry_vargs.is_empty());
+            assert_eq!(abi.call_sigs[0].varg_count, expected, "last = {last:#x}");
+        }
+    }
+
+    #[test]
+    fn direct_variadic_simd_count_keeps_largest_prepared_prefix() {
+        use crate::lift::{Op, PureOp};
+
+        // Both calls pass a tag in x0. Only the first also passes a double in v0.
+        let words = [
+            0xa9bf_7bfdu32, // stp x29, x30, [sp, #-16]!
+            0x1e62_0000,    // scvtf d0, w0
+            0xd280_0020,    // mov x0, #1
+            0x9400_0000,    // bl variadic_log
+            0xd280_0040,    // mov x0, #2
+            0x9400_0000,    // bl variadic_log
+            0xa8c1_7bfd,    // ldp x29, x30, [sp], #16
+            0xd65f_03c0,    // ret
+        ];
+        let bytes = words_to_bytes(&words);
+        let target = TargetRef::Sym {
+            name: "variadic_log".to_string(),
+            weak: false,
+        };
+        let atom = mk_atom(
+            "calls_variadic_log",
+            &words,
+            vec![
+                ParsedReloc {
+                    offset: 0x0c,
+                    kind: RelocKind::Call26,
+                    target: Some(target.clone()),
+                    addend: 0,
+                },
+                ParsedReloc {
+                    offset: 0x14,
+                    kind: RelocKind::Call26,
+                    target: Some(target),
+                    addend: 0,
+                },
+            ],
+        );
+        let abi = infer_fn_abi(
+            &atom,
+            &bytes,
+            std::slice::from_ref(&atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert!(abi.entry_vargs.is_empty());
+        assert_eq!(abi.call_sigs.len(), 1);
+        assert_eq!(abi.call_sigs[0].arg_count, 1);
+        assert_eq!(abi.call_sigs[0].varg_count, 1);
+
+        let mut mach =
+            fn_lift::build_fn_mach_cfg(&bytes, &atom.relocs, &abi.call_sigs, &abi.indirect_sigs)
+                .unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+            &mut mach,
+            layout,
+            &abi.entry_args,
+            &abi.entry_vargs,
+            &abi.ret_regs,
+            &abi.ret_vregs,
+        )
+        .unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+
+        // Operand indices count backwards. The first call uses the conversion just
+        // before the tag. After the call clobbers v0, the lifter builds an undefined
+        // vector from two fresh halves for the same argument position.
+        let ops = &ir.blocks[0].ops;
+        let [
+            ..,
+            Op::Pure(PureOp::IntToFp { dst64: true, .. }, _),
+            Op::Pure(PureOp::Const64(1), _),
+            Op::Call { args: first, .. },
+            Op::Pure(PureOp::Const64(2), _),
+            Op::Undef64,
+            Op::Undef64,
+            Op::Pure(PureOp::FmovDFrom64, lo),
+            Op::Pure(PureOp::FmovHiDFrom64, pair),
+            Op::Call { args: second, .. },
+        ] = ops.as_slice() else {
+            panic!("unexpected lifted instructions: {ops:?}");
+        };
+        assert_eq!(first, &[0, 1]);
+        assert_eq!(lo, &[1]);
+        assert_eq!(pair, &[0, 1]);
+        assert_eq!(second, &[4, 0]);
     }
 
     #[test]

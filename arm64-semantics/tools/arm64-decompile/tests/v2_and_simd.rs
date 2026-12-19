@@ -150,6 +150,256 @@ fn write_fixture_atoms(dir: &Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
+    let tmp = TestDir::new("variadic_fp");
+    let atoms_path = tmp.path().join("VariadicAtoms.lean");
+    let branches = [
+        0x3400_0080, // cbz w0, +16
+        0x1e62_0000, // scvtf d0, w0
+        0xd280_0020, // mov x0, #1
+        0x1400_0002, // b +8
+        0xd280_0000, // mov x0, #0
+    ];
+    let mut join = vec![0xa9bf_7bfd]; // stp x29, x30, [sp, #-16]!
+    join.extend(branches);
+    join.extend([0x9400_0000, 0xa8c1_7bfd, 0xd65f_03c0]); // bl variadic_log; ldp; ret
+    let join = fmt_inline_bytes(&join);
+    let mut tail = branches.to_vec();
+    tail.push(0x1400_0000); // b variadic_log
+    let tail = fmt_inline_bytes(&tail);
+    let required = fmt_inline_bytes(&[
+        0x3400_0040, // cbz w0, call
+        0x9e67_0000, // fmov d0, x0
+        0x1400_0000, // call: b opaque_call
+    ]);
+    let forward = fmt_inline_bytes(&[
+        0xa9bf_7bfd, 0x3400_0080, 0x1e62_0000,
+        0x9400_0000, // bl variadic_log with the computed D0
+        0x1400_0003,
+        0x9e66_0009, // fmov x9, d0 observes the incoming V0
+        0x9400_0000, // bl variadic_log with incoming V0
+        0xa8c1_7bfd, 0xd65f_03c0,
+    ]);
+    let sparse = fmt_inline_bytes(&[
+        0xa9bf_7bfd, // +0x00: stp x29, x30, [sp, #-16]!
+        0x3400_0100, // +0x04: cbz w0, +0x20 (integer-only call)
+        0x1e62_0000, // +0x08: scvtf d0, w0
+        0x3600_0060, // +0x0c: tbz w0, #0, +0xc (skip x1 preparation)
+        0xd280_00e1, // +0x10: mov x1, #7
+        0xaa01_03e9, // +0x14: mov x9, x1 (consume x1's write for signature inference)
+        0xd280_0020, // +0x18: mov x0, #1
+        0x9400_0000, // +0x1c: bl variadic_log (report)
+        0x1400_0003, // +0x20: b +12
+        0xd280_0000, // +0x24: mov x0, #0
+        0x9400_0000, // +0x28: bl variadic_log (integer only)
+        0xa8c1_7bfd, // +0x2c: ldp x29, x30, [sp], #16
+        0xd65f_03c0, // +0x30: ret
+    ]);
+    fs::write(&atoms_path, format!(r#"namespace VariadicAtoms
+@[expose] def joinedAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := joinedAtomId, debugName := ".text.joined", bytes := [{join}],
+    relocs := [{{ offset := 24, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+@[expose] def tailAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := tailAtomId, debugName := ".text.tail", bytes := [{tail}],
+    relocs := [{{ offset := 20, kind := .jump26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+@[expose] def requiredAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := requiredAtomId, debugName := ".text.required", bytes := [{required}],
+    relocs := [{{ offset := 8, kind := .jump26, target := .sym "opaque_call" false, addend := 0 }}]
+  }}
+@[expose] def forwardedAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := forwardedAtomId, debugName := ".text.forwarded", bytes := [{forward}],
+    relocs := [{{ offset := 12, kind := .call26, target := .sym "variadic_log" false, addend := 0 }},
+               {{ offset := 24, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+@[expose] def sparseAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := sparseAtomId, debugName := ".text.sparse", bytes := [{sparse}],
+    relocs := [{{ offset := 28, kind := .call26, target := .sym "variadic_log" false, addend := 0 }},
+               {{ offset := 40, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+end VariadicAtoms
+"#)).unwrap();
+
+    let config_path = tmp.path().join("decompile.toml");
+    let mut config_src = String::from("atoms = \"VariadicAtoms.lean\"\nout_dir = \".\"\nno_dwarf = true\n");
+    for (atom, args) in [
+        ("joined", r#"["x0"]"#),
+        ("tail", r#"["x0"]"#),
+        ("sparse", r#"["x0"]"#),
+        ("forwarded", r#"["x0", "v0"]"#),
+    ] {
+        let output = Command::new(bin_exe())
+            .args(["--inspect", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(), "--atom", atom])
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let inspect = String::from_utf8(output.stdout).unwrap();
+        assert!(inspect.contains("vargs=1, vrets=0"), "{inspect}");
+        let (_, stanza) = inspect.split_once("[[fn]]\n").unwrap();
+        assert!(stanza.lines().any(|line| line == format!("args = {args}")), "{inspect}");
+        // The callee contract can declare a wider GPR prefix while retaining
+        // the inspected FP count and caller entry signature.
+        let stanza = if atom == "sparse" {
+            assert!(stanza.contains(r#""variadic_log" = [1, 1, 1, 0]"#), "{stanza}");
+            stanza.replace(r#""variadic_log" = [1, 1, 1, 0]"#, r#""variadic_log" = [2, 1, 1, 0]"#)
+        } else {
+            stanza.to_owned()
+        };
+        config_src += &format!("\n[[fn]]\n{stanza}out = \"{atom}.lean\"\n");
+    }
+    fs::write(&config_path, config_src).unwrap();
+    let output = Command::new(bin_exe())
+        .args(["--config", config_path.to_str().unwrap(), "-q"])
+        .output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    let joined = fs::read_to_string(tmp.path().join("joined.lean")).unwrap();
+    let tail = fs::read_to_string(tmp.path().join("tail.lean")).unwrap();
+    let sparse = fs::read_to_string(tmp.path().join("sparse.lean")).unwrap();
+    let forwarded = fs::read_to_string(tmp.path().join("forwarded.lean")).unwrap();
+    for (lean, params, call) in [
+        (&joined, "[.i64]", ".call 0 [1, 0]"),
+        (&tail, "[.i64]", "term := .tailCall 0 [1, 0]"),
+        (&sparse, "[.i64]", ".call 0 [5, 4, 0]"),
+        (&forwarded, "[.i64, .v128]", ".call 0 [0]"),
+    ] {
+        let (_, ir) = lean.split_once(" : IRFn :=").unwrap();
+        assert_eq!(ir.lines().find(|l| l.trim_start().starts_with("params :=")).unwrap().trim(),
+            format!("params := {params},"));
+        assert!(lean.contains(call), "{lean}");
+        assert!(ir.contains("checkFnDecompiled"), "{ir}");
+    }
+    for lean in [&joined, &tail] {
+        let (_, branches) = lean.split_once("-- Block 1 (").unwrap();
+        let (computed, rest) = branches.split_once("-- Block 2 (").unwrap();
+        let (missing, _) = rest.split_once("-- Block 3 (").unwrap();
+        assert!(computed.contains(".pure (.intToFp false false true false 0) [0]"), "{computed}");
+        assert!(computed.contains("term := .jump 3 [0, 1]"), "{computed}");
+        assert_eq!(missing.matches(".undef64").count(), 2, "{missing}");
+        assert!(missing.contains(".pure .fmovDFrom64 [1]"), "{missing}");
+        assert!(missing.contains(".pure .fmovHiDFrom64 [0, 1]"), "{missing}");
+        assert!(missing.contains("term := .jump 3 [4, 0]"), "{missing}");
+    }
+    assert_eq!(joined.matches(".call 0 [").count(), 1, "{joined}");
+    let report = sparse.split("-- Block ").find(|block| block.contains(".call 0 [0, 2, 1]")).unwrap();
+    assert!(!report.contains(".undef64"), "{report}");
+    assert!(sparse.contains(".pure (.intToFp false false true false 0) [0]"), "{sparse}");
+    let integer = sparse.split("-- Block ").find(|block| block.contains(".call 0 [5, 4, 0]")).unwrap();
+    assert_eq!(integer.matches(".undef64").count(), 3, "{integer}");
+    assert!(!forwarded.contains(".undef64"), "{forwarded}");
+    assert!(forwarded.contains("term := .condBr (.eqZero32 0) 2 [1] 1 [2]"), "{forwarded}");
+    assert_eq!(forwarded.matches(".call 0 [0]").count(), 1, "{forwarded}");
+    assert!(forwarded.contains(".pure .fmov64FromD [0]"), "{forwarded}");
+    assert!(forwarded.contains(".call 0 [1]"), "{forwarded}");
+
+    // Exercise inspection and emission with only a callee override so the caller
+    // signature and its forwarding edge must both be inferred.
+    let required_args = [
+        "--v2", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(),
+        "--atom", "required", "--call-sig", "opaque_call:1:0:1:0",
+    ];
+    let inspect = Command::new(bin_exe()).args(required_args).arg("--inspect").output().unwrap();
+    assert!(inspect.status.success(), "{}", String::from_utf8_lossy(&inspect.stderr));
+    let inspect = String::from_utf8(inspect.stdout).unwrap();
+    assert!(inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#), "{inspect}");
+    let required_path = tmp.path().join("required.lean");
+    let output = Command::new(bin_exe())
+        .args(required_args)
+        .arg("--out")
+        .arg(&required_path)
+        .output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let required = fs::read_to_string(required_path).unwrap();
+    assert!(required.contains("params := [.i64, .v128]"), "{required}");
+    assert!(!required.contains(".undef64"), "{required}");
+    assert!(required.contains("term := .condBr (.eqZero32 0) 2 [2, 1] 1 [2]"), "{required}");
+    assert!(required.contains("term := .jump 2 [1, 0]"), "{required}");
+    assert!(required.contains("term := .tailCall 0 [1, 0]"), "{required}");
+}
+
+#[test]
+fn fixed_sibling_tail_calls_forward_incoming_fp_arguments() {
+    let tmp = TestDir::new("sibling_fp");
+    let atoms_path = tmp.path().join("SiblingAtoms.lean");
+    let caller = fmt_inline_bytes(&[
+        0x3400_0040, // cbz w0, call
+        0x9e67_0000, // fmov d0, x0
+        0x1400_0000, // call: b take_fp
+    ]);
+    let callee = fmt_inline_bytes(&[
+        0x9e66_0000, // fmov x0, d0
+        0xd65f_03c0, // ret
+    ]);
+    fs::write(
+        &atoms_path,
+        format!(
+            r#"namespace SiblingAtoms
+@[expose] def takeFpAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := takeFpAtomId, debugName := ".text.take_fp", bytes := [{callee}],
+    relocs := []
+  }}
+@[expose] def viaLocalAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := viaLocalAtomId, debugName := ".text.via_local", bytes := [{caller}],
+    relocs := [{{ offset := 8, kind := .jump26, target := .atom takeFpAtomId 0, addend := 0 }}]
+  }}
+@[expose] def viaSymbolAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := viaSymbolAtomId, debugName := ".text.via_symbol", bytes := [{caller}],
+    relocs := [{{ offset := 8, kind := .jump26, target := .sym "take_fp" false, addend := 0 }}]
+  }}
+end SiblingAtoms
+"#
+        ),
+    )
+    .unwrap();
+
+    for (atom, target) in [("viaLocal", "atom:takeFpAtomId"), ("viaSymbol", "take_fp")] {
+        let args = [
+            "--v2",
+            "--no-dwarf",
+            "--atoms",
+            atoms_path.to_str().unwrap(),
+            "--atom",
+            atom,
+        ];
+        let output = Command::new(bin_exe()).args(args).arg("--inspect").output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let inspect = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#),
+            "{inspect}"
+        );
+        assert!(
+            inspect.contains(&format!(r#""{target}" = [0, 1, 1, 0]"#)),
+            "{inspect}"
+        );
+
+        let path = tmp.path().join(format!("{atom}.lean"));
+        let output = Command::new(bin_exe())
+            .args(args)
+            .arg("--out")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let lean = fs::read_to_string(path).unwrap();
+        assert!(lean.contains("params := [.i64, .v128]"), "{lean}");
+        assert!(lean.contains("term := .condBr (.eqZero32 0) 2 [1] 1 [2]"), "{lean}");
+        assert!(lean.contains(".pure .fmovDFrom64 [0]"), "{lean}");
+        assert!(lean.contains("term := .jump 2 [0]"), "{lean}");
+        assert!(lean.contains("term := .tailCall 0 [0]"), "{lean}");
+        assert!(!lean.contains(".undef64"), "{lean}");
+    }
+}
+
+#[test]
 fn v2_config_suppresses_v1_extract_and_supports_skeleton_and_call_sigs() {
     let tmp = TestDir::new("config");
     let atoms_path = write_fixture_atoms(tmp.path());

@@ -172,21 +172,14 @@ impl AbsState {
         None
     }
 
-    pub(super) fn join_with(&mut self, other: &AbsState, lay: &FrameLayout) -> Result<bool> {
+    pub(super) fn join_with(&mut self, other: &AbsState) -> Result<bool> {
         if self.sp_off != other.sp_off {
             bail!("conflicting sp_off across merge: {} vs {}", self.sp_off, other.sp_off);
         }
         let mut changed = false;
-        let can_mat = |v: &AbsVal| -> bool {
-            match v {
-                AbsVal::Ssa => true,
-                AbsVal::Sym(SymVal::EntrySp(off)) => {
-                    let rel = lay.frame_size as i64 + *off;
-                    rel >= 0 && lay.find_alloca_ptr(rel as usize).is_some()
-                }
-                _ => false,
-            }
-        };
+        // A block argument carries the numerical stack address even when it
+        // points outside the allocas (see materialize_data64).
+        let can_mat = |v: &AbsVal| matches!(v, AbsVal::Ssa | AbsVal::Sym(SymVal::EntrySp(_)));
         let join_val = |a: &AbsVal, b: &AbsVal| -> AbsVal {
             if a == b {
                 a.clone()
@@ -212,7 +205,9 @@ impl AbsState {
         }
         for i in 0..self.slots.len() {
             let mut nv = join_val(&self.slots[i], &other.slots[i]);
-            let nty = if nv == AbsVal::Ssa {
+            // Preserve the width even at a join of identical stack addresses.
+            // A later incoming word store still requires mixed-width promotion.
+            let nty = if can_mat(&nv) {
                 match (self.slot_tys[i], other.slot_tys[i]) {
                     (Some(t1), Some(t2)) if t1 == t2 => Some(t1),
                     (Some(t), None) | (None, Some(t)) => Some(t),
@@ -1416,6 +1411,12 @@ impl AbsState {
                     self.clear_d_saved(rd);
                     self.vreg[rd as usize] = AbsVal::Ssa;
                 }
+                Some(FmovGprVecKind::IntToFp { .. }) => {
+                    add_gpr_use(&mut uses, Reg::from_zr(rn as u32));
+                    defs.insert(Loc::Vreg(rd));
+                    self.clear_d_saved(rd);
+                    self.vreg[rd as usize] = AbsVal::Ssa;
+                }
                 None => {
                     bail!(
                         "unsupported fmovGprVec (sf={} ftype={} rmode={} opc={})",
@@ -1426,6 +1427,27 @@ impl AbsState {
                     );
                 }
             },
+            Instr::GprFixedToFp { rn, rd, .. } => {
+                add_gpr_use(&mut uses, Reg::from_zr(rn as u32));
+                defs.insert(Loc::Vreg(rd));
+                self.clear_d_saved(rd);
+                self.vreg[rd as usize] = AbsVal::Ssa;
+            }
+            Instr::FpDataProc1 { rn, rd, .. }
+            | Instr::SimdIntToFpScalar { rn, rd, .. } => {
+                uses.push(Loc::Vreg(rn));
+                defs.insert(Loc::Vreg(rd));
+                self.clear_d_saved(rd);
+                self.vreg[rd as usize] = AbsVal::Ssa;
+            }
+            Instr::FpDataProc2 { rm, rn, rd, .. }
+            | Instr::FmulElemScalar { rm, rn, rd, .. } => {
+                uses.push(Loc::Vreg(rn));
+                uses.push(Loc::Vreg(rm));
+                defs.insert(Loc::Vreg(rd));
+                self.clear_d_saved(rd);
+                self.vreg[rd as usize] = AbsVal::Ssa;
+            }
             Instr::SimdImmShift {
                 q,
                 op,

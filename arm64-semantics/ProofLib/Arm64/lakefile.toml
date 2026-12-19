@@ -202,6 +202,7 @@ name = "VDec"
 roots = ["ProofLib.Arm64.VDecPkg"]
 globs = [
   "ProofLib.VDec.High.Fuse",
+  "ProofLib.VDec.IR.FpPure",
   "ProofLib.VDec.IR.SimdLib",
   "ProofLib.VDec.IR.WP",
   "ProofLib.VDec.Lift.FnCFG",

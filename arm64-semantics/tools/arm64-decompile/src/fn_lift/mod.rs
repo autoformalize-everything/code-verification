@@ -22,7 +22,7 @@ mod state;
 pub use frame::{infer_frame_layout, infer_frame_layout_with_dwarf};
 pub use jump_table::{recover_v4_jump_tables, recover_v4_jump_tables_at};
 pub use lift::lift_fn;
-pub(crate) use liveness::simd_vreg_effects;
+pub(crate) use liveness::{compute_simd_call_prep, infer_simd_entry_live, simd_vreg_effects};
 pub use liveness::{
     SsaLocOrder, compute_fn_hints, compute_fn_hints_with_masks,
     compute_fn_hints_with_masks_and_vregs, compute_fn_hints_with_masks_vregs_and_order,

@@ -603,6 +603,7 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
         PureOp::AllocaAddr(_, _) => {
             bail!("--emit-pure: unexpected AllocaAddr")
         }
+        PureOp::EntrySp64(_, _) => bail!("extraction requires an entry stack pointer"),
 
         // 64-bit integer ALU
         PureOp::Add64 => {
@@ -1493,6 +1494,41 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
                     get64(a[1])?
                 ),
             ))
+        }
+        PureOp::IntToFp {
+            src_vec,
+            src64,
+            dst64,
+            unsigned,
+            fbits,
+        } => {
+            let a = expect_args(op, args, 1)?;
+            let input = if src_vec {
+                format!("({}).truncate 64", get128(a[0])?)
+            } else {
+                get64(a[0])?
+            };
+            Ok((ParamTy::V128, format!(
+                "evalIntToFpVal {src64} {dst64} {unsigned} {fbits} ({input})"
+            )))
+        }
+        PureOp::FmulElem { is64, index } => {
+            let a = expect_args(op, args, 2)?;
+            Ok((ParamTy::V128, format!(
+                "(evalFmulElem {} {}#3 {} {}).1", is64, index, get128(a[0])?, get128(a[1])?
+            )))
+        }
+        PureOp::FpDataProc1 { ftype, opcode } => {
+            let a = expect_args(op, args, 1)?;
+            Ok((ParamTy::V128, format!(
+                "evalFpDataProc1Val {}#2 {}#6 {}", ftype, opcode, get128(a[0])?
+            )))
+        }
+        PureOp::FpDataProc2 { ftype, opcode } => {
+            let a = expect_args(op, args, 2)?;
+            Ok((ParamTy::V128, format!(
+                "evalFpDataProc2Val {}#2 {}#4 {} {}", ftype, opcode, get128(a[0])?, get128(a[1])?
+            )))
         }
         PureOp::SimdThreeSame { q, u, size, opc } => {
             if args.len() == 2 {

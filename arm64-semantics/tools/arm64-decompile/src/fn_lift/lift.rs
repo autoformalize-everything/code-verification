@@ -18,7 +18,7 @@ use crate::atoms::RelocKind;
 use crate::cfg::IrTy;
 use crate::decode::{AddrMode, Instr, MemWidth, Reg, RegWidth, SimdMemSize};
 use crate::lift::{BasicBlock, Cond, IrFn, Op, ParamTy, PureOp, Term};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 impl FnLiftState {
     fn lift_stack_probe_step(&mut self, lay: &FrameLayout, probe_off: i64) -> Result<()> {
@@ -313,7 +313,7 @@ impl FnLiftState {
                         let addr_id = self.emit0(PureOp::SymAddr(*sym_id, *addend));
                         let val_id = match mw {
                             MemWidth::X64 => self.read_reg64(lay, rt)?,
-                            _ => self.read_reg32(rt)?,
+                            _ => self.read_reg32(lay, rt)?,
                         };
                         let d_addr = to_db(self.next_id, addr_id);
                         let d_val = to_db(self.next_id, val_id);
@@ -768,6 +768,34 @@ impl FnLiftState {
                     rn,
                     rd,
                 } => self.lift_fmov_gpr_vec(lay, sf, ftype, rmode, opcode, rn, rd),
+                Instr::FpDataProc1 {
+                    ftype,
+                    opcode,
+                    rn,
+                    rd,
+                } => self.lift_fp_data_proc1(ftype, opcode, rn, rd),
+                Instr::FpDataProc2 {
+                    ftype,
+                    rm,
+                    opcode,
+                    rn,
+                    rd,
+                } => self.lift_fp_data_proc2(ftype, rm, opcode, rn, rd),
+                Instr::GprFixedToFp { src64, dst64, unsigned, fbits, rn, rd } =>
+                    self.lift_gpr_to_fp(lay, src64, dst64, unsigned, fbits, rn, rd),
+                Instr::FmulElemScalar { is64, index, rm, rn, rd } => {
+                    let vn = self.read_vreg(rn)?;
+                    let vm = self.read_vreg(rm)?;
+                    let res = self.emit2(PureOp::FmulElem { is64, index }, vn, vm);
+                    self.write_vreg(rd, res)
+                }
+                Instr::SimdIntToFpScalar {
+                    unsigned,
+                    fbits,
+                    is64,
+                    rn,
+                    rd,
+                } => self.lift_simd_int_to_fp_scalar(unsigned, is64, fbits, rn, rd),
                 Instr::SimdImmShift {
                     q,
                     op,
@@ -899,7 +927,7 @@ impl FnLiftState {
                             bid,
                             loc
                         ),
-                        other => self.materialize64(&hints.layout, other)?,
+                        other => self.materialize_data64(&hints.layout, other)?,
                     },
                     (Loc::Slot(_), IrTy::I32) => match sv {
                         SymVal::Ssa(id, IrTy::I32) => id,
@@ -910,8 +938,8 @@ impl FnLiftState {
                             other
                         ),
                     },
-                    (_, IrTy::I64) => self.materialize64(&hints.layout, sv)?,
-                    (_, IrTy::I32) => self.materialize32(sv)?,
+                    (_, IrTy::I64) => self.materialize_data64(&hints.layout, sv)?,
+                    (_, IrTy::I32) => self.materialize32(&hints.layout, sv)?,
                     (_, IrTy::V128) => match sv {
                         SymVal::Ssa(id, IrTy::V128) => id,
                         other => bail!(
@@ -1024,8 +1052,11 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
             });
             continue;
         }
+        let mut inst_off = mb.start_off;
         for mi in &mb.insts {
-            st.lift_inst(&hints.layout, mi)?;
+            st.lift_inst(&hints.layout, mi)
+                .with_context(|| format!("lifting block {} instruction at +0x{:x}", bid, inst_off))?;
+            inst_off += mi.byte_len();
         }
         let term_off = mb.term_off();
         let term = match &mb.term {
@@ -1478,7 +1509,8 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                         bit,
                         imm,
                     } => {
-                        let v_id = st.read_reg64(&hints.layout, rt)?;
+                        let v_id =
+                            st.read_reg_low_bits64(&hints.layout, rt, usize::from(bit) + 1)?;
                         let t_bid = find_fn_block_by_off(cfg, branch_target(term_off, imm))?;
                         let f_bid = find_fn_block_by_off(cfg, term_off + 4)?;
                         let t_args = st.lift_jump_args(hints, t_bid)?;

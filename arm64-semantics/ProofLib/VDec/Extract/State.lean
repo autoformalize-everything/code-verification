@@ -669,6 +669,9 @@ theorem readStateMem32_ro_in {base : BitVec 64} {bs : List (BitVec 8)}
 
 /-! ## State-Passing `LowIR` Evaluator & Acyclic Extractor -/
 
+section
+variable [FpSemantics]
+
 /-- State-passing evaluator for a straight-line sequence of `LowIR` operations over read-only
     regions `ro` and disjoint read-write regions `rw`.
     Supports non-`allocaAddr` `.pure` ops, `.load`, `.loadPair64`, `.loadD`, `.store`, and
@@ -678,6 +681,7 @@ theorem readStateMem32_ro_in {base : BitVec 64} {bs : List (BitVec 8)}
     List Op → List Val → List RWRegion → Option (List Val × List RWRegion)
   | [], env, rw => some (env, rw)
   | .pure (.allocaAddr _ _) _ :: _, _, _ => none
+  | .pure (.entrySp64 _ _) _ :: _, _, _ => none
   | .pure op args :: rest, env, rw =>
       evalStateOps symAddr ro rest
         (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw
@@ -821,12 +825,15 @@ theorem evalStateFuel_mono {fn : IRFn} {symAddr : SymId → BitVec 64} {ro : Lis
                   | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                       simp [hterm] at heval
 
+end
+
 /-! ## Computable Acyclic State-Passing Extractor -/
 
 /-- Check whether an `Op` is pure (without `allocaAddr`), `load`, `loadPair64`, `loadD`,
     `store`, or `storePair64`. -/
 @[expose] def isStateOp : Op → Bool
   | .pure (.allocaAddr _ _) _ => false
+  | .pure (.entrySp64 _ _) _ => false
   | .pure _ _ => true
   | .load _ _ _ _ => true
   | .loadPair64 _ => true
@@ -866,7 +873,7 @@ end
   if isStateAcyclicFn fn then some { fn := fn, maxFuel := fn.blocks.length } else none
 
 /-- Evaluate an extracted `StateProg` from its entry block with its certified fuel bound. -/
-@[expose] def evalState (p : StateProg) (symAddr : SymId → BitVec 64)
+@[expose] def evalState [FpSemantics] (p : StateProg) (symAddr : SymId → BitVec 64)
     (ro : List ReadRegion) (args : List Val) (rw : List RWRegion) :
     Option (List Val × List RWRegion) :=
   evalStateFuel p.fn symAddr ro p.maxFuel p.fn.entry args rw
@@ -893,6 +900,9 @@ theorem extractState_noAllocas {fn : IRFn} {p : StateProg} (h : extractState fn 
 
 /-! ## `O(1)`-Kernel-Step Translation-Validation Lemmas & Tactics -/
 
+section
+variable [FpSemantics]
+
 /-- One-step pure-op equation for `evalStateOps` (`O(1)` per op in the kernel). -/
 theorem evalStateOps_pure_step {symAddr : SymId → BitVec 64} {ro : List ReadRegion}
     {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val} {rw : List RWRegion}
@@ -901,7 +911,7 @@ theorem evalStateOps_pure_step {symAddr : SymId → BitVec 64} {ro : List ReadRe
       evalStateOps symAddr ro rest
         (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw := by
   cases op with
-  | allocaAddr _ _ => simp [isStateOp] at hna
+  | allocaAddr _ _ | entrySp64 _ _ => simp [isStateOp] at hna
   | _ => rfl
 
 /-- One-step scalar-load equation for `evalStateOps` (`O(1)` in the kernel). -/
@@ -1152,6 +1162,8 @@ theorem evalStateOps_storePair64_congr_map {α : Type} {f : α → List Val × L
   rw [evalStateOps_storePair64_step, haddr, hbytes]
   exact option_bind_bind_congr_map _ _ _ _ _ hrest
 
+end
+
 section StateMetaHelpers
 
 open Lean Meta Elab Tactic
@@ -1168,8 +1180,9 @@ meta def normalizeStateOpsHead (g : MVarId) : MetaM MVarId :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return g
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return g
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let ro := mArgs[1]!
     let ops0 := mArgs[2]!
@@ -1179,7 +1192,7 @@ meta def normalizeStateOpsHead (g : MVarId) : MetaM MVarId :=
     let ops' ← if (ops1.find? (·.isLet)).isSome then Lean.Meta.zetaReduce ops1 else pure ops1
     let env' ← normalizeValEnv env
     if ops' == ops0 && env' == env then return g
-    let m' := mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro ops' env' rw
+    let m' := mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro ops' env' rw
     let lhs' := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]! m' cont
     let target' := mkApp3 (mkConst ``Eq [1]) eqTy lhs' rhs
     g.replaceTargetDefEq target'
@@ -1194,8 +1207,9 @@ meta def stepStateOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let ro := mArgs[1]!
     let ops := mArgs[2]!
@@ -1207,7 +1221,7 @@ meta def stepStateOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
     if !headOp.isAppOfArity ``VDec.IR.Op.pure 2 then return none
     let op := headOp.getAppArgs[0]!
     let opArgs := headOp.getAppArgs[1]!
-    let vRed ← reducePureOpHead symAddr zeroFn op env opArgs
+    let vRed ← reducePureOpHead fp symAddr zeroFn op env opArgs
     let rflHna := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
     if rhs.isAppOfArity ``Option.map 4 then
       let rhsArgs := rhs.getAppArgs
@@ -1230,23 +1244,23 @@ meta def stepStateOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
               let rflHv := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``VDec.IR.Val) expected
               let newEnv := mkValCons (mkApp (mkConst valCtor) (.bvar 0)) env
               let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-                (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
+                (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest newEnv rw) cont
               let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f body
               let nextType := Expr.forallE n ty (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
               let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
               let proof := mkAppN (mkConst lemName)
-                #[αR, f, symAddr, ro, op, opArgs, rest, env, rw, cont, val, rhsBody, rflHna, rflHv, mvarRest]
+                #[fp, αR, f, symAddr, ro, op, opArgs, rest, env, rw, cont, val, rhsBody, rflHna, rflHv, mvarRest]
               g.assign proof
               let (_, g') ← mvarRest.mvarId!.intro1P
               return some g'
     let rflHv := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``VDec.IR.Val) vRed
     let newEnv := mkValCons vRed env
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
+      (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest newEnv rw) cont
     let nextType := mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) lhsArgs[1]!) newLhs rhs
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_pure_step_val_map)
-      #[lhsArgs[1]!, symAddr, ro, op, opArgs, rest, env, rw, cont, vRed, rhs, rflHna, rflHv, mvarRest]
+      #[fp, lhsArgs[1]!, symAddr, ro, op, opArgs, rest, env, rw, cont, vRed, rhs, rflHna, rflHv, mvarRest]
     g.assign proof
     return some mvarRest.mvarId!
 
@@ -1259,8 +1273,9 @@ meta def stepStateHeadLet (idx : Nat) (g : MVarId) : MetaM MVarId :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return g
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return g
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let ro := mArgs[1]!
     let ops := mArgs[2]!
@@ -1290,12 +1305,12 @@ meta def stepStateHeadLet (idx : Nat) (g : MVarId) : MetaM MVarId :=
       let rflHv := mkApp2 (mkConst ``Eq.refl [1]) ty val
       let newEnv := mkValCons (mkApp (mkConst valCtor) (.bvar 0)) tl
       let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-        (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro ops newEnv rw) cont
+        (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro ops newEnv rw) cont
       let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f body
       let nextType := Expr.forallE n ty (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
       let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
       let proof := mkAppN (mkConst lemName)
-        #[αR, f, symAddr, ro, ops, tl, rw, cont, hdVal, val, rhsBody, rflHv, mvarRest]
+        #[fp, αR, f, symAddr, ro, ops, tl, rw, cont, hdVal, val, rhsBody, rflHv, mvarRest]
       g.assign proof
       let (_, g') ← mvarRest.mvarId!.intro1P
       return g'
@@ -1315,12 +1330,12 @@ meta def stepStateHeadLet (idx : Nat) (g : MVarId) : MetaM MVarId :=
       let rflHv := mkApp2 (mkConst ``Eq.refl [1]) ty val
       let newEnv := mkValCons vHi (mkValCons (mkApp (mkConst ``VDec.IR.Val.i64) (.bvar 0)) tl)
       let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-        (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro ops newEnv rw) cont
+        (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro ops newEnv rw) cont
       let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f body
       let nextType := Expr.forallE n ty (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
       let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
       let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_head1_let64_map)
-        #[αR, f, symAddr, ro, ops, vHi, tl, rw, cont, hdVal, val, rhsBody, rflHv, mvarRest]
+        #[fp, αR, f, symAddr, ro, ops, vHi, tl, rw, cont, hdVal, val, rhsBody, rflHv, mvarRest]
       g.assign proof
       let (_, g') ← mvarRest.mvarId!.intro1P
       return g'
@@ -1334,8 +1349,9 @@ meta def stepStateLoadFast (g : MVarId) : MetaM (Option MVarId) :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let ro := mArgs[1]!
     let ops := mArgs[2]!
@@ -1368,7 +1384,7 @@ meta def stepStateLoadFast (g : MVarId) : MetaM (Option MVarId) :=
     let bodyVal := mkApp4 (mkConst ``VDec.IR.decodeLoadVal) w signed out64 (.bvar 0)
     let newEnv := mkValCons bodyVal env
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
+      (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest newEnv rw) cont
     let rhsBody := match rhsK with
       | .lam _ _ b _ => b
       | _ => mkApp rhsK (.bvar 0)
@@ -1378,7 +1394,7 @@ meta def stepStateLoadFast (g : MVarId) : MetaM (Option MVarId) :=
       (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_load_congr_map)
-      #[αR, f, symAddr, ro, w, signed, out64, addrIdx, rest, env, rw, cont, rhsAddr, rhsK, rflAddr, mvarRest]
+      #[fp, αR, f, symAddr, ro, w, signed, out64, addrIdx, rest, env, rw, cont, rhsAddr, rhsK, rflAddr, mvarRest]
     g.assign proof
     let (bsFVar, g1) ← mvarRest.mvarId!.intro1P
     -- Reduce ONLY `decodeLoadVal w signed out64 bsFVar` in the head of `env` (O(1), zero RHS touch)
@@ -1388,9 +1404,9 @@ meta def stepStateLoadFast (g : MVarId) : MetaM (Option MVarId) :=
       let some (eqTy1, lhs1, rhs1) := t1.eq? | return g1
       let lhsArgs1 := lhs1.getAppArgs
       let m1 := lhsArgs1[2]!
-      let mArgs1 := m1.getAppArgs
+      let mArgs1 := m1.getAppArgs.extract 1
       let newEnv1 := mkValCons decRed env
-      let m1' := mkApp5 (mkConst ``VDec.Extract.evalStateOps) mArgs1[0]! mArgs1[1]! mArgs1[2]! newEnv1 mArgs1[4]!
+      let m1' := mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp mArgs1[0]! mArgs1[1]! mArgs1[2]! newEnv1 mArgs1[4]!
       let lhs1' := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs1[0]! lhsArgs1[1]! m1' lhsArgs1[3]!
       g1.replaceTargetDefEq (mkApp3 (mkConst ``Eq [1]) eqTy1 lhs1' rhs1)
     let g3 ← stepStateHeadLet 0 g2
@@ -1405,8 +1421,9 @@ meta def stepStateLoadPair64Fast (g : MVarId) : MetaM (Option MVarId) :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!; let ro := mArgs[1]!; let ops := mArgs[2]!; let env := mArgs[3]!; let rw := mArgs[4]!
     if !ops.isAppOfArity ``List.cons 3 then return none
     let headOp := ops.getAppArgs[1]!; let rest := ops.getAppArgs[2]!
@@ -1431,7 +1448,7 @@ meta def stepStateLoadPair64Fast (g : MVarId) : MetaM (Option MVarId) :=
       (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) (mkApp3 (mkConst ``List.take [0]) bv8Ty (mkNatLit 8) (.bvar 0)) (mkNatLit 0))
     let newEnv := mkValCons vHi (mkValCons vLo env)
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
+      (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest newEnv rw) cont
     let rhsBody := match rhsK with | .lam _ _ b _ => b | _ => mkApp rhsK (.bvar 0)
     let bsName := match rhsK with | .lam n _ _ _ => n | _ => `bs
     let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f rhsBody
@@ -1439,7 +1456,7 @@ meta def stepStateLoadPair64Fast (g : MVarId) : MetaM (Option MVarId) :=
       (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_loadPair64_congr_map)
-      #[αR, f, symAddr, ro, addrIdx, rest, env, rw, cont, rhsAddr, rhsK, rflAddr, mvarRest]
+      #[fp, αR, f, symAddr, ro, addrIdx, rest, env, rw, cont, rhsAddr, rhsK, rflAddr, mvarRest]
     g.assign proof
     let (_, g1) ← mvarRest.mvarId!.intro1P
     let g2 ← stepStateHeadLet 1 g1
@@ -1454,8 +1471,9 @@ meta def stepStateLoadDFast (g : MVarId) : MetaM (Option MVarId) :=
     if !lhs.isAppOfArity ``Option.bind 4 || !rhs.isAppOfArity ``Option.map 4 then return none
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!; let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!; let ro := mArgs[1]!; let ops := mArgs[2]!; let env := mArgs[3]!; let rw := mArgs[4]!
     if !ops.isAppOfArity ``List.cons 3 then return none
     let headOp := ops.getAppArgs[1]!; let rest := ops.getAppArgs[2]!
@@ -1478,7 +1496,7 @@ meta def stepStateLoadDFast (g : MVarId) : MetaM (Option MVarId) :=
         (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) (.bvar 0) (mkNatLit 0)))
     let newEnv := mkValCons v128 env
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest newEnv rw) cont
+      (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest newEnv rw) cont
     let rhsBody := match rhsK with | .lam _ _ b _ => b | _ => mkApp rhsK (.bvar 0)
     let bsName := match rhsK with | .lam n _ _ _ => n | _ => `bs
     let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f rhsBody
@@ -1486,7 +1504,7 @@ meta def stepStateLoadDFast (g : MVarId) : MetaM (Option MVarId) :=
       (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_loadD_congr_map)
-      #[αR, f, symAddr, ro, addrIdx, rest, env, rw, cont, rhsAddr, rhsK, rflAddr, mvarRest]
+      #[fp, αR, f, symAddr, ro, addrIdx, rest, env, rw, cont, rhsAddr, rhsK, rflAddr, mvarRest]
     g.assign proof
     let (_, g1) ← mvarRest.mvarId!.intro1P
     let g2 ← stepStateHeadLet 0 g1
@@ -1500,8 +1518,9 @@ meta def stepStateStoreFast (g : MVarId) : MetaM (Option MVarId) :=
     if !lhs.isAppOfArity ``Option.bind 4 || !rhs.isAppOfArity ``Option.map 4 then return none
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!; let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!; let ro := mArgs[1]!; let ops := mArgs[2]!; let env := mArgs[3]!; let rw := mArgs[4]!
     if !ops.isAppOfArity ``List.cons 3 then return none
     let headOp := ops.getAppArgs[1]!; let rest := ops.getAppArgs[2]!
@@ -1529,7 +1548,7 @@ meta def stepStateStoreFast (g : MVarId) : MetaM (Option MVarId) :=
     let rflAddr := mkApp2 (mkConst ``Eq.refl [1]) (mkApp (mkConst ``BitVec) (mkNatLit 64)) rhsAddr
     let rflBytes := mkApp2 (mkConst ``Eq.refl [1]) bsTy rhsBytes
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest env (.bvar 0)) cont
+      (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest env (.bvar 0)) cont
     let rhsBody := match rhsK with | .lam _ _ b _ => b | _ => mkApp rhsK (.bvar 0)
     let rwName := match rhsK with | .lam n _ _ _ => n | _ => `rw'
     let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f rhsBody
@@ -1537,7 +1556,7 @@ meta def stepStateStoreFast (g : MVarId) : MetaM (Option MVarId) :=
       (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_store_congr_map)
-      #[αR, f, symAddr, ro, w, addrIdx, valIdx, rest, env, rw, cont, rhsAddr, rhsBytes, rhsK,
+      #[fp, αR, f, symAddr, ro, w, addrIdx, valIdx, rest, env, rw, cont, rhsAddr, rhsBytes, rhsK,
         rflAddr, rflBytes, mvarRest]
     g.assign proof
     let (_, g1) ← mvarRest.mvarId!.intro1P
@@ -1551,8 +1570,9 @@ meta def stepStateStorePair64Fast (g : MVarId) : MetaM (Option MVarId) :=
     if !lhs.isAppOfArity ``Option.bind 4 || !rhs.isAppOfArity ``Option.map 4 then return none
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!; let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalStateOps 5 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalStateOps 6 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!; let ro := mArgs[1]!; let ops := mArgs[2]!; let env := mArgs[3]!; let rw := mArgs[4]!
     if !ops.isAppOfArity ``List.cons 3 then return none
     let headOp := ops.getAppArgs[1]!; let rest := ops.getAppArgs[2]!
@@ -1583,7 +1603,7 @@ meta def stepStateStorePair64Fast (g : MVarId) : MetaM (Option MVarId) :=
     let rflAddr := mkApp2 (mkConst ``Eq.refl [1]) (mkApp (mkConst ``BitVec) (mkNatLit 64)) rhsAddr
     let rflBytes := mkApp2 (mkConst ``Eq.refl [1]) bsTy rhsBytes
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp5 (mkConst ``VDec.Extract.evalStateOps) symAddr ro rest env (.bvar 0)) cont
+      (mkApp6 (mkConst ``VDec.Extract.evalStateOps) fp symAddr ro rest env (.bvar 0)) cont
     let rhsBody := match rhsK with | .lam _ _ b _ => b | _ => mkApp rhsK (.bvar 0)
     let rwName := match rhsK with | .lam n _ _ _ => n | _ => `rw'
     let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f rhsBody
@@ -1591,7 +1611,7 @@ meta def stepStateStorePair64Fast (g : MVarId) : MetaM (Option MVarId) :=
       (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalStateOps_storePair64_congr_map)
-      #[αR, f, symAddr, ro, addrIdx, v1Idx, v2Idx, rest, env, rw, cont, rhsAddr, rhsBytes, rhsK,
+      #[fp, αR, f, symAddr, ro, addrIdx, v1Idx, v2Idx, rest, env, rw, cont, rhsAddr, rhsBytes, rhsK,
         rflAddr, rflBytes, mvarRest]
     g.assign proof
     let (_, g1) ← mvarRest.mvarId!.intro1P
@@ -1607,17 +1627,17 @@ meta def stepStateTermFast (g : MVarId) : MetaM (Option MVarId) :=
     -- Reduce only the outer `match blk.term` / `(env, rw).1` / `(env, rw).2` at the head of LHS
     -- (`evalStateFuel` and `ite` are semirreducible, so reducible `whnf` stops right at them!).
     let lhs ← withTransparency .reducible (whnf lhs0)
-    if lhs.isAppOfArity ``VDec.Extract.evalStateFuel 7 then
+    if lhs.isAppOfArity ``VDec.Extract.evalStateFuel 8 then
       let args := lhs.getAppArgs
-      let argsList := args[5]!
+      let argsList := args[6]!
       if argsList.isAppOfArity ``VDec.IR.envGetList 2 then
         let env := argsList.getAppArgs[0]!
         let env' ← withTransparency .reducible (whnf env)
         let idxs := argsList.getAppArgs[1]!
         let some vals ← evalArgsFromEnv? env' idxs | return none
-        let rw' ← withTransparency .reducible (whnf args[6]!)
-        let newLhs := mkApp7 (mkConst ``VDec.Extract.evalStateFuel)
-          args[0]! args[1]! args[2]! args[3]! args[4]! vals rw'
+        let rw' ← withTransparency .reducible (whnf args[7]!)
+        let newLhs := mkApp8 (mkConst ``VDec.Extract.evalStateFuel)
+          args[0]! args[1]! args[2]! args[3]! args[4]! args[5]! vals rw'
         let g' ← g.replaceTargetDefEq (mkApp3 (mkConst ``Eq [1]) eqTy newLhs rhs)
         return some g'
       return none
@@ -1626,20 +1646,20 @@ meta def stepStateTermFast (g : MVarId) : MetaM (Option MVarId) :=
       let propCond := iArgs[1]!
       let tBranch ← withTransparency .reducible (whnf iArgs[3]!)
       let fBranch ← withTransparency .reducible (whnf iArgs[4]!)
-      if !tBranch.isAppOfArity ``VDec.Extract.evalStateFuel 7 ||
-         !fBranch.isAppOfArity ``VDec.Extract.evalStateFuel 7 then
+      if !tBranch.isAppOfArity ``VDec.Extract.evalStateFuel 8 ||
+         !fBranch.isAppOfArity ``VDec.Extract.evalStateFuel 8 then
         return none
       let tA := tBranch.getAppArgs
       let fA := fBranch.getAppArgs
-      if !tA[5]!.isAppOfArity ``VDec.IR.envGetList 2 ||
-         !fA[5]!.isAppOfArity ``VDec.IR.envGetList 2 then
+      if !tA[6]!.isAppOfArity ``VDec.IR.envGetList 2 ||
+         !fA[6]!.isAppOfArity ``VDec.IR.envGetList 2 then
         return none
-      let envT ← withTransparency .reducible (whnf tA[5]!.getAppArgs[0]!)
-      let envF ← withTransparency .reducible (whnf fA[5]!.getAppArgs[0]!)
-      let some tVals ← evalArgsFromEnv? envT tA[5]!.getAppArgs[1]! | return none
-      let some fVals ← evalArgsFromEnv? envF fA[5]!.getAppArgs[1]! | return none
-      let tRw ← withTransparency .reducible (whnf tA[6]!)
-      let fRw ← withTransparency .reducible (whnf fA[6]!)
+      let envT ← withTransparency .reducible (whnf tA[6]!.getAppArgs[0]!)
+      let envF ← withTransparency .reducible (whnf fA[6]!.getAppArgs[0]!)
+      let some tVals ← evalArgsFromEnv? envT tA[6]!.getAppArgs[1]! | return none
+      let some fVals ← evalArgsFromEnv? envF fA[6]!.getAppArgs[1]! | return none
+      let tRw ← withTransparency .reducible (whnf tA[7]!)
+      let fRw ← withTransparency .reducible (whnf fA[7]!)
       let newProp ← if propCond.isAppOfArity ``Eq 3 && propCond.getAppArgs[1]!.isAppOfArity ``VDec.IR.evalCond 2 then
           let pArgs := propCond.getAppArgs
           let cEnv ← withTransparency .reducible (whnf pArgs[1]!.getAppArgs[0]!)
@@ -1647,8 +1667,8 @@ meta def stepStateTermFast (g : MVarId) : MetaM (Option MVarId) :=
           let cRed ← reduceEvalCond cEnv cCond
           pure (mkApp3 (mkConst ``Eq [1]) pArgs[0]! cRed pArgs[2]!)
         else pure propCond
-      let newT := mkApp7 (mkConst ``VDec.Extract.evalStateFuel) tA[0]! tA[1]! tA[2]! tA[3]! tA[4]! tVals tRw
-      let newF := mkApp7 (mkConst ``VDec.Extract.evalStateFuel) fA[0]! fA[1]! fA[2]! fA[3]! fA[4]! fVals fRw
+      let newT := mkApp8 (mkConst ``VDec.Extract.evalStateFuel) tA[0]! tA[1]! tA[2]! tA[3]! tA[4]! tA[5]! tVals tRw
+      let newF := mkApp8 (mkConst ``VDec.Extract.evalStateFuel) fA[0]! fA[1]! fA[2]! fA[3]! fA[4]! fA[5]! fVals fRw
       let newLhs ← mkAppM ``ite #[newProp, newT, newF]
       let g' ← g.replaceTargetDefEq (mkApp3 (mkConst ``Eq [1]) eqTy newLhs rhs)
       return some g'

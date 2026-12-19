@@ -380,27 +380,27 @@ theorem liftFnStrGen_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           fun _ ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; rfl⟩) hlift
     | W32 =>
       dsimp only at hlift
-      cases hval : st1.readReg32OrUndef rt with
+      cases hval : st1.readReg32OrUndef lay rt with
       | none => simp [hval] at hlift
       | some pv =>
         rcases pv with ⟨valId, st2⟩; simp only [hval] at hlift
-        exact hstr_core wb? valId st2 rfl ((fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hval).map
+        exact hstr_core wb? valId st2 rfl ((fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval).map
           fun _ ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; exact encodeStoreVal_eq_encodeMemSizedPure_sub' .W32 _ (by decide)⟩) hlift
     | H16 =>
       dsimp only at hlift
-      cases hval : st1.readReg32OrUndef rt with
+      cases hval : st1.readReg32OrUndef lay rt with
       | none => simp [hval] at hlift
       | some pv =>
         rcases pv with ⟨valId, st2⟩; simp only [hval] at hlift
-        exact hstr_core wb? valId st2 rfl ((fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hval).map
+        exact hstr_core wb? valId st2 rfl ((fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval).map
           fun _ ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; exact encodeStoreVal_eq_encodeMemSizedPure_sub' .H16 _ (by decide)⟩) hlift
     | B8 =>
       dsimp only at hlift
-      cases hval : st1.readReg32OrUndef rt with
+      cases hval : st1.readReg32OrUndef lay rt with
       | none => simp [hval] at hlift
       | some pv =>
         rcases pv with ⟨valId, st2⟩; simp only [hval] at hlift
-        exact hstr_core wb? valId st2 rfl ((fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hval).map
+        exact hstr_core wb? valId st2 rfl ((fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval).map
           fun _ ⟨hlt, hv⟩ => ⟨hlt, by rw [hv]; exact encodeStoreVal_eq_encodeMemSizedPure_sub' .B8 _ (by decide)⟩) hlift
 
 /-- Soundness for 64-bit `STR` with `SP` pre-index or post-index writeback targeting an escaped
@@ -421,7 +421,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
     (hhi : st.spOff + imm.toInt ≤ 0)
     (hal : (st.spOff + imm.toInt) % 16 = 0)
     (hmat : materializeEntrySp lay st eaOff = some (addrId, st1))
-    (hval : st1.readReg64 lay rt = some (valId, st2))
+    (hval : st1.readReg64OrUndef lay rt = some (valId, st2))
     (hrev : ({ (st2.pushEffect (.store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)))
               with spOff := st.spOff + imm.toInt } : FnLiftState).revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb atomBase)
@@ -441,7 +441,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
   let newOff : Int := st.spOff + imm.toInt
   let st' : FnLiftState := { st2.pushEffect storeOp with spOff := newOff }
   have prA := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hmat
-  have prV := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval
+  have prV := fnReadReg64OrUndef_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval
   have prAV := prA.bind prV
   have hdeq : delta = [storeOp] ++ prAV.delta :=
     List.append_cancel_right (hrev.symm.trans (by dsimp only [FnLiftState.pushEffect]; rw [prAV.revOps_eq]; rfl))
@@ -1069,12 +1069,12 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - BitVec.ofNat 64 lay.frameSize) lay.maxCalleeStack ∗
         framePrivateOwn pl lay rb0 env st.nextId st.slots atomBase ∗ P) post := by
   unfold liftFnStpGen32 at hlift
-  cases hr1 : st.readReg32OrUndef rt1 with
+  cases hr1 : st.readReg32OrUndef lay rt1 with
   | none => simp [hr1] at hlift
   | some p1 =>
     rcases p1 with ⟨v1Id, st1⟩; simp only [hr1, bind, Option.bind] at hlift
     let p2 := st1.emit1 .zext32to64 v1Id
-    cases hr2 : p2.2.readReg32OrUndef rt2 with
+    cases hr2 : p2.2.readReg32OrUndef lay rt2 with
     | none => simp [p2, hr2] at hlift
     | some p3 =>
       rcases p3 with ⟨v2Id, st3⟩; simp only [p2, hr2] at hlift
@@ -1085,9 +1085,9 @@ theorem liftFnStpGen32_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       | none => simp [p6, p5, p4, p2, ha_m] at hlift
       | some pa =>
         rcases pa with ⟨addrId, wb?, stA⟩; simp only [p6, p5, p4, p2, ha_m] at hlift
-        have pr1 := fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
+        have pr1 := fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
         have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .zext32to64 v1Id
-        have pr3 := fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+        have pr3 := fnReadReg32OrUndef_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
         have pr4 := fnEmit1_run (pl := pl) lay callees rb0 st3 rb .zext32to64 v2Id
         have pr5 := fnEmit1_run (pl := pl) lay callees rb0 p4.2 rb (.shl64Imm 32) p4.1
         have pr6 := fnEmit2_run (pl := pl) lay callees rb0 p5.2 rb .or64 p2.1 p5.1

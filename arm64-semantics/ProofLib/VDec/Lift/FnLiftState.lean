@@ -559,11 +559,29 @@ end
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       some (st.pushOp .undef64)
 
-/-- Materialize a `SymVal` into a 32-bit SSA value (emitting `.undef64` + `.trunc64to32` for
-    non-SSA symbolic tokens such as untouched callee-saved registers and code targets). -/
-@[expose] def materialize32 (st : FnLiftState) : SymVal → Option (Nat × FnLiftState)
+/-- An integer stack value for a data operand or a low-word read. Prefer the
+    corresponding alloca if present. The fallback grants no memory ownership. -/
+@[expose] def materializeStackValue (lay : FrameLayout) (st : FnLiftState) (off : Int) :
+    Nat × FnLiftState :=
+  match materializeEntrySp lay st off with
+  | some result => result
+  | none => st.emit0 (.entrySp64 lay.allocaSizes.length off)
+
+/-- Materialize a full register or slot as data for a block argument, store or call.
+    A stack address used as data need not point into an escaped alloca. -/
+@[expose] def materializeData64 (lay : FrameLayout) (st : FnLiftState) (sv : SymVal) :
+    Option (Nat × FnLiftState) :=
+  match sv with
+  | .entrySp off => some (materializeStackValue lay st off)
+  | _ => materialize64 lay st sv
+
+/-- Materialize a `SymVal` into a 32-bit SSA value. -/
+@[expose] def materialize32 (lay : FrameLayout) (st : FnLiftState) : SymVal → Option (Nat × FnLiftState)
   | .ssa id .i32 => some (id, st)
   | .ssa id .i64 => some (st.emit1 .trunc64to32 id)
+  | .entrySp off =>
+      let (id64, st1) := materializeStackValue lay st off
+      some (st1.emit1 .trunc64to32 id64)
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       let (id64, st1) := st.pushOp .undef64
       some (st1.emit1 .trunc64to32 id64)
@@ -589,37 +607,37 @@ end
     Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const64 0#64))
-  | .sp => materializeEntrySp lay st st.spOff
+  | .sp => materializeData64 lay st (.entrySp st.spOff)
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
-        | some sv => materialize64 lay st sv
+        | some sv => materializeData64 lay st sv
         | none => some (st.pushOp .undef64)
       else none
 
 /-- Read register `r` as a 32-bit SSA value. -/
-@[expose] def FnLiftState.readReg32 (st : FnLiftState) (r : Reg) : Option (Nat × FnLiftState) :=
+@[expose] def FnLiftState.readReg32 (lay : FrameLayout) (st : FnLiftState) (r : Reg) : Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const32 0#32))
-  | .sp => none
+  | .sp => materialize32 lay st (.entrySp st.spOff)
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
-        | some sv => materialize32 st sv
+        | some sv => materialize32 lay st sv
         | none => none
       else none
 
 /-- Read register `r` as a 32-bit SSA value, materializing an undefined GPR (`none`) via
     `.undef64` + `.trunc64to32`. Used for uninitialized store-value padding. -/
-@[expose] def FnLiftState.readReg32OrUndef (st : FnLiftState) (r : Reg) :
+@[expose] def FnLiftState.readReg32OrUndef (lay : FrameLayout) (st : FnLiftState) (r : Reg) :
     Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const32 0#32))
-  | .sp => none
+  | .sp => materialize32 lay st (.entrySp st.spOff)
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
-        | some sv => materialize32 st sv
+        | some sv => materialize32 lay st sv
         | none =>
             let (id64, st1) := st.pushOp .undef64
             some (st1.emit1 .trunc64to32 id64)
@@ -629,7 +647,24 @@ end
     Option (Nat × FnLiftState) :=
   match w with
   | .W64 => st.readReg64 lay r
-  | .W32 => st.readReg32 r
+  | .W32 => st.readReg32 lay r
+
+/-- Read an i64 operand whose low `bits` bits agree with the register. Prefer the
+    regular 64-bit operand to avoid redundant truncation and widening. A consumer
+    of at most 32 bits can also use the zero-extended word of a stack address. -/
+@[expose] def FnLiftState.readRegLowBits64 (lay : FrameLayout) (st : FnLiftState) (r : Reg)
+    (bits : Nat) : Option (Nat × FnLiftState) :=
+  match st.readReg64 lay r with
+  | some result => some result
+  | none =>
+    if bits ≤ 32 then do
+      let (id, st') ← st.readReg32 lay r
+      some (st'.emit1 .zext32to64 id)
+    else none
+
+@[expose] def FnLiftState.readRegForBitTest (lay : FrameLayout) (st : FnLiftState) (r : Reg)
+    (bit : Nat) : Option (Nat × FnLiftState) :=
+  st.readRegLowBits64 lay r (bit + 1)
 
 /-- Read symbolic value of register `r` (preserving `.entrySp` and `.savedCallee`!). -/
 @[expose] def FnLiftState.readRegSym (st : FnLiftState) (r : Reg) : Option SymVal :=

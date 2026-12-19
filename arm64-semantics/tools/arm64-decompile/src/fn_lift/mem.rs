@@ -71,7 +71,7 @@ impl FnLiftState {
                 }
                 ExtendType::UXTW if shift_amt <= 4 => {
                     let base_id = self.read_reg64(lay, rn)?;
-                    let idx32_id = self.read_reg32(rm)?;
+                    let idx32_id = self.read_reg32(lay, rm)?;
                     let idx64_id = self.emit1(PureOp::Zext32to64, idx32_id);
                     let off_id = if shift_amt == 0 {
                         idx64_id
@@ -83,7 +83,7 @@ impl FnLiftState {
                 }
                 ExtendType::SXTW if shift_amt <= 4 => {
                     let base_id = self.read_reg64(lay, rn)?;
-                    let idx32_id = self.read_reg32(rm)?;
+                    let idx32_id = self.read_reg32(lay, rm)?;
                     let idx64_id = self.emit1(PureOp::Sext32to64, idx32_id);
                     let off_id = if shift_amt == 0 {
                         idx64_id
@@ -135,7 +135,7 @@ impl FnLiftState {
         let (addr_id, wb) = self.lift_addr_mode(lay, addr)?;
         let val_id = match mw {
             MemWidth::X64 => self.read_reg64_or_undef(lay, rt)?,
-            _ => self.read_reg32_or_undef(rt)?,
+            _ => self.read_reg32_or_undef(lay, rt)?,
         };
         let d_addr = to_db(self.next_id, addr_id);
         let d_val = to_db(self.next_id, val_id);
@@ -354,14 +354,11 @@ impl FnLiftState {
         ) = (rw, mw, signed, addr)
         {
             if let Some(slot_id) = self.resolve_direct_slot(lay, rn, imm, 8) {
-                match self.slots[slot_id] {
-                    Some(SymVal::Ssa(id, IrTy::I32)) => {
-                        return self.write_gpr(rt, SymVal::Ssa(id, IrTy::I32));
-                    }
-                    ref other => {
-                        bail!("32-bit load from private slot {} expected i32, got {:?}", slot_id, other);
-                    }
-                }
+                let Some(sv) = self.slots[slot_id].clone() else {
+                    bail!("uninitialized private slot {}", slot_id);
+                };
+                let id = self.materialize32(lay, sv)?;
+                return self.write_gpr(rt, SymVal::Ssa(id, IrTy::I32));
             }
         }
         if let AddrMode::Offset(rn, imm) | AddrMode::UnscaledOffset(rn, imm) = addr {
@@ -401,7 +398,7 @@ impl FnLiftState {
                 return self.set_loc(Loc::Slot(slot_id), Some(sv));
             }
             let addr_id = self.materialize_entry_sp(lay, new_off)?;
-            let val_id = self.read_reg64(lay, rt)?;
+            let val_id = self.read_reg64_or_undef(lay, rt)?;
             let d_addr = to_db(self.next_id, addr_id);
             let d_val = to_db(self.next_id, val_id);
             self.push_effect(Op::Store {
@@ -423,7 +420,7 @@ impl FnLiftState {
                 return self.set_loc(Loc::Slot(slot_id), Some(sv));
             }
             let addr_id = self.materialize_entry_sp(lay, self.sp_off)?;
-            let val_id = self.read_reg64(lay, rt)?;
+            let val_id = self.read_reg64_or_undef(lay, rt)?;
             let d_addr = to_db(self.next_id, addr_id);
             let d_val = to_db(self.next_id, val_id);
             self.push_effect(Op::Store {
@@ -446,7 +443,7 @@ impl FnLiftState {
             (mw, addr)
         {
             if let Some(slot_id) = self.resolve_direct_slot(lay, rn, imm, 8) {
-                let id = self.read_reg32(rt)?;
+                let id = self.read_reg32(lay, rt)?;
                 return self.set_loc(Loc::Slot(slot_id), Some(SymVal::Ssa(id, IrTy::I32)));
             }
         }
@@ -575,9 +572,9 @@ impl FnLiftState {
         rt2: Reg,
         addr: AddrMode,
     ) -> Result<()> {
-        let v1 = self.read_reg32_or_undef(rt1)?;
+        let v1 = self.read_reg32_or_undef(lay, rt1)?;
         let v1_64 = self.emit1(PureOp::Zext32to64, v1);
-        let v2 = self.read_reg32_or_undef(rt2)?;
+        let v2 = self.read_reg32_or_undef(lay, rt2)?;
         let v2_64 = self.emit1(PureOp::Zext32to64, v2);
         let v2_hi = self.emit1(PureOp::Shl64Imm(32), v2_64);
         let packed = self.emit2(PureOp::Or64, v1_64, v2_hi);
@@ -716,7 +713,7 @@ impl FnLiftState {
         } else {
             let val_id = match sz {
                 MemWidth::X64 => self.read_reg64(lay, rt)?,
-                _ => self.read_reg32(rt)?,
+                _ => self.read_reg32(lay, rt)?,
             };
             let d_addr = to_db(self.next_id, addr_id);
             let d_val = to_db(self.next_id, val_id);
@@ -740,7 +737,7 @@ impl FnLiftState {
         let addr_id = self.read_reg64(lay, rn)?;
         let val_id = match sz {
             MemWidth::X64 => self.read_reg64(lay, rt)?,
-            _ => self.read_reg32(rt)?,
+            _ => self.read_reg32(lay, rt)?,
         };
         let d_addr = to_db(self.next_id, addr_id);
         let d_val = to_db(self.next_id, val_id);
@@ -764,7 +761,7 @@ impl FnLiftState {
         let addr_id = self.read_reg64(lay, rn)?;
         let val_id = match sz {
             MemWidth::X64 => self.read_reg64(lay, rs)?,
-            _ => self.read_reg32(rs)?,
+            _ => self.read_reg32(lay, rs)?,
         };
         let out64 = matches!(sz, MemWidth::X64);
         let d_addr = to_db(self.next_id, addr_id);
@@ -791,11 +788,11 @@ impl FnLiftState {
         let addr_id = self.read_reg64(lay, rn)?;
         let cmp_id = match sz {
             MemWidth::X64 => self.read_reg64(lay, rs)?,
-            _ => self.read_reg32(rs)?,
+            _ => self.read_reg32(lay, rs)?,
         };
         let new_id = match sz {
             MemWidth::X64 => self.read_reg64(lay, rt)?,
-            _ => self.read_reg32(rt)?,
+            _ => self.read_reg32(lay, rt)?,
         };
         let out64 = matches!(sz, MemWidth::X64);
         let d_addr = to_db(self.next_id, addr_id);

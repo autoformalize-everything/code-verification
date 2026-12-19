@@ -18,7 +18,8 @@ import ProofLib.Sep.Tactics
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Contents**:
-  - `allocaBaseOf`: maps `AllocaId` to its concrete frame address `(sp0 - frameSize) + off`.
+  - `allocaBaseOf`: maps real allocas to their frame addresses and supplies entry SP for
+    low-word stack reads and block arguments.
   - `framePrivateOwn`, `framePartition_split`, `framePartition_remerge`: proves once and for all
     that a valid `FrameLayout` partitions `ptsToUninit (sp0 - frameSize) frameSize` into
     IR-visible `allocasUninit` and private `framePrivateOwn` (slots + pads), and remerges them
@@ -250,9 +251,12 @@ theorem SimdCalleePreservedMask.setDSaved_writeVReg {mask : BitVec 8} {rb0 rb : 
 
 /-! ## 2. Frame Partition & `allocaBaseOf` -/
 
-/-- Concrete base address of escaped `alloca` `id` inside `[sp0 - frameSize, sp0)`. -/
+/-- Concrete address environment. Real allocas map to their frame addresses.
+    An index beyond the allocas provides the entry SP for integer stack values. -/
 @[expose] def allocaBaseOf (lay : FrameLayout) (sp0 : BitVec 64) (id : AllocaId) : BitVec 64 :=
-  (sp0 - BitVec.ofNat 64 lay.frameSize) + BitVec.ofNat 64 ((FrameLayout.allocaOffAux id lay.regions).getD 0)
+  match FrameLayout.allocaOffAux id lay.regions with
+  | some off => (sp0 - BitVec.ofNat 64 lay.frameSize) + BitVec.ofNat 64 off
+  | none => sp0
 
 /-- Well-formedness of a `SymVal` relative to current `nextId`. -/
 @[expose] def symValWf (nextId : Nat) : SymVal → Prop
@@ -540,10 +544,43 @@ theorem allocaBaseOf_eq_of_region {lay : FrameLayout} {sp0 : BitVec 64}
         simp only [List.cons_append] at hchk ⊢
         unfold checkFramePartitionAux at hchk; simp only [Bool.and_eq_true] at hchk
         exact ih _ _ _ hchk.2
-  unfold allocaBaseOf
-  rw [hregs]
-  rw [hlookup 0 0 0 regsPre (hregs ▸ hpart)]
-  rfl
+  simp only [allocaBaseOf, hregs, hlookup 0 0 0 regsPre (hregs ▸ hpart)]
+
+/-- The address at the first index after the real allocas is the concrete entry SP. -/
+theorem allocaBaseOf_entrySp {lay : FrameLayout} (sp0 : BitVec 64)
+    (hvalid : lay.checkValid = true) : allocaBaseOf lay sp0 lay.allocaSizes.length = sp0 := by
+  suffices h : FrameLayout.allocaOffAux lay.allocaSizes.length lay.regions = none by
+    simp [allocaBaseOf, h]
+  have hpart : checkFramePartitionAux lay.frameSize 0 0 0 lay.regions = true := by
+    unfold FrameLayout.checkValid at hvalid
+    simp only [Bool.and_eq_true] at hvalid
+    exact hvalid.2
+  unfold FrameLayout.allocaSizes
+  have hlookup (regions : List FrameRegion) (off nextA nextS : Nat)
+      (hp : checkFramePartitionAux lay.frameSize off nextA nextS regions = true) :
+      FrameLayout.allocaOffAux (nextA + (FrameLayout.allocaSizesAux regions).length)
+        regions = none := by
+    induction regions generalizing off nextA nextS with
+    | nil => rfl
+    | cons region rest ih =>
+      cases region with
+      | alloca id off' sz =>
+        simp only [checkFramePartitionAux, Bool.and_eq_true, beq_iff_eq] at hp
+        obtain ⟨⟨⟨hid, _⟩, _⟩, hrest⟩ := hp
+        subst id
+        simp only [FrameLayout.allocaOffAux, FrameLayout.allocaSizesAux, List.length_cons,
+          ← Nat.add_assoc]
+        rw [Nat.add_right_comm nextA _ 1, ite_eq_right]
+        · exact ih _ _ _ hrest
+        · simp only [beq_iff_eq]
+          omega
+      | slot id off' width =>
+        simp only [checkFramePartitionAux, Bool.and_eq_true] at hp
+        exact ih _ _ _ hp.2
+      | pad off' sz =>
+        simp only [checkFramePartitionAux, Bool.and_eq_true] at hp
+        exact ih _ _ _ hp.2
+  simpa only [Nat.zero_add] using hlookup lay.regions 0 0 0 hpart
 
 /-- Split a contiguous uninitialized frame suffix into IR `allocasUninit` + private `framePrivateOwnAux`. -/
 private theorem framePartition_split_aux (pl : LinkPlacement) (lay : FrameLayout) (sp0 : BitVec 64)
