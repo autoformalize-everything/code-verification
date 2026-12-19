@@ -6769,6 +6769,52 @@ slow_blr:
     }
 
     #[test]
+    fn conditional_tail_call_counts_unused_scalar_results() {
+        for (last, expected) in [
+            (0xfd40_0021, 2), // ldr d1, [x1] prepares a second scalar argument
+            (0x3dc0_0021, 1), // ldr q1, [x1] overwrites the second scalar with vector scratch
+            (0x9e66_0021, 1), // fmov x1, d1 consumes the second scalar
+        ] {
+            let words = [
+                0x3400_0080, // cbz w0, +16
+                0x1e62_0000, // scvtf d0, w0
+                0x1e62_0001, // scvtf d1, w0
+                last,
+                0x1400_0000, // b variadic_log
+            ];
+            let atom = mk_atom(
+                "conditional_tail",
+                &words,
+                vec![ParsedReloc {
+                    offset: 16,
+                    kind: RelocKind::Jump26,
+                    target: Some(TargetRef::Sym {
+                        name: "variadic_log".to_string(),
+                        weak: false,
+                    }),
+                    addend: 0,
+                }],
+            );
+            let abi = infer_fn_abi(
+                &atom,
+                &words_to_bytes(&words),
+                std::slice::from_ref(&atom),
+                &BTreeMap::new(),
+                Path::new("."),
+                &DwarfIndex::default(),
+                None,
+                None,
+                &[],
+                &IndirectSigs::default(),
+                64,
+            )
+            .unwrap();
+            assert!(abi.entry_vargs.is_empty());
+            assert_eq!(abi.call_sigs[0].varg_count, expected, "last = {last:#x}");
+        }
+    }
+
+    #[test]
     fn direct_variadic_simd_count_keeps_largest_prepared_prefix() {
         use crate::lift::{Op, PureOp};
 

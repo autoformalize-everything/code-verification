@@ -743,9 +743,16 @@ pub(crate) fn compute_simd_call_prep(
     succs: &[Vec<usize>],
     entry_mask: u8,
 ) -> BTreeMap<usize, SimdCallPrep> {
-    type Paths = BTreeMap<u8, u8>; // Valid mask -> possibly written and unused mask.
+    // A conditional scalar result can supply a variadic FP operand. Vector
+    // scratch writes alone only count within the prefix valid on every path.
+    #[derive(Clone, Copy, Default, PartialEq)]
+    struct UnusedWrites {
+        any: u8,
+        scalar: u8,
+    }
+    type Paths = BTreeMap<u8, UnusedWrites>;
 
-    fn merge(paths: &mut Paths, valid: u8, dead: u8) -> bool {
+    fn merge(paths: &mut Paths, valid: u8, dead: UnusedWrites) -> bool {
         use std::collections::btree_map::Entry;
         match paths.entry(valid) {
             Entry::Vacant(e) => {
@@ -753,7 +760,10 @@ pub(crate) fn compute_simd_call_prep(
                 true
             }
             Entry::Occupied(mut e) => {
-                let merged = *e.get() | dead;
+                let merged = UnusedWrites {
+                    any: e.get().any | dead.any,
+                    scalar: e.get().scalar | dead.scalar,
+                };
                 let changed = merged != *e.get();
                 e.insert(merged);
                 changed
@@ -761,7 +771,7 @@ pub(crate) fn compute_simd_call_prep(
         }
     }
 
-    fn step(paths: &mut Paths, eff: &SimdVregEffects) {
+    fn step(paths: &mut Paths, inst: &Instr, eff: &SimdVregEffects) {
         let mask = |effects: &[(u8, u16)], full_only: bool| {
             effects
                 .iter()
@@ -770,14 +780,33 @@ pub(crate) fn compute_simd_call_prep(
         };
         let full = mask(&eff.writes, true);
         if eff.is_call {
-            *paths = Paths::from([(full, full)]);
+            // Call results have no width information and may be scalar.
+            *paths = Paths::from([(full, UnusedWrites { any: full, scalar: full })]);
         } else {
             let read = mask(&eff.reads, false);
             let written = mask(&eff.writes, false);
             if read != 0 || written != 0 {
-                let old = std::mem::take(paths);
-                for (valid, dead) in old {
-                    merge(paths, valid | full, (dead & !read) | written);
+                let scalar = match inst {
+                    Instr::LdrSimd { sz: SimdMemSize::S32 | SimdMemSize::D64, .. }
+                    | Instr::LdpSimd { sz: SimdMemSize::S32 | SimdMemSize::D64, .. }
+                    | Instr::FmovGprVec { .. }
+                    | Instr::GprFixedToFp { .. }
+                    | Instr::SimdIntToFpScalar { .. }
+                    | Instr::FpDataProc1 { .. }
+                    | Instr::FpDataProc2 { .. }
+                    | Instr::FmulElemScalar { .. }
+                    | Instr::SimdAcrossLanes { .. }
+                    | Instr::SimdDupScalar { .. }
+                    | Instr::SimdAddpScalar { .. }
+                    | Instr::SimdShlScalar { .. } => full,
+                    _ => 0,
+                };
+                for (valid, dead) in std::mem::take(paths) {
+                    let unused = UnusedWrites {
+                        any: (dead.any & !read) | written,
+                        scalar: (dead.scalar & !(read | written)) | scalar,
+                    };
+                    merge(paths, valid | full, unused);
                 }
             }
         }
@@ -792,22 +821,23 @@ pub(crate) fn compute_simd_call_prep(
         let mut must = u8::MAX;
         let mut may = 0;
         let mut dead_any = 0;
-        let mut possible_vargs = 0;
-        for (&valid, &dead) in paths {
+        let mut scalar_vargs = 0;
+        for (&valid, dead) in paths {
             must &= valid;
             may |= valid;
-            dead_any |= dead;
-            possible_vargs = possible_vargs.max(prefix(valid, dead));
+            dead_any |= dead.any;
+            scalar_vargs = scalar_vargs.max(prefix(valid, dead.scalar));
         }
+        let guaranteed_vargs = prefix(must, dead_any);
         SimdCallPrep {
-            possible_vargs,
-            guaranteed_vargs: prefix(must, dead_any),
+            possible_vargs: guaranteed_vargs.max(scalar_vargs),
+            guaranteed_vargs,
             conditional: may & !must,
         }
     }
 
     let mut incoming = vec![Paths::new(); cfg.blocks.len()];
-    incoming[cfg.entry].insert(entry_mask, 0);
+    incoming[cfg.entry].insert(entry_mask, UnusedWrites::default());
     let mut calls = BTreeMap::new();
     loop {
         let mut changed = false;
@@ -828,7 +858,7 @@ pub(crate) fn compute_simd_call_prep(
                 ) {
                     calls.insert(off, summarize(&paths));
                 }
-                step(&mut paths, &eff);
+                step(&mut paths, &mi.inst, &eff);
                 off += mi.byte_len();
             }
             for &succ in &succs[bid] {

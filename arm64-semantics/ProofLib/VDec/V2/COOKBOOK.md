@@ -308,10 +308,12 @@ V2 rejects FP16 forms. See [ScalarFpTests.lean](../../Testing/VDec/ScalarFpTests
 for a complete `wp_steps` example.
 
 Frame inference keeps private saves of `d8..d15` separate from spills after an FP write.
-For direct variadic calls and tail calls, use the largest FP/SIMD prefix across paths to the call sites.
+For direct variadic calls and tail calls, inference keeps the largest scalar FP argument
+prefix prepared across paths to the call sites.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor
 prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
-is absent supplies an undefined value.
+is absent supplies an undefined value. For conditional full-vector arguments, specify the
+register count in `call_sigs` because an unused vector write may be scratch storage.
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
