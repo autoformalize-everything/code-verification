@@ -767,6 +767,26 @@ noncomputable def fnReadRegForBitTest_run {pl : LinkPlacement} {lay : FrameLayou
   (fnReadRegLowBits64_run hvalid h).map fun _ ⟨hlt, hword⟩ =>
     ⟨hlt, by simpa [BitVec.truncate, Nat.lt_succ_self] using congrArg (·.getLsbD bit) hword⟩
 
+noncomputable def materializeData64_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState}
+    {sv : SymVal} {v : BitVec 64} {id : Nat}
+    (hvalid : lay.checkValid = true)
+    (h : materializeData64 lay st sv = some (id, st'))
+    (hden : ∀ (atomBase : BitVec 64) env, FnStateRel pl lay rb0 st env rb atomBase →
+      symValWf st.nextId sv ∧ symValDenotes64 pl rb0 env st.nextId sv v atomBase) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i64 v) := by
+  cases sv with
+  | entrySp off =>
+    have pr := materializeStackValue_run (pl := pl) (callees := callees) (rb0 := rb0)
+      (rb := rb) (off := off) (st := st) (id := id) (st' := st') hvalid (Option.some.inj h)
+    exact { pr with
+      run := fun {atomBase} env P rest k hrel hwp => by
+        obtain ⟨_, hv⟩ := hden atomBase env hrel
+        obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
+        exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
+  | _ => exact materialize64_run hvalid (by exact h) hden
+
 noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}
     (hvalid : lay.checkValid = true)
@@ -780,14 +800,8 @@ noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
     exact (fnEmit0_run (pl := pl) lay callees rb0 st rb (.const64 0#64)).map fun _ h => h
   | sp =>
     unfold FnLiftState.readReg64OrUndef at h
-    have pr := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid h
-    exact {
-      delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
-      spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
-      run := fun env P rest k hrel hwp => by
-        obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
-        refine ⟨env', hrel', hpres, ⟨hlt, ?_⟩, hk⟩
-        dsimp only [MachineRegs.readReg64]; rw [hrel.sp_eq]; exact hget }
+    exact materializeData64_run (sv := .entrySp st.spOff) (v := rb.sp) hvalid h
+      (fun _ _ hrel => ⟨trivial, hrel.sp_eq⟩)
   | gpr idx =>
     unfold FnLiftState.readReg64OrUndef at h
     by_cases hlt : idx.toNat < 31
@@ -808,7 +822,7 @@ noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
               wpOps_undef64_inv hwp (rb.readReg64 (.gpr idx))⟩ }
       | some sv =>
         simp only [hg] at h
-        exact materialize64_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
+        exact materializeData64_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
     · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte] at h; cases h
 
 noncomputable def fnReadReg32OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}

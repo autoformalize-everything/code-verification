@@ -268,14 +268,14 @@ impl FnLiftState {
         }
     }
 
-    // A stack value can cross a block boundary or supply a word operand
-    // even when the address does not refer to an escaped alloca.
+    // Stack addresses used as data need not refer to an escaped alloca.
+    // Addressing modes still resolve the memory operand separately.
     fn materialize_stack_value(&mut self, lay: &FrameLayout, off: i64) -> usize {
         self.materialize_entry_sp(lay, off)
             .unwrap_or_else(|_| self.emit0(PureOp::EntrySp64(lay.alloca_sizes().len(), off)))
     }
 
-    pub(super) fn materialize_edge64(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
+    pub(super) fn materialize_data64(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
         match sv {
             SymVal::EntrySp(off) => Ok(self.materialize_stack_value(lay, off)),
             other => self.materialize64(lay, other),
@@ -336,9 +336,9 @@ impl FnLiftState {
     pub(super) fn read_reg64_or_undef(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const64(0))),
-            Reg::Sp => self.materialize_entry_sp(lay, self.sp_off),
+            Reg::Sp => Ok(self.materialize_stack_value(lay, self.sp_off)),
             Reg::Gpr(idx) if idx < 31 => match self.gpr[idx as usize].clone() {
-                Some(sv) => self.materialize64(lay, sv),
+                Some(sv) => self.materialize_data64(lay, sv),
                 None => Ok(self.push_op(Op::Undef64)),
             },
             _ => bail!("invalid GPR {:?}", r),

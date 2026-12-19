@@ -927,7 +927,7 @@ impl FnLiftState {
                             bid,
                             loc
                         ),
-                        other => self.materialize_edge64(&hints.layout, other)?,
+                        other => self.materialize_data64(&hints.layout, other)?,
                     },
                     (Loc::Slot(_), IrTy::I32) => match sv {
                         SymVal::Ssa(id, IrTy::I32) => id,
@@ -938,7 +938,7 @@ impl FnLiftState {
                             other
                         ),
                     },
-                    (_, IrTy::I64) => self.materialize_edge64(&hints.layout, sv)?,
+                    (_, IrTy::I64) => self.materialize_data64(&hints.layout, sv)?,
                     (_, IrTy::I32) => self.materialize32(&hints.layout, sv)?,
                     (_, IrTy::V128) => match sv {
                         SymVal::Ssa(id, IrTy::V128) => id,

@@ -1446,7 +1446,7 @@ private theorem liftFnStrInst_delta {lay : FrameLayout} {st st' : FnLiftState}
         | none =>
           rw [hres] at h; dsimp only at h
           exact bind_materializeEntrySp hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
-            bind_readReg64 hvalid h h1 fun _ _ h2 h => some_ext h (fnDelta_cons _ h2)
+            bind_readReg64OrUndef hvalid h h1 fun _ _ h2 h => some_ext h (fnDelta_cons _ h2)
         | some slotId =>
           rw [hres] at h; dsimp only at h
           exact bind_readRegSymForSlot64 (lay := lay) h (revOpsExt_refl st) fun _ _ h1 h => setLoc_ext h h1
@@ -1460,7 +1460,7 @@ private theorem liftFnStrInst_delta {lay : FrameLayout} {st st' : FnLiftState}
         | none =>
           rw [hres] at h; dsimp only at h
           exact bind_materializeEntrySp hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
-            bind_readReg64 hvalid h h1 fun _ _ h2 h => some_ext h (fnDelta_cons _ h2)
+            bind_readReg64OrUndef hvalid h h1 fun _ _ h2 h => some_ext h (fnDelta_cons _ h2)
         | some slotId =>
           rw [hres] at h; dsimp only at h
           exact bind_readRegSymForSlot64 (lay := lay) h (revOpsExt_refl st) fun _ _ h1 h => setLoc_ext h h1

@@ -1331,7 +1331,7 @@ fn compute_fn_hints_once(
                         changed = true;
                     }
                     Some(prev) => {
-                        if prev.join_with(&st, &layout)? {
+                        if prev.join_with(&st)? {
                             changed = true;
                         }
                     }

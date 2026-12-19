@@ -2693,14 +2693,14 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
   have hmatE : ∀ st off, materializeEntrySp lay' st off = materializeEntrySp lay st off := fun _ _ => rfl
   have hmat64 : ∀ st sv, materialize64 lay' st sv = materialize64 lay st sv := by
     intro st sv; cases sv <;> rfl
-  have hmatEdge : ∀ st sv, materializeEdge64 lay' st sv = materializeEdge64 lay st sv := by
-    intro st sv; cases sv <;> simp only [materializeEdge64, materializeStackValue, hmat64, hmatE, hasz]
+  have hmatData : ∀ st sv, materializeData64 lay' st sv = materializeData64 lay st sv := by
+    intro st sv; cases sv <;> simp only [materializeData64, materializeStackValue, hmat64, hmatE, hasz]
   have hmat32 : ∀ st sv, materialize32 lay' st sv = materialize32 lay st sv := by
     intro st sv; cases sv <;> simp [materialize32, materializeStackValue, hmatE, hasz]
   have hr64 : ∀ st r, FnLiftState.readReg64 lay' st r = FnLiftState.readReg64 lay st r := by
     intro st r; cases r <;> simp [FnLiftState.readReg64, hmat64, hmatE]
   have hr64u : ∀ st r, FnLiftState.readReg64OrUndef lay' st r = FnLiftState.readReg64OrUndef lay st r := by
-    intro st r; cases r <;> simp [FnLiftState.readReg64OrUndef, hmat64, hmatE]
+    intro st r; cases r <;> simp [FnLiftState.readReg64OrUndef, hmatData]
   have hr32 : ∀ st r, FnLiftState.readReg32 lay' st r = FnLiftState.readReg32 lay st r := by
     intro st r; cases r <;> simp [FnLiftState.readReg32, hmat32]
   have hr32u : ∀ st r, FnLiftState.readReg32OrUndef lay' st r = FnLiftState.readReg32OrUndef lay st r := by
@@ -2773,7 +2773,7 @@ theorem checkFnDecompiledGotAt_withMaxCalleeStack
     | nil => rfl
     | cons p rest ih =>
       rcases p with ⟨loc, ty⟩
-      cases loc <;> simp only [liftReadLocList, hmatEdge, hmat32, ih]
+      cases loc <;> simp only [liftReadLocList, hmatData, hmat32, ih]
   have hrets : ∀ st rs, liftFnReadRetRegs lay' st rs = liftFnReadRetRegs lay st rs := by
     intro st rs; induction rs generalizing st with
     | nil => rfl

@@ -559,7 +559,7 @@ end
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       some (st.pushOp .undef64)
 
-/-- An integer stack value for a block parameter or a low-word read. Prefer the
+/-- An integer stack value for a data operand or a low-word read. Prefer the
     corresponding alloca if present. The fallback grants no memory ownership. -/
 @[expose] def materializeStackValue (lay : FrameLayout) (st : FnLiftState) (off : Int) :
     Nat × FnLiftState :=
@@ -567,9 +567,9 @@ end
   | some result => result
   | none => st.emit0 (.entrySp64 lay.allocaSizes.length off)
 
-/-- A join can lose the symbolic stack offset. Pass the entire register or slot to
-    the successor, even when its first use there only reads the low word. -/
-@[expose] def materializeEdge64 (lay : FrameLayout) (st : FnLiftState) (sv : SymVal) :
+/-- Materialize a full register or slot as data for a block argument, store or call.
+    A stack address used as data need not point into an escaped alloca. -/
+@[expose] def materializeData64 (lay : FrameLayout) (st : FnLiftState) (sv : SymVal) :
     Option (Nat × FnLiftState) :=
   match sv with
   | .entrySp off => some (materializeStackValue lay st off)
@@ -607,11 +607,11 @@ end
     Option (Nat × FnLiftState) :=
   match r with
   | .xzr => some (st.emit0 (.const64 0#64))
-  | .sp => materializeEntrySp lay st st.spOff
+  | .sp => materializeData64 lay st (.entrySp st.spOff)
   | .gpr idx =>
       if decide (idx.toNat < 31) then
         match st.gpr.get idx.toNat with
-        | some sv => materialize64 lay st sv
+        | some sv => materializeData64 lay st sv
         | none => some (st.pushOp .undef64)
       else none
 

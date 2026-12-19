@@ -398,7 +398,7 @@ impl FnLiftState {
                 return self.set_loc(Loc::Slot(slot_id), Some(sv));
             }
             let addr_id = self.materialize_entry_sp(lay, new_off)?;
-            let val_id = self.read_reg64(lay, rt)?;
+            let val_id = self.read_reg64_or_undef(lay, rt)?;
             let d_addr = to_db(self.next_id, addr_id);
             let d_val = to_db(self.next_id, val_id);
             self.push_effect(Op::Store {
@@ -420,7 +420,7 @@ impl FnLiftState {
                 return self.set_loc(Loc::Slot(slot_id), Some(sv));
             }
             let addr_id = self.materialize_entry_sp(lay, self.sp_off)?;
-            let val_id = self.read_reg64(lay, rt)?;
+            let val_id = self.read_reg64_or_undef(lay, rt)?;
             let d_addr = to_db(self.next_id, addr_id);
             let d_val = to_db(self.next_id, val_id);
             self.push_effect(Op::Store {

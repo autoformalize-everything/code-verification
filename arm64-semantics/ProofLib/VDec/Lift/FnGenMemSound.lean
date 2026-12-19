@@ -421,7 +421,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
     (hhi : st.spOff + imm.toInt ≤ 0)
     (hal : (st.spOff + imm.toInt) % 16 = 0)
     (hmat : materializeEntrySp lay st eaOff = some (addrId, st1))
-    (hval : st1.readReg64 lay rt = some (valId, st2))
+    (hval : st1.readReg64OrUndef lay rt = some (valId, st2))
     (hrev : ({ (st2.pushEffect (.store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)))
               with spOff := st.spOff + imm.toInt } : FnLiftState).revOps = delta ++ st.revOps)
     (hrel : FnStateRel pl lay rb0 st env rb atomBase)
@@ -441,7 +441,7 @@ theorem liftFnInst_alloca_str_spWb_sound {onExit : ProcessOutcome → Prop} {pl 
   let newOff : Int := st.spOff + imm.toInt
   let st' : FnLiftState := { st2.pushEffect storeOp with spOff := newOff }
   have prA := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hmat
-  have prV := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval
+  have prV := fnReadReg64OrUndef_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hval
   have prAV := prA.bind prV
   have hdeq : delta = [storeOp] ++ prAV.delta :=
     List.append_cancel_right (hrev.symm.trans (by dsimp only [FnLiftState.pushEffect]; rw [prAV.revOps_eq]; rfl))

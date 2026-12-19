@@ -2449,7 +2449,7 @@ theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                 | none => simp [hmat] at hlift
                 | some p1 =>
                   rcases p1 with ⟨addrId, st1⟩; simp only [hmat] at hlift
-                  cases hval : st1.readReg64 lay rt with
+                  cases hval : st1.readReg64OrUndef lay rt with
                   | none => simp [hval] at hlift
                   | some p2 =>
                     rcases p2 with ⟨valId, st2⟩; simp only [hval, Option.some.injEq] at hlift; subst hlift
@@ -2486,7 +2486,7 @@ theorem liftFnInst_sound_sp_on {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                 | none => simp [hmat] at hlift
                 | some p1 =>
                   rcases p1 with ⟨addrId, st1⟩; simp only [hmat] at hlift
-                  cases hval : st1.readReg64 lay rt with
+                  cases hval : st1.readReg64OrUndef lay rt with
                   | none => simp [hval] at hlift
                   | some p2 =>
                     rcases p2 with ⟨valId, st2⟩; simp only [hval, Option.some.injEq] at hlift; subst hlift

@@ -1480,7 +1480,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
                 st2.setLoc (.slot slotId) (some sv)
             | none => do
                 let (addrId, st1) ← materializeEntrySp lay st newOff
-                let (valId, st2) ← st1.readReg64 lay rt
+                let (valId, st2) ← st1.readReg64OrUndef lay rt
                 let st3 := st2.pushEffect (.store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))
                 some { st3 with spOff := newOff }
         | .X64, .PostIndex .sp imm => do
@@ -1493,7 +1493,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
                 st2.setLoc (.slot slotId) (some sv)
             | none => do
                 let (addrId, st1) ← materializeEntrySp lay st st.spOff
-                let (valId, st2) ← st1.readReg64 lay rt
+                let (valId, st2) ← st1.readReg64OrUndef lay rt
                 let st3 := st2.pushEffect (.store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId))
                 some { st3 with spOff := newOff }
         | .W32, .Offset rn imm | .W32, .UnscaledOffset rn imm =>
@@ -2220,12 +2220,12 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             | .slot _, .i64 =>
                 match sv with
                 | .ssa _ .i32 => none
-                | _ => materializeEdge64 lay st sv
+                | _ => materializeData64 lay st sv
             | .slot _, .i32 =>
                 match sv with
                 | .ssa id .i32 => some (id, st)
                 | _ => none
-            | _, .i64 => materializeEdge64 lay st sv
+            | _, .i64 => materializeData64 lay st sv
             | _, .i32 => materialize32 lay st sv
             | _, .v128 => match sv with | .ssa id .v128 => some (id, st) | _ => none
             | _, _ => none

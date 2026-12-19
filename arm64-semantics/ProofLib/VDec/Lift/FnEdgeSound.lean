@@ -29,30 +29,10 @@ open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 3. Pure Runs for Return Registers & Edge Locations -/
 
-private noncomputable def materializeEdge64_run {pl : LinkPlacement} {lay : FrameLayout}
-    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState}
-    {sv : SymVal} {v : BitVec 64} {id : Nat}
-    (hvalid : lay.checkValid = true)
-    (h : materializeEdge64 lay st sv = some (id, st'))
-    (hden : ∀ (atomBase : BitVec 64) env, FnStateRel pl lay rb0 st env rb atomBase →
-      symValWf st.nextId sv ∧ symValDenotes64 pl rb0 env st.nextId sv v atomBase) :
-    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
-      id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i64 v) := by
-  cases sv with
-  | entrySp off =>
-    have pr := materializeStackValue_run (pl := pl) (callees := callees) (rb0 := rb0)
-      (rb := rb) (off := off) (st := st) (id := id) (st' := st') hvalid (Option.some.inj h)
-    exact { pr with
-      run := fun {atomBase} env P rest k hrel hwp => by
-        obtain ⟨_, hv⟩ := hden atomBase env hrel
-        obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
-        exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
-  | _ => exact materialize64_run hvalid (by exact h) hden
-
-private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
+private noncomputable def materializeData64_any_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
     {rb0 : MachineRegs} {atomBase : BitVec 64} {st st' : FnLiftState} {rb : MachineRegs} {sv : SymVal} {id : Nat}
     (hvalid : lay.checkValid = true)
-    (h : materializeEdge64 lay st sv = some (id, st'))
+    (h : materializeData64 lay st sv = some (id, st'))
     (hwf : ∀ env, FnStateRel pl lay rb0 st env rb atomBase → symValWf st.nextId sv) :
     FnPureRunAt pl lay callees rb0 atomBase st st' rb (fun env' =>
       id < st'.nextId ∧
@@ -60,7 +40,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         envGet env' (toDeBruijn st'.nextId id) = .i64 v) := by
   cases sv with
   | symPage _ target addend =>
-    simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+    simp only [materializeData64, materialize64, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     let v0 : BitVec 64 := Arm64.Obj.pageOf (pl.resolveTarget target addend)
     exact {
@@ -75,7 +55,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         dsimp only [symValDenotes64] at hv
         rw [hv, envGet_cons_zero] }
   | gotPage _ target =>
-    simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+    simp only [materializeData64, materialize64, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     let v0 : BitVec 64 := Arm64.Obj.pageOf (pl.gotSlot target)
     exact {
@@ -90,7 +70,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         dsimp only [symValDenotes64] at hv
         rw [hv, envGet_cons_zero] }
   | codeAnchor anchorOff =>
-    simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+    simp only [materializeData64, materialize64, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     let v0 : BitVec 64 := atomBase + BitVec.ofNat 64 anchorOff
     exact {
@@ -105,7 +85,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         dsimp only [symValDenotes64] at hv
         rw [hv, envGet_cons_zero] }
   | codeTarget anchorOff offId shift =>
-    simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+    simp only [materializeData64, materialize64, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact {
       delta := [.undef64], revOps_eq := rfl, nextId_le := Nat.le_succ _,
@@ -125,7 +105,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         have hwEq : w0 = w := by dsimp only [w0]; rw [hwGet]
         rw [hvEq, ← hwEq, envGet_cons_zero] }
   | savedCallee c =>
-    simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+    simp only [materializeData64, materialize64, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact {
       delta := [.undef64], revOps_eq := rfl, nextId_le := Nat.le_succ _,
@@ -139,7 +119,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         dsimp only [symValDenotes64] at hv
         rw [hv, envGet_cons_zero] }
   | savedD c =>
-    simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+    simp only [materializeData64, materialize64, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact {
       delta := [.undef64], revOps_eq := rfl, nextId_le := Nat.le_succ _,
@@ -158,9 +138,9 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
     exact pr.map fun env' ⟨hlt, hget⟩ => ⟨hlt, fun v hv => by rw [hget, hv]⟩
   | ssa sId ty =>
     cases ty with
-    | v128 | flags => simp [materializeEdge64, materialize64] at h
+    | v128 | flags => simp [materializeData64, materialize64] at h
     | i64 =>
-      simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+      simp only [materializeData64, materialize64, Option.some.injEq] at h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
       exact {
         delta := [], revOps_eq := rfl, nextId_le := Nat.le_refl _,
@@ -168,7 +148,7 @@ private noncomputable def materializeEdge64_any_run {pl : LinkPlacement} {lay : 
         run := fun env _ _ _ hrel hwp =>
           ⟨env, hrel, fun _ _ => rfl, ⟨hwf env hrel, fun _ hv => hv⟩, hwp⟩ }
     | i32 =>
-      simp only [materializeEdge64, materialize64, Option.some.injEq] at h
+      simp only [materializeData64, materialize64, Option.some.injEq] at h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
       exact {
         delta := [.pure .zext32to64 [toDeBruijn st.nextId sId]],
@@ -211,7 +191,7 @@ noncomputable def materializeSlot32_run {pl : LinkPlacement} {lay : FrameLayout}
         refine ⟨env, hrel, fun _ _ => rfl, ⟨hrel.slots_wf slotId _ hslot, fun v hv => ?_⟩, hwp⟩
         obtain ⟨w, hget, rfl⟩ := hv
         simpa [BitVec.truncate_eq_setWidth, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)] using hget }
-  have hm : (do let (src, st1) ← materializeEdge64 lay st sv
+  have hm : (do let (src, st1) ← materializeData64 lay st sv
                 some (st1.emit1 .trunc64to32 src)) = some (id, st') := by
     cases sv with
     | ssa i ty =>
@@ -221,13 +201,13 @@ noncomputable def materializeSlot32_run {pl : LinkPlacement} {lay : FrameLayout}
         exact (hpartial (heq ▸ rfl)).elim
       | _ => exact h
     | _ => exact h
-  cases h64 : materializeEdge64 lay st sv with
+  cases h64 : materializeData64 lay st sv with
   | none => simp [h64] at hm
   | some p =>
     rcases p with ⟨src, st1⟩
     simp only [h64, bind, Option.bind, Option.some.injEq] at hm
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hm
-    have pr1 := materializeEdge64_any_run (pl := pl) (callees := callees) (rb0 := rb0)
+    have pr1 := materializeData64_any_run (pl := pl) (callees := callees) (rb0 := rb0)
       (rb := rb) (atomBase := atomBase) hvalid h64 (fun _ hr => hr.slots_wf slotId sv hslot)
     have pr2 := (fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 src).atBase atomBase
     have pr := pr1.bind pr2
@@ -857,7 +837,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
         | i32 | v128 | flags => cases hty_ok
         | i64 =>
           dsimp only at h
-          cases hmat : materializeEdge64 lay st sv with
+          cases hmat : materializeData64 lay st sv with
           | none => simp [hmat] at h
           | some p1 =>
             rcases p1 with ⟨id1, st1⟩; simp only [hmat] at h
@@ -874,7 +854,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
               have hgpr : st.gpr.get idx.toNat = some sv := by
                 unfold FnLiftState.getLoc at hget
                 simpa [decide_eq_true hlt31] using hget
-              have pr1 := (materializeEdge64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb)
+              have pr1 := (materializeData64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb)
                 (v := rb.readReg64 (.gpr idx)) hvalid hmat
                 (fun _ _ hrel => hrel.gpr_ok idx sv hlt31 hgpr)).atBase atomBase
               have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
@@ -939,7 +919,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
           dsimp only at h
           have hnon32 : ∀ id, sv ≠ .ssa id .i32 := by
             intro id heq; subst heq; simp at h
-          have h' : (do let (id1, st1) ← materializeEdge64 lay st sv
+          have h' : (do let (id1, st1) ← materializeData64 lay st sv
                         let (restIds, st2) ← liftReadLocList lay st1 rest stackArgs
                         some (id1 :: restIds, st2)) = some (ids, st') := by
             cases sv with
@@ -948,7 +928,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
               cases sty with
               | i32 => exact (hnon32 id rfl).elim
               | i64 | v128 | flags => exact h
-          cases hmat : materializeEdge64 lay st sv with
+          cases hmat : materializeData64 lay st sv with
           | none => simp [hmat] at h'
           | some p1 =>
             rcases p1 with ⟨id1, st1⟩; simp only [hmat, bind, Option.bind] at h'
@@ -958,7 +938,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
               rcases p2 with ⟨restIds, st2⟩; simp only [hrest, Option.some.injEq] at h'
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj h'
               have hsl : (st.slots[sid]?).join = some sv := hget
-              have pr1 := materializeEdge64_any_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) (atomBase := atomBase) hvalid hmat
+              have pr1 := materializeData64_any_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) (atomBase := atomBase) hvalid hmat
                 (fun _ hrel => hrel.slots_wf sid sv hsl)
               have pr2 := ih (fun p hp => hall64 p (List.mem_cons_of_mem _ hp)) hrest
               refine {

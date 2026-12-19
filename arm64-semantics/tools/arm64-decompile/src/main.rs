@@ -9954,6 +9954,70 @@ entry:
         }
     }
 
+    fn lift_stack_spill_join(store: u32) -> lift::IrFn {
+        let words = [
+            0x9100_03e1, // mov x1, sp
+            0xd100_43ff, // sub sp, sp, #16
+            0xf900_03e1, // str x1, [sp]
+            0x3400_0060, // cbz w0, +12
+            0x1100_0421, // add w1, w1, #1
+            store,       // str x1 or w1, [sp]
+            0xb940_03e0, // ldr w0, [sp]
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let mach = fn_lift::build_fn_mach_cfg(
+            &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+        ).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        assert_eq!(layout.num_slots(), 1);
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+        fn_lift::lift_fn(&mach, &hints).unwrap()
+    }
+
+    #[test]
+    fn low_stack_word_after_full_spill_join() {
+        use lift::{Cond, Op::Pure, ParamTy, PureOp::*, Term};
+        let ir = lift_stack_spill_join(0xf900_03e1);
+        assert!(ir.allocas.is_empty());
+        let [entry, add, join] = &ir.blocks[..] else { panic!("expected three blocks") };
+        assert_eq!(entry.ops, [Pure(Trunc64to32, vec![0]), Pure(EntrySp64(0, 0), vec![])]);
+        assert_eq!(entry.term, Term::CondBr {
+            cond: Cond::EqZero32(1), t_bid: 2, t_args: vec![0], f_bid: 1, f_args: vec![],
+        });
+        assert_eq!(add.ops, [
+            Pure(EntrySp64(0, 0), vec![]), Pure(Trunc64to32, vec![0]),
+            Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]), Pure(Zext32to64, vec![0]),
+        ]);
+        assert_eq!(add.term, Term::Jump { target: 2, args: vec![0] });
+        assert_eq!(join.params, [ParamTy::I64]);
+        assert_eq!(join.ops, [Pure(Trunc64to32, vec![0]), Pure(Zext32to64, vec![0])]);
+    }
+
+    #[test]
+    fn low_stack_word_after_mixed_spill_join() {
+        use decode::MemWidth::{W32, X64};
+        use lift::{Op::*, PureOp::*};
+        let ir = lift_stack_spill_join(0xb900_03e1);
+        assert_eq!(ir.allocas, [8]);
+        let [entry, add, join] = &ir.blocks[..] else { panic!("expected three blocks") };
+        assert_eq!(entry.ops, [
+            Pure(AllocaAddr(0, 0), vec![]), Pure(EntrySp64(1, 0), vec![]),
+            Store { width: X64, addr: 1, val: 0 }, Pure(Trunc64to32, vec![2]),
+        ]);
+        assert_eq!(add.ops, [
+            Pure(EntrySp64(1, 0), vec![]), Pure(Trunc64to32, vec![0]),
+            Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]), Pure(AllocaAddr(0, 0), vec![]),
+            Store { width: W32, addr: 0, val: 1 },
+        ]);
+        assert!(join.params.is_empty());
+        assert_eq!(join.ops, [
+            Pure(AllocaAddr(0, 0), vec![]),
+            Load { width: W32, signed: false, out64: false, addr: 0 },
+            Pure(Zext32to64, vec![0]),
+        ]);
+    }
+
     #[test]
     fn low_stack_word_after_join_with_computed_word() {
         use lift::{Cond, Op::Pure, ParamTy, PureOp::*, Term};
