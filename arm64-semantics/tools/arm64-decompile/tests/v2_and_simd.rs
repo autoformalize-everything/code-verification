@@ -167,6 +167,11 @@ fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
     let mut tail = branches.to_vec();
     tail.push(0x1400_0000); // b variadic_log
     let tail = fmt_inline_bytes(&tail);
+    let required = fmt_inline_bytes(&[
+        0x3400_0040, // cbz w0, call
+        0x9e67_0000, // fmov d0, x0
+        0x1400_0000, // call: b opaque_call
+    ]);
     let forward = fmt_inline_bytes(&[
         0xa9bf_7bfd, 0x3400_0080, 0x1e62_0000,
         0x9400_0000, // bl variadic_log with the computed D0
@@ -198,6 +203,10 @@ fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
 @[expose] def tailAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := tailAtomId, debugName := ".text.tail", bytes := [{tail}],
     relocs := [{{ offset := 20, kind := .jump26, target := .sym "variadic_log" false, addend := 0 }}]
+  }}
+@[expose] def requiredAtom : AtomSep.ObjLink.CodeAtom :=
+  {{ id := requiredAtomId, debugName := ".text.required", bytes := [{required}],
+    relocs := [{{ offset := 8, kind := .jump26, target := .sym "opaque_call" false, addend := 0 }}]
   }}
 @[expose] def forwardedAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := forwardedAtomId, debugName := ".text.forwarded", bytes := [{forward}],
@@ -282,6 +291,30 @@ end VariadicAtoms
     assert_eq!(forwarded.matches(".call 0 [0]").count(), 1, "{forwarded}");
     assert!(forwarded.contains(".pure .fmov64FromD [0]"), "{forwarded}");
     assert!(forwarded.contains(".call 0 [1]"), "{forwarded}");
+
+    // Exercise inspection and emission with only a callee override so the caller
+    // signature and its forwarding edge must both be inferred.
+    let required_args = [
+        "--v2", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(),
+        "--atom", "required", "--call-sig", "opaque_call:1:0:1:0",
+    ];
+    let inspect = Command::new(bin_exe()).args(required_args).arg("--inspect").output().unwrap();
+    assert!(inspect.status.success(), "{}", String::from_utf8_lossy(&inspect.stderr));
+    let inspect = String::from_utf8(inspect.stdout).unwrap();
+    assert!(inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#), "{inspect}");
+    let required_path = tmp.path().join("required.lean");
+    let output = Command::new(bin_exe())
+        .args(required_args)
+        .arg("--out")
+        .arg(&required_path)
+        .output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let required = fs::read_to_string(required_path).unwrap();
+    assert!(required.contains("params := [.i64, .v128]"), "{required}");
+    assert!(!required.contains(".undef64"), "{required}");
+    assert!(required.contains("term := .condBr (.eqZero32 0) 2 [2, 1] 1 [2]"), "{required}");
+    assert!(required.contains("term := .jump 2 [1, 0]"), "{required}");
+    assert!(required.contains("term := .tailCall 0 [1, 0]"), "{required}");
 }
 
 #[test]

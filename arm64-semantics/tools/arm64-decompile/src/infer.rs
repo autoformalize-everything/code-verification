@@ -2288,8 +2288,9 @@ fn infer_entry_vargs_static(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
+    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> Vec<u8> {
-    let entry_live = fn_lift::infer_simd_entry_live(cfg, succs, ret_vregs);
+    let entry_live = fn_lift::infer_simd_entry_live(cfg, succs, ret_vregs, required_calls);
     let max_v = (0..8)
         .filter(|&i| entry_live[i])
         .map(|i| i + 1)
@@ -3657,8 +3658,11 @@ fn infer_fn_abi_inner(
     for cs in explicit_call_sigs {
         explicit_call_map.insert(cs.target.clone(), (cs.arg_count, cs.ret_count));
     }
-    let override_returning: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
-    for t in &override_returning {
+    let explicit_targets: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
+    // When the caller ABI must be inferred, a declared callee operand is a real
+    // read. A supplied caller ABI can describe a sparse variadic signature.
+    let required_fp_calls = explicit_args.is_none().then_some(&explicit_targets);
+    for t in &explicit_targets {
         extra_noreturn.remove(t);
     }
     extra_noreturn.extend(user_noreturn);
@@ -3720,7 +3724,7 @@ fn infer_fn_abi_inner(
         &probe_indirect,
         max_block_insns,
         &extra_noreturn,
-        &override_returning,
+        &explicit_targets,
         rodata,
         Some(&probe_self_sig),
         entry_off,
@@ -3729,7 +3733,7 @@ fn infer_fn_abi_inner(
     let probe_succs = fn_lift::build_succs(&probe_cfg)?;
     let site_inf = infer_caller_site_sigs(&probe_cfg, &probe_succs, known_ret_count);
     let mut probe_entry_v_valid =
-        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[]);
+        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[], required_fp_calls);
     if let Some(cli_vargs) = &explicit_vargs {
         for &v in cli_vargs {
             if (v as usize) < 8 {
@@ -4200,7 +4204,7 @@ fn infer_fn_abi_inner(
         &final_indirect,
         max_block_insns,
         &extra_noreturn,
-        &override_returning,
+        &explicit_targets,
         rodata,
         resolved_self_sig.as_ref().or(Some(&probe_self_sig)),
         entry_off,
@@ -4260,7 +4264,7 @@ fn infer_fn_abi_inner(
             &final_indirect,
             max_block_insns,
             &extra_noreturn,
-            &override_returning,
+            &explicit_targets,
             rodata,
             updated_self_sig.as_ref().or(Some(&probe_self_sig)),
             entry_off,
@@ -4299,7 +4303,7 @@ fn infer_fn_abi_inner(
             &final_indirect,
             max_block_insns,
             &extra_noreturn,
-            &override_returning,
+            &explicit_targets,
             rodata,
             updated_self_sig.as_ref().or(Some(&probe_self_sig)),
             entry_off,
@@ -4469,7 +4473,7 @@ fn infer_fn_abi_inner(
     let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
         cli_vargs
     } else {
-        infer_entry_vargs_static(&cfg, &succs, &ret_vregs)
+        infer_entry_vargs_static(&cfg, &succs, &ret_vregs, required_fp_calls)
     };
     let self_varg_count = entry_vargs
         .iter()
@@ -4530,7 +4534,7 @@ fn infer_fn_abi_inner(
         inferred_blr,
         inferred_tail_br,
         extra_noreturn,
-        override_returning,
+        override_returning: explicit_targets,
         matched_dwarf,
         matched_oracle,
         varargs_fixed_args,

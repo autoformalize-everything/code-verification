@@ -896,6 +896,7 @@ fn compute_live_in_vbytes(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
+    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> Vec<[u16; 32]> {
     let call_prep = compute_simd_call_prep(cfg, succs, 0);
     let mut target_vargs = BTreeMap::new();
@@ -937,26 +938,24 @@ fn compute_live_in_vbytes(
             for mi in block.insts.iter().chain(&block.term).rev() {
                 off -= mi.byte_len();
                 let eff = simd_vreg_effects(mi);
-                let optional = if matches!(
-                    mi.reloc,
-                    RelocExpect::Call26 { .. }
-                        | RelocExpect::Call26Sret { .. }
-                        | RelocExpect::Jump26 { .. }
-                        | RelocExpect::Jump26Sret { .. }
-                ) {
-                    call_prep.get(&off).map_or(0, |prep| {
-                        let count = external_call_id(&mi.reloc)
-                            .and_then(|id| target_vargs.get(&id))
-                            .copied()
-                            .unwrap_or(0);
-                        // An external target's shared signature can include arguments that
-                        // are prepared only at other sites. Such a read alone cannot establish
-                        // that the caller forwards an entry register to this site.
-                        let other_site = ((1u16 << count) - 1) as u8 & !prep.available;
-                        prep.conditional | other_site
-                    })
-                } else {
-                    0
+                let optional = match &mi.reloc {
+                    RelocExpect::Call26 { sym_id, .. }
+                    | RelocExpect::Call26Sret { sym_id, .. }
+                    | RelocExpect::Jump26 { sym_id, .. }
+                    | RelocExpect::Jump26Sret { sym_id, .. }
+                        if !required_calls
+                            .is_some_and(|targets| targets.contains(&cfg.sym_sigs[*sym_id].target)) =>
+                    {
+                        call_prep.get(&off).map_or(0, |prep| {
+                            let count = target_vargs.get(sym_id).copied().unwrap_or(0);
+                            // An external target's shared signature can include arguments that
+                            // are prepared only at other sites. Such a read alone cannot establish
+                            // that the caller forwards an entry register to this site.
+                            let other_site = ((1u16 << count) - 1) as u8 & !prep.available;
+                            prep.conditional | other_site
+                        })
+                    }
+                    _ => 0,
                 };
                 if eff.is_call {
                     for (v, bytes) in cur.iter_mut().enumerate() {
@@ -1004,8 +1003,10 @@ pub(crate) fn infer_simd_entry_live(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
+    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> [bool; 8] {
-    simd_entry_live(cfg, &compute_live_in_vbytes(cfg, succs, ret_vregs)[cfg.entry])
+    let live_in = compute_live_in_vbytes(cfg, succs, ret_vregs, required_calls);
+    simd_entry_live(cfg, &live_in[cfg.entry])
 }
 
 /// Split blocks immediately before partial-lane SIMD writes (`ins`, `ld1` single, `fmov v.d[1]`,
@@ -1018,7 +1019,7 @@ pub(super) fn split_undef_vreg_rmw_blocks(cfg: &mut FnMachCfg) {
     let Ok(succs) = build_succs(cfg) else {
         return;
     };
-    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, &[]);
+    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, &[], None);
     let entry_live_vregs: [bool; 32] = std::array::from_fn(|v| {
         v < 8 && cfg.entry < live_in_vbytes.len() && live_in_vbytes[cfg.entry][v] != 0
     });
@@ -1274,7 +1275,7 @@ fn compute_fn_hints_once(
     let n = cfg.blocks.len();
     let succs = build_succs(cfg)?;
     let num_slots = layout.num_slots();
-    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, ret_vregs);
+    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, ret_vregs, None);
     let entry_live_vregs = simd_entry_live(cfg, &live_in_vbytes[cfg.entry]);
 
     // Entry abstract state: x19..x30 = SavedCallee, entry_args = Ssa.
