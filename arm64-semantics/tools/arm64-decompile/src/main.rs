@@ -9863,7 +9863,8 @@ entry:
             let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
             let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
             assert_eq!(ir.blocks[0].ops, [
-                Pure(EntrySp32(0, offset), vec![]),
+                Pure(EntrySp64(0, offset), vec![]),
+                Pure(Trunc64to32, vec![0]),
                 Pure(Const32(1), vec![]),
                 Pure(Add32, vec![1, 0]),
                 Pure(Zext32to64, vec![0]),
@@ -9899,22 +9900,57 @@ entry:
             let hints = fn_lift::compute_fn_hints(&mach, layout, &[], rets).unwrap();
             let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
             let blk = &ir.blocks[0];
-            assert_eq!(blk.ops[0], Pure(EntrySp32(0, -16), vec![]));
+            assert_eq!(blk.ops[0], Pure(EntrySp64(0, -16), vec![]));
+            assert_eq!(blk.ops[1], Pure(Trunc64to32, vec![0]));
             match cond {
                 Some(expected) => {
                     assert!(matches!(&blk.term, Term::CondBr { cond, .. } if *cond == expected));
                     if matches!(expected, Cond::EqZero32(_)) {
-                        assert_eq!(blk.ops.len(), 1);
+                        assert_eq!(blk.ops.len(), 2);
                     } else {
-                        assert_eq!(blk.ops[1..], [Pure(Zext32to64, vec![0])]);
+                        assert_eq!(blk.ops[2..], [Pure(Zext32to64, vec![0])]);
                     }
                 }
                 None => {
-                    assert_eq!(blk.ops[1..], [Pure(Zext32to64, vec![0])]);
+                    assert_eq!(blk.ops[2..], [Pure(Zext32to64, vec![0])]);
                     assert!(matches!(blk.term, Term::Ret(_)));
                 }
             }
         }
+    }
+
+    #[test]
+    fn low_stack_word_after_join_with_computed_word() {
+        use lift::{Cond, Op::Pure, ParamTy, PureOp::*, Term};
+        let words = [
+            0x9100_03e1, // mov x1, sp
+            0x3400_0040, // cbz w0, +8
+            0x1100_0421, // add w1, w1, #1
+            0x4b00_0020, // sub w0, w1, w0
+            0xd65f_03c0, // ret
+        ];
+        let mach = fn_lift::build_fn_mach_cfg(
+            &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+        ).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        assert!(layout.alloca_sizes().is_empty());
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        let [entry, add, join] = &ir.blocks[..] else { panic!("expected three blocks") };
+        assert_eq!(entry.ops, [Pure(Trunc64to32, vec![0]), Pure(EntrySp64(0, 0), vec![])]);
+        assert_eq!(entry.term, Term::CondBr {
+            cond: Cond::EqZero32(1), t_bid: 2, t_args: vec![0, 2], f_bid: 1, f_args: vec![2],
+        });
+        assert_eq!(add.ops, [
+            Pure(EntrySp64(0, 0), vec![]), Pure(Trunc64to32, vec![0]),
+            Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]), Pure(Zext32to64, vec![0]),
+        ]);
+        assert_eq!(add.term, Term::Jump { target: 2, args: vec![0, 5] });
+        assert_eq!(join.params, [ParamTy::I64, ParamTy::I64]);
+        assert_eq!(join.ops, [
+            Pure(Trunc64to32, vec![1]), Pure(Trunc64to32, vec![1]),
+            Pure(Sub32, vec![1, 0]), Pure(Zext32to64, vec![0]),
+        ]);
     }
 
     #[test]
@@ -9925,9 +9961,9 @@ entry:
             (0x4e01_0c20, 1, 1, vec![0]),     // dup v0.16b, w1
             (0x0e02_0c20, 2, 1, vec![0]),     // dup v0.4h, w1
             (0x4e04_0c20, 4, 1, vec![0]),     // dup v0.4s, w1
-            (0x4e1f_1c20, 31, 3, vec![0, 2]), // ins v0.b[15], w1
-            (0x4e1e_1c20, 30, 3, vec![0, 2]), // ins v0.h[7], w1
-            (0x4e1c_1c20, 28, 3, vec![0, 2]), // ins v0.s[3], w1
+            (0x4e1f_1c20, 31, 3, vec![0, 3]), // ins v0.b[15], w1
+            (0x4e1e_1c20, 30, 3, vec![0, 3]), // ins v0.h[7], w1
+            (0x4e1c_1c20, 28, 3, vec![0, 3]), // ins v0.s[3], w1
         ] {
             let words = [0x9100_03e1, word, 0xd65f_03c0];
             let mut mach = fn_lift::build_fn_mach_cfg(
@@ -9942,7 +9978,8 @@ entry:
             let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
             // V2 can split before a partial vector write to carry the destination in.
             assert_eq!(ir.blocks.last().unwrap().ops, [
-                Pure(EntrySp32(0, 0), vec![]),
+                Pure(EntrySp64(0, 0), vec![]),
+                Pure(Trunc64to32, vec![0]),
                 Pure(Zext32to64, vec![0]),
                 Pure(SimdInsDup { q: word & (1 << 30) != 0, op: false, imm5, imm4 }, args),
             ]);
@@ -9968,7 +10005,8 @@ entry:
             let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
             let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
             let mut expected = vec![
-                Pure(EntrySp32(0, 0), vec![]),
+                Pure(EntrySp64(0, 0), vec![]),
+                Pure(Trunc64to32, vec![0]),
                 Pure(Zext32to64, vec![0]),
                 Pure(ext_op, vec![0]),
             ];

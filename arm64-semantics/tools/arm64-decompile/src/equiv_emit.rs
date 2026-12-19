@@ -61,7 +61,7 @@ pub fn check_pure_eligibility(ir: &IrFn) -> PureEligibility {
         for op in &blk.ops {
             match op {
                 Op::Pure(PureOp::SymAddr(_, _), _) => uses_sym = true,
-                Op::Pure(PureOp::AllocaAddr(_, _) | PureOp::EntrySp32(_, _), _) => {
+                Op::Pure(PureOp::AllocaAddr(_, _) | PureOp::EntrySp64(_, _), _) => {
                     has_call_or_undef_or_atomic = true;
                 }
                 Op::Pure(_, _) => {}

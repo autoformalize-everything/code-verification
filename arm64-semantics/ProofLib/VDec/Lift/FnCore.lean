@@ -19,7 +19,7 @@ import ProofLib.Sep.Tactics
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Contents**:
   - `allocaBaseOf`: maps real allocas to their frame addresses and supplies entry SP for
-    low-word stack reads.
+    low-word stack reads and block arguments.
   - `framePrivateOwn`, `framePartition_split`, `framePartition_remerge`: proves once and for all
     that a valid `FrameLayout` partitions `ptsToUninit (sp0 - frameSize) frameSize` into
     IR-visible `allocasUninit` and private `framePrivateOwn` (slots + pads), and remerges them
@@ -252,7 +252,7 @@ theorem SimdCalleePreservedMask.setDSaved_writeVReg {mask : BitVec 8} {rb0 rb : 
 /-! ## 2. Frame Partition & `allocaBaseOf` -/
 
 /-- Concrete address environment. Real allocas map to their frame addresses.
-    An index beyond the allocas provides the entry SP for integer low-word reads. -/
+    An index beyond the allocas provides the entry SP for integer stack values. -/
 @[expose] def allocaBaseOf (lay : FrameLayout) (sp0 : BitVec 64) (id : AllocaId) : BitVec 64 :=
   match FrameLayout.allocaOffAux id lay.regions with
   | some off => (sp0 - BitVec.ofNat 64 lay.frameSize) + BitVec.ofNat 64 off

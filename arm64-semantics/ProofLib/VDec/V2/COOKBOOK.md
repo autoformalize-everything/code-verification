@@ -311,12 +311,13 @@ Frame inference keeps private saves of `d8..d15` separate from spills after an F
 For a direct variadic callee, use the largest FP/SIMD prefix across call sites.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments.
 
-For a low-word stack calculation such as `add w0, wsp, #1`, V2 truncates an existing
-alloca address or emits `.entrySp32 fn.allocas.length off`, where `off` is measured
-from entry SP. For the latter form, the address environment supplies the concrete
-entry SP at `allocaBase fn.allocas.length`. This index carries no stack ownership.
-The same forms apply to a stack address held in a GPR. A later read of X0 uses
-`.zext32to64` on the 32-bit sum. In `mov x1, sp; dup v0.4s, w1`, the
+For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
+to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
+is measured from entry SP. The address environment supplies the concrete entry SP
+at `allocaBase fn.allocas.length`. This index carries no stack ownership.
+The same forms apply to a stack address held in a GPR. If one branch keeps the
+address in X0 and another writes W0, the join takes an `.i64` argument. The first
+edge passes the full address and the second uses `.zext32to64` on the word. In `mov x1, sp; dup v0.4s, w1`, the
 `.simdInsDup` operation consumes a zero-extended stack word when no full-width
 address is available. The same rule applies to W-source `INS` and byte or
 halfword extensions such as `add x0, x0, w1, sxtb`.

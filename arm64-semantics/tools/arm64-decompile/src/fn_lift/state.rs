@@ -268,15 +268,27 @@ impl FnLiftState {
         }
     }
 
+    // A stack value can cross a block boundary or supply a word operand
+    // even when the address does not refer to an escaped alloca.
+    fn materialize_stack_value(&mut self, lay: &FrameLayout, off: i64) -> usize {
+        self.materialize_entry_sp(lay, off)
+            .unwrap_or_else(|_| self.emit0(PureOp::EntrySp64(lay.alloca_sizes().len(), off)))
+    }
+
+    pub(super) fn materialize_edge64(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
+        match sv {
+            SymVal::EntrySp(off) => Ok(self.materialize_stack_value(lay, off)),
+            other => self.materialize64(lay, other),
+        }
+    }
+
     pub(super) fn materialize32(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
         match sv {
             SymVal::Ssa(id, IrTy::I32) => Ok(id),
             SymVal::Ssa(id, IrTy::I64) => Ok(self.emit1(PureOp::Trunc64to32, id)),
             SymVal::EntrySp(off) => {
-                match self.materialize_entry_sp(lay, off) {
-                    Ok(id64) => Ok(self.emit1(PureOp::Trunc64to32, id64)),
-                    Err(_) => Ok(self.emit0(PureOp::EntrySp32(lay.alloca_sizes().len(), off))),
-                }
+                let id64 = self.materialize_stack_value(lay, off);
+                Ok(self.emit1(PureOp::Trunc64to32, id64))
             }
             SymVal::SavedCallee(_)
             | SymVal::SavedD(_)

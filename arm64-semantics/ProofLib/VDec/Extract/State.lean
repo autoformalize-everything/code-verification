@@ -681,7 +681,7 @@ variable [FpSemantics]
     List Op → List Val → List RWRegion → Option (List Val × List RWRegion)
   | [], env, rw => some (env, rw)
   | .pure (.allocaAddr _ _) _ :: _, _, _ => none
-  | .pure (.entrySp32 _ _) _ :: _, _, _ => none
+  | .pure (.entrySp64 _ _) _ :: _, _, _ => none
   | .pure op args :: rest, env, rw =>
       evalStateOps symAddr ro rest
         (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw
@@ -833,7 +833,7 @@ end
     `store`, or `storePair64`. -/
 @[expose] def isStateOp : Op → Bool
   | .pure (.allocaAddr _ _) _ => false
-  | .pure (.entrySp32 _ _) _ => false
+  | .pure (.entrySp64 _ _) _ => false
   | .pure _ _ => true
   | .load _ _ _ _ => true
   | .loadPair64 _ => true
@@ -911,7 +911,7 @@ theorem evalStateOps_pure_step {symAddr : SymId → BitVec 64} {ro : List ReadRe
       evalStateOps symAddr ro rest
         (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw := by
   cases op with
-  | allocaAddr _ _ | entrySp32 _ _ => simp [isStateOp] at hna
+  | allocaAddr _ _ | entrySp64 _ _ => simp [isStateOp] at hna
   | _ => rfl
 
 /-- One-step scalar-load equation for `evalStateOps` (`O(1)` in the kernel). -/

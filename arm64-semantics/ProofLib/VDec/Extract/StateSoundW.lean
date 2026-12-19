@@ -849,7 +849,7 @@ theorem evalStateOps_soundW [FpSemantics] {W : VDecWorld} {callees : CalleeEnvW 
       cases op with
       | pure p args =>
           cases p with
-          | allocaAddr _ _ | entrySp32 _ _ => simp [evalStateOps] at heval
+          | allocaAddr _ _ | entrySp64 _ _ => simp [evalStateOps] at heval
           | _ =>
               simp only [evalStateOps] at heval
               apply wpOpsW_step

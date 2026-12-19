@@ -603,7 +603,7 @@ pub(crate) fn emit_pure_op(op: &PureOp, args: &[usize], env: &[(String, ParamTy)
         PureOp::AllocaAddr(_, _) => {
             bail!("--emit-pure: unexpected AllocaAddr")
         }
-        PureOp::EntrySp32(_, _) => bail!("extraction requires an entry stack pointer"),
+        PureOp::EntrySp64(_, _) => bail!("extraction requires an entry stack pointer"),
 
         // 64-bit integer ALU
         PureOp::Add64 => {

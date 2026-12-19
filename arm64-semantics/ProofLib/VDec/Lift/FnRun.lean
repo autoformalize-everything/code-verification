@@ -551,6 +551,27 @@ noncomputable def materialize64_run {pl : LinkPlacement} {lay : FrameLayout} {ca
             ⟨Nat.lt_succ_self _, envGet_cons_zero _ env st.nextId⟩,
             hwp'⟩ }
 
+noncomputable def materializeStackValue_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 rb : MachineRegs} {st st' : FnLiftState} {off : Int} {id : Nat}
+    (hvalid : lay.checkValid = true)
+    (h : materializeStackValue lay st off = (id, st')) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      id < st'.nextId ∧
+      envGet env' (toDeBruijn st'.nextId id) = .i64 (rb0.sp + BitVec.ofInt 64 off)) := by
+  unfold materializeStackValue at h
+  cases hm : materializeEntrySp lay st off with
+  | some result =>
+    simp only [hm] at h
+    exact materializeEntrySp_run hvalid (h ▸ hm)
+  | none =>
+    simp only [hm] at h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+    exact (fnEmit0_run (pl := pl) lay callees rb0 st rb
+      (.entrySp64 lay.allocaSizes.length off)).map fun _ ⟨hlt, hget⟩ =>
+        ⟨hlt, by
+          simpa only [FnLiftState.emit0, FnLiftState.pushOp, evalPureOp,
+            allocaBaseOf_entrySp _ hvalid] using hget⟩
+
 private theorem trunc32_zext64 (w : BitVec 32) : (w.zeroExtend 64).truncate 32 = w := by
   apply BitVec.eq_of_toNat_eq
   simp
@@ -565,37 +586,25 @@ noncomputable def materialize32_run {pl : LinkPlacement} {lay : FrameLayout} {ca
       id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i32 (v.truncate 32)) := by
   cases sv with
   | entrySp off =>
-    unfold materialize32 at h
-    have pr : FnPureRun pl lay callees rb0 st st' rb (fun env' =>
-        id < st'.nextId ∧
-        envGet env' (toDeBruijn st'.nextId id) =
-          .i32 ((rb0.sp + BitVec.ofInt 64 off).truncate 32)) := by
-      cases hm : materializeEntrySp lay st off with
-      | none =>
-        simp only [hm, Option.some.injEq] at h
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-        exact (fnEmit0_run (pl := pl) lay callees rb0 st rb
-          (.entrySp32 lay.allocaSizes.length off)).map fun _ ⟨hlt, hget⟩ =>
-            ⟨hlt, by
-              simpa only [FnLiftState.emit0, FnLiftState.pushOp, evalPureOp,
-                allocaBaseOf_entrySp _ hvalid] using hget⟩
-      | some p =>
-        rcases p with ⟨id64, st1⟩
-        simp only [hm, Option.some.injEq] at h
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-        have pr1 := materializeEntrySp_run (pl := pl) (callees := callees) (rb0 := rb0)
-          (rb := rb) hvalid hm
-        have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 id64
-        exact (pr1.bind pr2).map fun _ ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩ => ⟨h2, by
-          simpa only [FnLiftState.emit1, FnLiftState.pushOp, evalPureOp, Val.as64] using
-            hv2 _ (fun _ => (hp id64 h1).trans hv1) h1⟩
+    generalize hm : materializeStackValue lay st off = result
+    rcases result with ⟨id64, st1⟩
+    simp only [materialize32, hm, Option.some.injEq] at h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+    have pr1 := materializeStackValue_run (pl := pl) (callees := callees) (rb0 := rb0)
+      (rb := rb) hvalid hm
+    have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb .trunc64to32 id64
+    have pr := pr1.bind pr2
     exact {
       delta := pr.delta, revOps_eq := pr.revOps_eq, nextId_le := pr.nextId_le,
       spOff_eq := pr.spOff_eq, slots_eq := pr.slots_eq,
       run := fun {atomBase} env P rest k hrel hwp => by
         obtain ⟨_, hv⟩ := hden atomBase env hrel
-        obtain ⟨env', hrel', hpres, ⟨hlt, hget⟩, hk⟩ := pr.run env P rest k hrel hwp
-        exact ⟨env', hrel', hpres, ⟨hlt, hv ▸ hget⟩, hk⟩ }
+        obtain ⟨env', hrel', hpres, ⟨⟨_, ⟨h1, hv1⟩, hp⟩, ⟨h2, hv2⟩⟩, hk⟩ :=
+          pr.run env P rest k hrel hwp
+        refine ⟨env', hrel', hpres, ⟨h2, ?_⟩, hk⟩
+        rw [hv]
+        simpa only [FnLiftState.emit1, FnLiftState.pushOp, evalPureOp, Val.as64] using
+          hv2 _ (fun _ => (hp id64 h1).trans hv1) h1 }
   | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ | codeTarget _ _ _ =>
     simp only [materialize32, Option.some.injEq] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h

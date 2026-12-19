@@ -1479,7 +1479,7 @@ theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
           rw [evalStateOps_pure_step hna] at h
           have hna' : ∀ s o, pop ≠ PureOp.allocaAddr s o := by
             intro s o hc; subst hc; simp [isStateOp] at hna
-          have hs : ∀ n off, pop ≠ PureOp.entrySp32 n off := by
+          have hs : ∀ n off, pop ≠ PureOp.entrySp64 n off := by
             intro n off hc; subst hc; simp [isStateOp] at hna
           rw [evalPureOp_allocaBase_irrel symAddr (fun _ => 0#64) ab pop _ hna' hs] at h
           exact ih h

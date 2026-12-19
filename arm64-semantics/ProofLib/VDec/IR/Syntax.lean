@@ -197,9 +197,9 @@ inductive PureOp where
   | const128 (v : BitVec 128)
   | symAddr (sym : SymId) (addend : Int)
   | allocaAddr (slot : AllocaId) (offset : Int)
-  /-- Low word of the entry stack pointer plus an offset. The address environment stores
+  /-- The entry stack pointer plus an offset. The address environment stores
       entry SP at the first index after the function's real allocas. -/
-  | entrySp32 (numAllocas : Nat) (offset : Int)
+  | entrySp64 (numAllocas : Nat) (offset : Int)
   -- 64-bit integer ALU
   | add64 | sub64 | mul64 | udiv64 | sdiv64
   | and64 | or64 | xor64 | bic64 | orn64 | eon64
@@ -385,8 +385,8 @@ class FpSemantics where
   | .const128 v, _ => .v128 v
   | .symAddr s off, _ => .i64 (symAddr s + BitVec.ofInt 64 off)
   | .allocaAddr slot off, _ => .i64 (allocaBase slot + BitVec.ofInt 64 off)
-  | .entrySp32 numAllocas off, _ =>
-      .i32 ((allocaBase numAllocas + BitVec.ofInt 64 off).truncate 32)
+  | .entrySp64 numAllocas off, _ =>
+      .i64 (allocaBase numAllocas + BitVec.ofInt 64 off)
   -- 64-bit ALU
   | .add64, [a, b] => .i64 (a.as64 + b.as64)
   | .sub64, [a, b] => .i64 (a.as64 - b.as64)

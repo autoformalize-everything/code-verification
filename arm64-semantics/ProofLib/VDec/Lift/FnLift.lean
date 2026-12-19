@@ -20,8 +20,8 @@ public import ProofLib.VDec.IR.FpPure
   - Lifts decoded `FnMachCFG` basic blocks into typed De Bruijn `LowIR` blocks under cutpoint
     `FnHints` and frame layout `FrameLayout`.
   - Direct `[sp|x29, #imm]` accesses resolve against private slots (zero IR ops); escaped
-    stack pointers materialize as `PureOp.allocaAddr`. Low-word reads can also use
-    `PureOp.entrySp32`, which carries no memory ownership.
+    stack pointers materialize as `PureOp.allocaAddr`. Low-word reads and block
+    arguments can also use `PureOp.entrySp64`, which carries no memory ownership.
   - Mid-block `.call26` (`BL`) emits `Op.call`, enforcing `i64` ABI boundaries, clobbering
     `x0..x18`, `x30`, `flags`, and preserving `x19..x29`, `sp`, and all private stack slots.
   - Per-block entry certificates (`FnBlockInHint`) verify symbolic invariants by equality on every
@@ -2217,12 +2217,12 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
             | .slot _, .i64 =>
                 match sv with
                 | .ssa _ .i32 => none
-                | _ => materialize64 lay st sv
+                | _ => materializeEdge64 lay st sv
             | .slot _, .i32 =>
                 match sv with
                 | .ssa id .i32 => some (id, st)
                 | _ => none
-            | _, .i64 => materialize64 lay st sv
+            | _, .i64 => materializeEdge64 lay st sv
             | _, .i32 => materialize32 lay st sv
             | _, .v128 => match sv with | .ssa id .v128 => some (id, st) | _ => none
             | _, _ => none

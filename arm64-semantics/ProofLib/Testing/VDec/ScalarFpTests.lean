@@ -164,18 +164,18 @@ private theorem stack_xor :
 private theorem frameless_wsp :
     certifies [0x110007e0#32]
       { stackHints [] with layout := { frameSize := 0, maxCalleeStack := 0, regions := [] } }
-      [.pure (.entrySp32 0 0) [], .pure (.const32 1#32) [], .pure .add32 [1, 0],
+      [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure (.const32 1#32) [], .pure .add32 [1, 0],
        .pure .zext32to64 [0]] = true := by decide +kernel
 
 private def framelessStackWord : List Op :=
-  [.pure (.entrySp32 0 0) [], .pure .zext32to64 [0]]
+  [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]]
 
 -- mov x1, sp; DUP or INS from W1 (byte, halfword, or word).
 private def stackWordSimd (word : BitVec 32) (q : Bool) (imm5 : BitVec 5)
     (insert : Bool) : Bool :=
   let args := if insert then [(.vreg 0#5, .v128)] else []
   let imm4 : BitVec 4 := if insert then 3#4 else 1#4
-  let operands := if insert then [0, 2] else [0]
+  let operands := if insert then [0, 3] else [0]
   certifies [0x910003e1#32, word] (fpHints args)
     (framelessStackWord ++ [.pure (.simdInsDup q false imm5 imm4) operands])
 
@@ -207,7 +207,7 @@ private theorem saved_d_wsp :
     certifies [0xd10043ff#32, 0xfd0003e8#32, 0x110007e0#32, 0xfd4003e8#32, 0x910043ff#32]
       { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
                                        regions := [.slot 0 0 8, .pad 8 8] } }
-      [.pure (.entrySp32 0 (-16)) [], .pure (.const32 1#32) [], .pure .add32 [1, 0],
+      [.pure (.entrySp64 0 (-16)) [], .pure .trunc64to32 [0], .pure (.const32 1#32) [], .pure .add32 [1, 0],
        .pure .zext32to64 [0]] = true := by decide +kernel
 
 -- mov x1, sp; str w1, [sp, #8]; ldr w0, [sp, #8], using only a private word slot.
@@ -215,7 +215,7 @@ private theorem stack_word_store :
     certifies [0xd10043ff#32, 0x910003e1#32, 0xb9000be1#32, 0xb9400be0#32, 0x910043ff#32]
       { stackHints [] with layout := { frameSize := 16, maxCalleeStack := 0,
                                        regions := [.pad 0 8, .slot 0 8 8] } }
-      [.pure (.entrySp32 0 (-16)) [], .pure .zext32to64 [0]] = true := by decide +kernel
+      [.pure (.entrySp64 0 (-16)) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]] = true := by decide +kernel
 
 -- mov x1, sp; cbz w1, +12 (or tbz w1, #3, +12), then restore SP in each successor.
 private def stackWordBranchCertifies (branch : BitVec 32) (cond : Cond) (ops : List Op) :
@@ -244,9 +244,44 @@ private def stackWordBranchCertifies (branch : BitVec 32) (cond : Cond) (ops : L
   return checkFnDecompiled atom cfg hints fn
 
 private theorem stack_word_branch :
-    (stackWordBranchCertifies 0x34000061#32 (.eqZero32 0) [.pure (.entrySp32 0 (-16)) []] &&
+    (stackWordBranchCertifies 0x34000061#32 (.eqZero32 0) [.pure (.entrySp64 0 (-16)) [], .pure .trunc64to32 [0]] &&
      stackWordBranchCertifies 0x36180061#32 (.bitZero64 0 3)
-       [.pure (.entrySp32 0 (-16)) [], .pure .zext32to64 [0]]) = true := by decide +kernel
+       [.pure (.entrySp64 0 (-16)) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]]) = true := by decide +kernel
+
+-- mov x1, sp; cbz w0, +8; add w1, w1, #1; sub w0, w1, w0; ret
+-- The join takes X1 at full width on both paths. Only the fallthrough writes W1.
+private def stackWordJoinCertifies : Bool := Id.run do
+  let words := [0x910003e1#32, 0x34000040#32, 0x11000421#32, 0x4b000020#32, 0xd65f03c0#32]
+  let atom : CodeAtom :=
+    { id := { unit := "scalar_fp_test", idx := 0 }, debugName := ".text.fixture"
+      bytes := words.flatMap AsmCore.leBytes32, relocs := [] }
+  let some [movSp, cbz, add, sub, ret] := words.mapM Arm64.decode | return false
+  let cfg : FnMachCFG :=
+    { blocks := [{ startOff := 0, insts := [{ inst := movSp }], term := some { inst := cbz } },
+                 { startOff := 8, insts := [{ inst := add }] },
+                 { startOff := 12, insts := [{ inst := sub }], term := some { inst := ret } }] }
+  let entry := inputs [(.gpr 0#5, .i64)]
+  let fallthrough := { entry with symLocs := (.gpr 1#5, .entrySp 0) :: entry.symLocs }
+  let join := inputs [(.gpr 1#5, .i64), (.gpr 0#5, .i64)]
+  let hints : FnHints :=
+    { layout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
+      blockIns := [entry, fallthrough, join], retRegs := [(.gpr 0#5, .i64)] }
+  let fn : IRFn :=
+    { entry := 0, params := [.i64], retTys := [.i64], allocas := []
+      blocks := [
+        { params := [.i64], ops := [.pure .trunc64to32 [0], .pure (.entrySp64 0 0) []]
+          term := .condBr (.eqZero32 1) 2 [0, 2] 1 [2] },
+        { params := [.i64]
+          ops := [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure (.const32 1#32) [],
+                  .pure .add32 [1, 0], .pure .zext32to64 [0]]
+          term := .jump 2 [0, 5] },
+        { params := [.i64, .i64]
+          ops := [.pure .trunc64to32 [1], .pure .trunc64to32 [1], .pure .sub32 [1, 0],
+                  .pure .zext32to64 [0]]
+          term := .ret [0] }] }
+  return checkFnDecompiled atom cfg hints fn
+
+private theorem stack_word_join : stackWordJoinCertifies = true := by decide +kernel
 
 -- Exercise the same fast proof path as --emit-pure. The first conversion
 -- widens an i32 payload and the second takes the low word of a SIMD value.
@@ -280,7 +315,7 @@ private theorem fp_steps (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
 private theorem stack_word_steps (onExit : ProcessOutcome → Prop) (cfg : CallCfg)
     (ab : AllocaId → BitVec 64) :
     emp ⊢ VDec.V2.wpOps onExit cfg ab
-      [.pure (.entrySp32 1 (-16)) [], .pure .zext32to64 [0]] []
+      [.pure (.entrySp64 1 (-16)) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]] []
       (fun env => ⌜env.head? = some (.i64 (((ab 1 + BitVec.ofInt 64 (-16)).truncate 32).zeroExtend 64))⌝) := by
   ipm enter
   wp_step

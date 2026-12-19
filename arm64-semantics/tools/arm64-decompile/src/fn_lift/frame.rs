@@ -1530,8 +1530,8 @@ pub fn infer_frame_layout_with_dwarf(
             }
         }
         // Any SP-derived register flowing into a successor where the joined state loses
-        // or disagrees on that exact SP offset will be materialized as an `AllocaAddr`
-        // phi argument on the CFG edge.
+        // or disagrees on that exact SP offset needs a full-width edge argument.
+        // Prefer an alloca when possible, with entry SP as the fallback.
         for &s in &succs[bid] {
             if let Some(s_in) = &in_states[s] {
                 for g in 0..31 {

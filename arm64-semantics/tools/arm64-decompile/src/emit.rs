@@ -921,8 +921,8 @@ pub(crate) fn fmt_pure_op(op: &PureOp) -> String {
                 format!("(.allocaAddr {} {})", slot, off)
             }
         }
-        PureOp::EntrySp32(num_allocas, off) => {
-            format!("(.entrySp32 {} {})", num_allocas, fmt_int(off))
+        PureOp::EntrySp64(num_allocas, off) => {
+            format!("(.entrySp64 {} {})", num_allocas, fmt_int(off))
         }
         PureOp::SymAddr(sym, addend) => {
             if addend < 0 {

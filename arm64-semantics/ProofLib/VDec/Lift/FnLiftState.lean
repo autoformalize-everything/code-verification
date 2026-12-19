@@ -559,15 +559,29 @@ end
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       some (st.pushOp .undef64)
 
-/-- Materialize a `SymVal` into a 32-bit SSA value. Prefer truncating an existing alloca
-    address. Elsewhere, take the low word of entry SP plus the tracked offset. -/
+/-- An integer stack value for a block parameter or a low-word read. Prefer the
+    corresponding alloca if present. The fallback grants no memory ownership. -/
+@[expose] def materializeStackValue (lay : FrameLayout) (st : FnLiftState) (off : Int) :
+    Nat × FnLiftState :=
+  match materializeEntrySp lay st off with
+  | some result => result
+  | none => st.emit0 (.entrySp64 lay.allocaSizes.length off)
+
+/-- A join can lose the symbolic stack offset. Pass the entire register or slot to
+    the successor, even when its first use there only reads the low word. -/
+@[expose] def materializeEdge64 (lay : FrameLayout) (st : FnLiftState) (sv : SymVal) :
+    Option (Nat × FnLiftState) :=
+  match sv with
+  | .entrySp off => some (materializeStackValue lay st off)
+  | _ => materialize64 lay st sv
+
+/-- Materialize a `SymVal` into a 32-bit SSA value. -/
 @[expose] def materialize32 (lay : FrameLayout) (st : FnLiftState) : SymVal → Option (Nat × FnLiftState)
   | .ssa id .i32 => some (id, st)
   | .ssa id .i64 => some (st.emit1 .trunc64to32 id)
   | .entrySp off =>
-      match materializeEntrySp lay st off with
-      | some (id64, st1) => some (st1.emit1 .trunc64to32 id64)
-      | none => some (st.emit0 (.entrySp32 lay.allocaSizes.length off))
+      let (id64, st1) := materializeStackValue lay st off
+      some (st1.emit1 .trunc64to32 id64)
   | .savedCallee _ | .savedD _ | .symPage _ _ _ | .gotPage _ _ | .codeAnchor _ | .codeTarget _ _ _ =>
       let (id64, st1) := st.pushOp .undef64
       some (st1.emit1 .trunc64to32 id64)

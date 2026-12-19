@@ -99,7 +99,7 @@ variable [FpSemantics]
     List Op → List Val → Option (List Val)
   | [], env => some env
   | .pure (.allocaAddr _ _) _ :: _, _ => none
-  | .pure (.entrySp32 _ _) _ :: _, _ => none
+  | .pure (.entrySp64 _ _) _ :: _, _ => none
   | .pure op args :: rest, env =>
       evalPureOps symAddr mem rest
         (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env)
@@ -212,11 +212,11 @@ theorem evalPureFuel_mono {fn : IRFn} {symAddr : SymId → BitVec 64} {mem : Lis
 theorem evalPureOp_allocaBase_irrel (symAddr : SymId → BitVec 64)
     (ab1 ab2 : AllocaId → BitVec 64) (op : PureOp) (args : List Val)
     (h : ∀ slot off, op ≠ .allocaAddr slot off)
-    (hs : ∀ n off, op ≠ .entrySp32 n off) :
+    (hs : ∀ n off, op ≠ .entrySp64 n off) :
     evalPureOp symAddr ab1 op args = evalPureOp symAddr ab2 op args := by
   cases op with
   | allocaAddr slot off => exact absurd rfl (h slot off)
-  | entrySp32 n off => exact absurd rfl (hs n off)
+  | entrySp64 n off => exact absurd rfl (hs n off)
   | _ => rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl
 
 /-! ## Computable Acyclic Pure/Read-Only Extractor -/
@@ -236,7 +236,7 @@ end
 /-- Check whether an `Op` is pure (without `allocaAddr`), a scalar `load`, `loadPair64`, or `loadD`. -/
 @[expose] def isPureOp : Op → Bool
   | .pure (.allocaAddr _ _) _ => false
-  | .pure (.entrySp32 _ _) _ => false
+  | .pure (.entrySp64 _ _) _ => false
   | .pure _ _ => true
   | .load _ _ _ _ => true
   | .loadPair64 _ => true
@@ -381,7 +381,7 @@ theorem evalPureOps_pure_step {symAddr : SymId → BitVec 64} {mem : List ReadRe
       evalPureOps symAddr mem rest
         (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) := by
   cases op with
-  | allocaAddr _ _ | entrySp32 _ _ => simp [isPureOp] at hna
+  | allocaAddr _ _ | entrySp64 _ _ => simp [isPureOp] at hna
   | _ => rfl
 
 /-- One-step scalar-load equation for `evalPureOps` (`O(1)` in the kernel). -/
