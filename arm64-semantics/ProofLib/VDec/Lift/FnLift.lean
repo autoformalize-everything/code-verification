@@ -1059,6 +1059,12 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
   let (res, st1) := st.emit1 (.intToFp true is64 is64 unsigned fbits) id
   st1.writeVreg rd res
 
+/-- Source bits observed by a 64-bit logical immediate operation. -/
+@[expose] def logicalImmReadBits (op : LogicalOp) (mask : BitVec 64) : Nat :=
+  match op with
+  | .AND | .ANDS => if (mask.truncate 32).zeroExtend 64 = mask then 32 else 64
+  | _ => 64
+
 /-- Lift a single `FnMachInst` (including `.call26`, symbolic `sp` adjustments, private slot
     `str`/`ldr`/`stp`/`ldp`, read-only incoming stack-arg loads, standalone/paired `ADRP`/`:lo12:`
     addressing, and general ALU/memory). -/
@@ -1315,7 +1321,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     | .logicalImm w op rd rn imm =>
         match w with
         | .W64 => do
-            let (rnId, st1) ← st.readReg64 lay rn
+            let (rnId, st1) ← st.readRegLowBits64 lay rn (logicalImmReadBits op imm)
             let (immId, st2) := st1.emit0 (.const64 imm)
             let pOp : Option PureOp := match op with
               | .AND | .ANDS => some .and64 | .ORR => some .or64 | .EOR => some .xor64 | _ => none

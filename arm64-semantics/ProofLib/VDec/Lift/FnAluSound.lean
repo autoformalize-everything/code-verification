@@ -429,6 +429,28 @@ theorem liftFnInst_addSubShift_sound {onExit : ProcessOutcome → Prop} {pl : Li
             | ssa _ _ | entrySp _ | savedCallee _ | savedD _ | symPage _ _ _ | gotPage _ _ | codeTarget _ _ _ =>
               simp only [hrn, hrm] at hlift; exact hgen hlift
 
+private theorem evalLogicalImm_lowBits (op : LogicalOp) (mask x y : BitVec 64)
+    (h : x.truncate (logicalImmReadBits op mask) = y.truncate (logicalImmReadBits op mask)) :
+    evalLogicalPure .W64 op x mask = evalLogicalPure .W64 op y mask := by
+  have hand (hm : (mask.truncate 32).zeroExtend 64 = mask) (hxy : x.truncate 32 = y.truncate 32) :
+      x &&& mask = y &&& mask := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_and]
+    by_cases hlo : i < 32
+    · rw [show x.getLsbD i = y.getLsbD i by
+        simpa [BitVec.truncate, hlo] using congrArg (·.getLsbD i) hxy]
+    · rw [← hm]
+      simp [BitVec.zeroExtend, BitVec.truncate, hlo]
+  cases op <;> simp only [logicalImmReadBits] at h
+  all_goals first
+    | rw [show x = y by simpa [BitVec.truncate] using h]
+    | by_cases hm : (mask.truncate 32).zeroExtend 64 = mask
+      · rw [ite_eq_left hm] at h
+        simp only [evalLogicalPure, hand hm h]
+      · rw [ite_eq_right hm] at h
+        rw [show x = y by simpa [BitVec.truncate] using h]
+
 theorem liftFnInst_logicalImm_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
@@ -458,11 +480,13 @@ theorem liftFnInst_logicalImm_sound {onExit : ProcessOutcome → Prop} {pl : Lin
   unfold liftFnInst at hlift; dsimp only at hlift
   cases w with
   | W64 =>
-    cases hr : st.readReg64 lay rn with
+    cases hr : st.readRegLowBits64 lay rn (logicalImmReadBits op mask) with
     | none => simp [hr] at hlift
     | some p =>
       rcases p with ⟨vn, st1⟩; simp only [hr, bind, Option.bind] at hlift
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+      have pr1 := (fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0)
+        (rb := rb) hvalid hr).map fun _ ⟨hlt, hbits⟩ =>
+          And.intro hlt (evalLogicalImm_lowBits op mask _ _ hbits)
       have pr2 := fnEmit0_run (pl := pl) lay callees rb0 st1 rb (.const64 mask)
       have pr12 := pr1.bind pr2
       let p2 := st1.emit0 (.const64 mask)
@@ -482,21 +506,24 @@ theorem liftFnInst_logicalImm_sound {onExit : ProcessOutcome → Prop} {pl : Lin
         obtain ⟨env2, hrel2, hpres02, ⟨⟨env1, ⟨hvn1, hvnval1⟩, hpres12⟩, ⟨hvi2, hvival2⟩⟩, hwp2⟩ :=
           fnPureRun_exec pr12 pr12.revOps_eq hrel hwp
         have hvn2 : vn < p2.2.nextId := Nat.lt_of_lt_of_le hvn1 pr2.nextId_le
-        have hvn_e2 := (hpres12 vn hvn1).trans hvnval1
+        have heval := hvnval1
+        rw [← hpres12 vn hvn1] at heval
         have hfin : ∃ env', FnStateRel pl lay rb0 st' env' rbNext atomBase ∧ st'.slots = st.slots ∧
             (∀ id, id < st.nextId →
               envGet env' (toDeBruijn st'.nextId id) = envGet env (toDeBruijn st.nextId id)) ∧
             wpOps callees (allocaBaseOf lay rb0.sp) opsTail env' P k := by
-          dsimp only [rbNext, lg, evalLogicalPure]
+          dsimp only [rbNext, lg, MachineRegs.readReg]
+          rw [← heval]
+          dsimp only [evalLogicalPure]
           first
           | exact finishFnBinAlu_withPres (flOp? := none) (optPs := none) (w := .W64)
               pr12.slots_eq pr12.nextId_le hpres02 hrel2 hvn2 hvi2
-              (by rw [hvn_e2, hvival2]; simp [evalPureOp, MachineRegs.readReg])
+              (by rw [hvival2])
               trivial hlift hdTail hwp2
           | exact finishFnBinAlu_withPres (flOp? := some _) (optPs := some _) (w := .W64)
               pr12.slots_eq pr12.nextId_le hpres02 hrel2 hvn2 hvi2
-              (by rw [hvn_e2, hvival2]; simp [evalPureOp, MachineRegs.readReg])
-              (by rw [hvn_e2, hvival2]; simp [evalPureOp, MachineRegs.readReg])
+              (by rw [hvival2])
+              (by rw [hvival2])
               hlift hdTail hwp2
         obtain ⟨env', hrel', hsl', hpres', hwp'⟩ := hfin
         refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_

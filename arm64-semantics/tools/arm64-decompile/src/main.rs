@@ -9987,6 +9987,35 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_supplies_logical_immediate_masks() {
+        use lift::{Op::Pure, PureOp::*, Term};
+
+        // mov x8, sp; and{s} x0, x8, #0xffffffff; ret
+        for (word, sets_flags) in [(0x9240_7d00, false), (0xf240_7d00, true)] {
+            let words = [0x9100_03e8, word, 0xd65f_03c0];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let mut ops = vec![
+                Pure(EntrySp64(0, 0), vec![]),
+                Pure(Trunc64to32, vec![0]),
+                Pure(Zext32to64, vec![0]),
+                Pure(Const64(u64::from(u32::MAX)), vec![]),
+                Pure(And64, vec![1, 0]),
+            ];
+            if sets_flags {
+                ops.push(Pure(AndFlags64, vec![2, 1]));
+            }
+            assert_eq!(ir.blocks[0].ops, ops);
+            assert_eq!(ir.blocks[0].term, Term::Ret(vec![usize::from(sets_flags)]));
+        }
+    }
+
+    #[test]
     fn low_stack_word_supplies_bitfield_sources() {
         use lift::{Op::Pure, PureOp::*};
         // mov x1, sp; <bitfield> x0, x1, ...; ret. BFM also consumes the old X0.

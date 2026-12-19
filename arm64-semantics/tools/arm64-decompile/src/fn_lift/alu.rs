@@ -417,7 +417,14 @@ impl FnLiftState {
         rn: Reg,
         mask: u64,
     ) -> Result<()> {
-        let vn = self.read_reg_w(lay, w, rn)?;
+        let vn = if w == RegWidth::W64
+            && matches!(op, LogicalOp::AND | LogicalOp::ANDS)
+            && mask <= u64::from(u32::MAX)
+        {
+            self.read_reg_low_bits64(lay, rn, 32)?
+        } else {
+            self.read_reg_w(lay, w, rn)?
+        };
         let vi = match w {
             RegWidth::W64 => self.emit0(PureOp::Const64(mask)),
             RegWidth::W32 => self.emit0(PureOp::Const32(mask as u32)),

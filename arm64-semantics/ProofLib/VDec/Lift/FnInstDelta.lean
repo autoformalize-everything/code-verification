@@ -1936,7 +1936,7 @@ theorem liftFnInst_delta {lay : FrameLayout} {st st' : FnLiftState} {mi : FnMach
       cases w with
       | W64 =>
         dsimp only at hlift
-        exact bind_readReg64 hvalid hlift (revOpsExt_refl st) fun _ _ h1 h => by
+        exact bind_readRegLowBits64 hvalid hlift (revOpsExt_refl st) fun _ _ h1 h => by
           cases op <;> dsimp only at h
           · exact writeGpr_ext h (fnDelta_cons _ (fnDelta_cons _ h1))
           · cases h
