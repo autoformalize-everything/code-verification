@@ -684,7 +684,7 @@ variable [FpSemantics]
   | .pure (.entrySp64 _ _) _ :: _, _, _ => none
   | .pure op args :: rest, env, rw =>
       evalStateOps symAddr ro rest
-        (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw
+        (evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw
   | .load w signed out64 addrIdx :: rest, env, rw => do
       let bs ← readStateMem ro rw (envGet env addrIdx).as64 w
       evalStateOps symAddr ro rest (decodeLoadVal w signed out64 bs :: env) rw
@@ -909,7 +909,7 @@ theorem evalStateOps_pure_step {symAddr : SymId → BitVec 64} {ro : List ReadRe
     (hna : isStateOp (.pure op args) = true := by rfl) :
     evalStateOps symAddr ro (.pure op args :: rest) env rw =
       evalStateOps symAddr ro rest
-        (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw := by
+        (evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) :: env) rw := by
   cases op with
   | allocaAddr _ _ | entrySp64 _ _ => simp [isStateOp] at hna
   | _ => rfl
@@ -968,7 +968,7 @@ theorem evalStateOps_pure_let64_map {α : Type} {f : α → List Val × List RWR
     {cont : List Val × List RWRegion → Option (List Val × List RWRegion)}
     {rhsVal : BitVec 64} {rhsBody : BitVec 64 → Option α}
     (hna : isStateOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .i64 rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .i64 rhsVal)
     (hrest : ∀ x : BitVec 64,
       (evalStateOps symAddr ro rest (.i64 x :: env) rw).bind cont = (rhsBody x).map f) :
     (evalStateOps symAddr ro (.pure op args :: rest) env rw).bind cont =
@@ -982,7 +982,7 @@ theorem evalStateOps_pure_let32_map {α : Type} {f : α → List Val × List RWR
     {cont : List Val × List RWRegion → Option (List Val × List RWRegion)}
     {rhsVal : BitVec 32} {rhsBody : BitVec 32 → Option α}
     (hna : isStateOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .i32 rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .i32 rhsVal)
     (hrest : ∀ x : BitVec 32,
       (evalStateOps symAddr ro rest (.i32 x :: env) rw).bind cont = (rhsBody x).map f) :
     (evalStateOps symAddr ro (.pure op args :: rest) env rw).bind cont =
@@ -996,7 +996,7 @@ theorem evalStateOps_pure_let128_map {α : Type} {f : α → List Val × List RW
     {cont : List Val × List RWRegion → Option (List Val × List RWRegion)}
     {rhsVal : BitVec 128} {rhsBody : BitVec 128 → Option α}
     (hna : isStateOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .v128 rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .v128 rhsVal)
     (hrest : ∀ x : BitVec 128,
       (evalStateOps symAddr ro rest (.v128 x :: env) rw).bind cont = (rhsBody x).map f) :
     (evalStateOps symAddr ro (.pure op args :: rest) env rw).bind cont =
@@ -1010,7 +1010,7 @@ theorem evalStateOps_pure_letFlags_map {α : Type} {f : α → List Val × List 
     {cont : List Val × List RWRegion → Option (List Val × List RWRegion)}
     {rhsVal : PState} {rhsBody : PState → Option α}
     (hna : isStateOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .flags rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .flags rhsVal)
     (hrest : ∀ x : PState,
       (evalStateOps symAddr ro rest (.flags x :: env) rw).bind cont = (rhsBody x).map f) :
     (evalStateOps symAddr ro (.pure op args :: rest) env rw).bind cont =
@@ -1023,7 +1023,7 @@ theorem evalStateOps_pure_step_val_map {α : Type}
     {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val} {rw : List RWRegion}
     {cont : List Val × List RWRegion → Option α} {v : Val} {rhs : Option α}
     (hna : isStateOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = v)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = v)
     (hrest : (evalStateOps symAddr ro rest (v :: env) rw).bind cont = rhs) :
     (evalStateOps symAddr ro (.pure op args :: rest) env rw).bind cont = rhs := by
   rw [evalStateOps_pure_step hna, hv]; exact hrest
@@ -1697,7 +1697,7 @@ elab "ir_state_blk_ops" : tactic => do
       try dsimp (config := { zeta := false }) only [List.reverse, List.reverseAux, List.append, Bind.bind]
       repeat (
         rw [evalStateOps_pure_step (hna := rfl)]
-        dsimp (config := { zeta := false }) only [evalPureOp, envGet, envGetList, Val.as64, Val.as32, Val.as128, Val.asFlags]))))
+        dsimp (config := { zeta := false }) only [evalPureOpWith, envGet, envGetList, Val.as64, Val.as32, Val.as128, Val.asFlags]))))
 
 elab "ir_state_head_let" : tactic => do
   let g ← Lean.Elab.Tactic.getMainGoal
@@ -1816,7 +1816,7 @@ elab "ir_state_blk_term" : tactic => do
     recursive `evalStateFuel` calls, making it safe for fuel-indexed loop proofs). -/
 macro "ir_state_extract_step" : tactic => `(tactic| (
   simp only [
-    evalStateOps, evalPureOp, evalCond, decodeLoadVal, encodeStoreVal,
+    evalStateOps, evalPureOpWith, evalCond, decodeLoadVal, encodeStoreVal,
     envGet, envGetList,
     Val.as64, Val.as32, Val.as128, Val.asFlags,
     List.reverse, List.reverseAux, List.append,
@@ -1824,11 +1824,11 @@ macro "ir_state_extract_step" : tactic => `(tactic| (
     Option.bind_some, Bind.bind, Pure.pure, Option.bind
   ]))
 
-/-- Reduce `evalState` / `evalStateFuel` / `evalStateOps` / `evalPureOp` / `evalCond` and De Bruijn
+/-- Reduce `evalState` / `evalStateFuel` / `evalStateOps` / `evalPureOpWith` / `evalCond` and De Bruijn
     environment lookups on a concrete acyclic `IRFn` without unfolding symbolic arithmetic or memory ops. -/
 macro "ir_state_extract_eq" : tactic => `(tactic| (
   simp only [
-    evalState, evalStateFuel, evalStateOps, evalPureOp, evalCond, decodeLoadVal, encodeStoreVal,
+    evalState, evalStateFuel, evalStateOps, evalPureOpWith, evalCond, decodeLoadVal, encodeStoreVal,
     envGet, envGetList,
     Val.as64, Val.as32, Val.as128, Val.asFlags,
     List.reverse, List.reverseAux, List.append,

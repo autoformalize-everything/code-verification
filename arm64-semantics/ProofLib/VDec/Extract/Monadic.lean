@@ -1127,7 +1127,7 @@ variable [FpSemantics]
     List Op → List Val → MProg (List Val)
   | [], env => .ret env
   | .pure op args :: rest, env =>
-      let v := evalPureOp symAddr allocaBase op (envGetList env args)
+      let v := evalPureOpWith symAddr allocaBase op (envGetList env args)
       evalMonadicOps symAddr allocaBase rest (v :: env)
   | .undef64 :: rest, env =>
       .undef64 fun v => evalMonadicOps symAddr allocaBase rest (.i64 v :: env)
@@ -1305,7 +1305,7 @@ theorem evalMonadicOps_pure_step {symAddr : SymId → BitVec 64} {allocaBase : A
     {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.pure op args :: rest) env =
       evalMonadicOps symAddr allocaBase rest
-        (evalPureOp symAddr allocaBase op (envGetList env args) :: env) := rfl
+        (evalPureOpWith symAddr allocaBase op (envGetList env args) :: env) := rfl
 
 theorem evalMonadicOps_undef64_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {rest : List Op} {env : List Val} :

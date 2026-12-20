@@ -6,7 +6,8 @@
 
 | File | Key Exports | Responsibility |
 |---|---|---|
-| [`Syntax.lean`](Syntax.lean) | `Ty`, `Val`, `PureOp`, `Op`, `Cond`, `Term`, `BasicBlock`, `IRFn`, `evalPureOp`, `evalCond` | De Bruijn block-argument SSA AST (`i32`/`i64`/`v128`/`flags`, `Op.undef64`, direct/indirect calls, atomics, `Term.switch` jump tables) using the exact trusted `Arm64` evaluators. |
+| [`Syntax.lean`](Syntax.lean) | `Ty`, `Val`, `PureOp`, `Op`, `Cond`, `Term`, `BasicBlock`, `IRFn`, `evalPureOpWith`, `evalCond` | De Bruijn block-argument SSA AST (`i32`/`i64`/`v128`/`flags`, `Op.undef64`, direct/indirect calls, atomics, `Term.switch` jump tables) with target-supplied scalar FP semantics. |
+| [`FpPure.lean`](FpPure.lean) | `arm64FpSemantics`, `evalPureOp` | Arm64's specialization of the pure evaluator, with the four-argument interface for proof tactics. |
 | [`WP.lean`](WP.lean) | `IRCallSpec`, `CalleeEnv`, `wpOpStep`, `wpOps`, `wpTerm`, `IRReaches`, `IRFnOk`, `allocasUninit`, `wpOps_call0..2`, `wpOps_callIndirect0..2` | Shallow-over-deep inductive `wpOps` & `IRReaches` into `AtomSep.SepProp`, with mid-block `conseq`, `bupd`, `pure_left`, and `exists_left` constructors. |
 | [`BV.lean`](BV.lean) | `ir_bv`, `ir_bv at h`, `truncate32_zeroExtend64`, `zeroExtend64_truncate32_of_lt`, `and_mask_of_lt`, `conditionHolds_*_subPState_toNat` | Narrow closed `simp only` normalizer for `LowIR` width casts, low-bit masks, and `subPState`/`logicalPState` flags without unfolding `AddWithCarry`. |
 | [`Focus.lean`](Focus.lean) | `wpOps_load{8,16,32,64}_at`, `wpOps_store{8,16,32,64}_at`, `wpOps_load{16_u32,32_u32,64,Pair64}_slice`, `wpOps_store{16,32,64}_slice`, `wpOps_load64_focus`, `wpOps_store64_focus`, `wpOps_storePair64_focus`, `allocaSlotsUninit`, `ptsToUninit_16_split` | Address-equality-friendly load/store combinators, byte/halfword/word/pair slice helpers, stack alloca slot splitting, and one-step focus/unfocus wrappers around abstract container predicates. |

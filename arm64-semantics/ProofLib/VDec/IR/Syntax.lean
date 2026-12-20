@@ -378,7 +378,7 @@ class FpSemantics where
   fpDataProc2 : BitVec 2 → BitVec 4 → BitVec 128 → BitVec 128 → BitVec 128
 
 /-- Evaluate a `PureOp` given concrete argument values, symbol resolver, and alloca bases. -/
-@[expose, reducible] def evalPureOp [fp : FpSemantics] (symAddr : SymId → BitVec 64)
+@[expose, reducible] def evalPureOpWith [fp : FpSemantics] (symAddr : SymId → BitVec 64)
     (allocaBase : AllocaId → BitVec 64) : PureOp → List Val → Val
   | .const32 v, _ => .i32 v
   | .const64 v, _ => .i64 v

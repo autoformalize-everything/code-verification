@@ -337,7 +337,7 @@ theorem wpOpsG_soundW {W : VDecWorld} {A : V2Arch W.Prop_} [B : V2WorldBridge W 
       | pure pOp args =>
         dsimp only
         let Q0 := wpOpsG A envCtx cfg allocaBase rest
-          (evalPureOp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env) K2
+          (evalPureOpWith (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env) K2
         refine wrap Q0 (wpOpsW_step ?_)
         exact ih A.logic.entails_rfl
       | undef64 =>

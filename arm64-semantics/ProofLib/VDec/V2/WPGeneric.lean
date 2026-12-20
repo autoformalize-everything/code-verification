@@ -234,7 +234,7 @@ structure V2Arch (Prop_ : Type) where
   let L := A.logic
   match op with
   | .pure pOp args =>
-      K (@evalPureOp A.fp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env)
+      K (@evalPureOpWith A.fp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env)
   | .undef64 =>
       L.sepForallT fun v : BitVec 64 => K (.i64 v :: env)
   | .load w signed out64 addrIdx =>
@@ -1191,7 +1191,7 @@ theorem wpOpsG_pure {Prop_ : Type} {A : V2Arch Prop_} {envCtx : A.EnvCtx} {cfg :
     {rest : List Op} {env : List Val} {K : List Val → Prop_} :
     A.logic.Entails
       (wpOpsG A envCtx cfg allocaBase rest
-        (@evalPureOp A.fp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env) K)
+        (@evalPureOpWith A.fp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env) K)
       (wpOpsG A envCtx cfg allocaBase (.pure pOp args :: rest) env K) :=
   @wpModalG_intro Prop_ A.logic _
 
@@ -1201,7 +1201,7 @@ theorem wpOpsG_pure {Prop_ : Type} {A : V2Arch Prop_} {envCtx : A.EnvCtx} {cfg :
     (allocaBase : AllocaId → BitVec 64) : List Op → List Val → List Op × List Val
   | .pure pOp args :: rest, env =>
       evalPurePrefix symAddr allocaBase rest
-        (evalPureOp symAddr allocaBase pOp (envGetList env args) :: env)
+        (evalPureOpWith symAddr allocaBase pOp (envGetList env args) :: env)
   | ops, env => (ops, env)
 
 /-- Batched stepping rule collapsing an entire contiguous leading `.pure` prefix in one kernel step. -/

@@ -65,7 +65,7 @@ variable [FpSemantics]
     (allocaBase : AllocaId → BitVec 64) :
     Op → List Val → W.Prop_ → (List Val → W.Prop_ → Prop) → Prop
   | .pure op args, env, P, k =>
-      let v := evalPureOp callees.symAddr allocaBase op (envGetList env args)
+      let v := evalPureOpWith callees.symAddr allocaBase op (envGetList env args)
       k (v :: env) P
   | .undef64, env, P, k =>
       ∀ v : BitVec 64, k (.i64 v :: env) P

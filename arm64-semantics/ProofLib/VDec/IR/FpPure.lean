@@ -11,6 +11,7 @@ module
 
 public import Arm64.Trusted.ISA.Eval
 public import ProofLib.VDec.IR.Syntax
+public meta import Lean.Elab.Tactic
 
 /-!
 # Scalar Floating-Point Pure Operators (`VDec.IR.FpPure`)
@@ -119,6 +120,19 @@ instance arm64FpSemantics : FpSemantics where
   fmulElem := fun is64 index vn vm => (evalFmulElem is64 index vn vm).1
   fpDataProc1 := evalFpDataProc1Val
   fpDataProc2 := evalFpDataProc2Val
+
+open _root_.Lean _root_.Lean.Meta _root_.Lean.Elab.Tactic in
+/-- Evaluate a LowIR pure operation with Arm64 semantics. Keep the four-argument
+    interface used by proofs and tactics that construct applications directly. -/
+@[expose, reducible] def evalPureOp :
+    (symAddr : SymId → BitVec 64) → (allocaBase : AllocaId → BitVec 64) →
+    PureOp → List Val → Val := by
+  -- Expose the shared matcher directly so unfolding just evalPureOp still selects a case.
+  run_tac
+    let evaluator := mkApp (mkConst ``evalPureOpWith) (mkConst ``arm64FpSemantics)
+    let some body ← delta? evaluator (· == ``evalPureOpWith)
+      | throwError "expected evalPureOpWith to have an unfoldable body"
+    (← getMainGoal).assign body
 
 end VDec.IR
 

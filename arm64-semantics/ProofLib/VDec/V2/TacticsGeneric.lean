@@ -642,7 +642,7 @@ private def archExprFromGoalQ? (Q : Expr) : MetaM (Option Expr) := do
 private def irSimpConsts : Array Name := #[
   ``VDec.IR.envGet,
   ``VDec.IR.envGetList,
-  ``VDec.IR.evalPureOp,
+  ``VDec.IR.evalPureOpWith,
   ``VDec.IR.evalCond,
   ``VDec.IR.Val.as64,
   ``VDec.IR.Val.as32,

@@ -12,6 +12,7 @@ module
 import ProofLib.VDec.Extract.Pure
 import ProofLib.VDec.Lift.FnCert
 import ProofLib.VDec.V2.Tactics
+meta import Lean
 
 /-! Kernel-checked scalar FP and stack-address fixtures for the V2 lifter. -/
 
@@ -21,6 +22,26 @@ namespace VDec.Testing.ScalarFp
 
 open Arm64 Arm64.Process AtomSep AtomSep.IPM AtomSep.ObjLink
 open VDec.IR VDec.Lift VDec.V2
+
+open Lean Meta in
+-- Downstream proof tactics build this application without typeclass elaboration
+-- and simplify it using the evaluator's public name.
+run_cmd Elab.Command.liftTermElabM do
+  let symAddr ← Elab.Term.elabTerm (← `(fun _ : SymId => 0#64)) none
+  let allocaBase ← Elab.Term.elabTerm (← `(fun _ : AllocaId => 0#64)) none
+  let op ← Elab.Term.elabTerm (← `(PureOp.const32 7#32)) none
+  let args := mkApp (mkConst ``List.nil [0]) (mkConst ``Val)
+  let raw := mkApp4 (mkConst ``VDec.IR.evalPureOp) symAddr allocaBase op args
+  unless ← isDefEq (← inferType raw) (mkConst ``Val) do
+    throwError "expected a well-typed four-argument evalPureOp application"
+  let thms ← ({} : SimpTheorems).addDeclToUnfold ``VDec.IR.evalPureOp
+  let ctx ← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+  let (result, _) ← Meta.simp raw ctx #[]
+  let (reduced, _) ← Meta.dsimp raw ctx
+  let expected ← Elab.Term.elabTerm (← `(Val.i32 7#32)) none
+  for value in [result.expr, reduced] do
+    unless value.isAppOfArity ``Val.i32 1 && (← isDefEq value expected) do
+      throwError "expected evalPureOp to simplify to Val.i32 7#32, got {value}"
 
 private def inputs (args : List (Loc × Ty)) : FnBlockInHint :=
   { spOff := 0, ssaLocs := args
