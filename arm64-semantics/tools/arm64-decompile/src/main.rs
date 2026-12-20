@@ -9844,6 +9844,46 @@ entry:
     }
 
     #[test]
+    fn scalar_conversions_use_stack_addresses_as_integers() {
+        use lift::{Op::Pure, PureOp::*};
+
+        // mov x1, sp; <convert to v0>; ret. There is no frame or escaped alloca.
+        let convert = |word| {
+            let bytes = words_to_bytes(&[0x9100_03e1, word, 0xd65f_03c0]);
+            let mut mach =
+                fn_lift::build_fn_mach_cfg(&bytes, &[], &[], &fn_lift::IndirectSigs::default())
+                    .unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, &[], &[], &[], &[0],
+            )
+            .unwrap();
+            fn_lift::lift_fn(&mach, &hints)
+        };
+        for (word, src64, dst64, unsigned, fbits) in [
+            (0x9e62_0020, true, true, false, 0),   // scvtf d0, x1
+            (0x9e03_0020, true, false, true, 64),  // ucvtf s0, x1, #64
+            (0x1e62_0020, false, true, false, 0),  // scvtf d0, w1
+            (0x1e03_8020, false, false, true, 32), // ucvtf s0, w1, #32
+        ] {
+            let ir = convert(word).unwrap();
+            let mut ops = vec![Pure(EntrySp64(0, 0), vec![])];
+            if !src64 {
+                ops.push(Pure(Trunc64to32, vec![0]));
+            }
+            ops.push(Pure(
+                IntToFp { src_vec: false, src64, dst64, unsigned, fbits },
+                vec![0],
+            ));
+            assert_eq!(ir.blocks[0].ops, ops, "word {word:#010x}");
+        }
+        // XZR is defined. An untracked X9 must still fail instead of producing undef.
+        let zero = convert(0x9e62_03e0).unwrap();
+        assert_eq!(zero.blocks[0].ops[0], Pure(Const64(0), vec![]));
+        assert!(convert(0x9e62_0120).is_err());
+    }
+
+    #[test]
     fn low_stack_word_from_wsp_without_alloca() {
         use lift::{Op::Pure, PureOp::*};
         // add w0, wsp, #1; ret

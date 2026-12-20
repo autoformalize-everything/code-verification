@@ -317,6 +317,14 @@ impl FnLiftState {
         }
     }
 
+    /// Read a defined integer operand, including stack addresses outside the allocas.
+    pub(super) fn read_reg_data64(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
+        if r != Reg::Xzr && self.read_reg_sym(r).is_none() {
+            bail!("register {:?} is not defined", r);
+        }
+        self.read_reg64_or_undef(lay, r)
+    }
+
     /// Read an i64 operand for a consumer that only observes its low bits.
     pub(super) fn read_reg_low_bits64(
         &mut self,

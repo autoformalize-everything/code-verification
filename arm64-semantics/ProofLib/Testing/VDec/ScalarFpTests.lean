@@ -77,6 +77,30 @@ private theorem fixed_conversions :
      gprConv 0x9e42e000#32 true true false 8 &&
      gprConv 0x9e430000#32 true true true 64) = true := by decide +kernel
 
+-- mov x1, sp in a frameless function. Only W operands truncate the address.
+private theorem stack_address_conversions :
+    (let conv (word : BitVec 32) (src64 dst64 unsigned : Bool) (fbits : Nat) :=
+       let pre := if src64 then [] else [Op.pure .trunc64to32 [0]]
+       certifies [0x910003e1#32, word] (fpHints [])
+         ([.pure (.entrySp64 0 0) []] ++ pre ++ [.pure (.intToFp false src64 dst64 unsigned fbits) [0]])
+     conv 0x9e620020#32 true true false 0 &&
+     conv 0x9e030020#32 true false true 64 &&
+     conv 0x1e620020#32 false true false 0 &&
+     conv 0x1e038020#32 false false true 32) = true := by decide +kernel
+
+-- XZR is a defined source even though it has no entry in the register map.
+private theorem zero_register_conversion :
+    certifies [0x9e6203e0#32] (fpHints [])
+      [.pure (.const64 0#64) [], .pure (.intToFp false true true false 0) [0]] = true := by
+  decide +kernel
+
+private theorem reject_missing_source :
+    (let lay := (fpHints []).layout
+     match initFnBlockState lay (inputs []) with
+     | none => false
+     | some (st, _) => (liftFnGprToFp lay st true true false 0 9#5 0#5).isNone) = true := by
+  decide +kernel
+
 private def vecConv (word : BitVec 32) (is64 unsigned : Bool) (fbits : Nat) : Bool :=
   certifies [word] vecHints [.pure (.intToFp true is64 is64 unsigned fbits) [0]]
 

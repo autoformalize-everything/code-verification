@@ -204,8 +204,9 @@ V2 can read the low word of `WSP` or a stack address held in a GPR, even in fram
 functions and at private save slots. An immediate `ADD` or `SUB` to a 64-bit GPR
 can form a stack address on either side of the frame. The lifter truncates an
 existing alloca address or an `entrySp64` value computed from the tracked offset.
-When paths disagree on that
-offset, the incoming block argument retains all 64 bits. Arithmetic, tests, stores,
+An X-source `SCVTF` or `UCVTF` uses the full numeric address even outside an alloca.
+When paths disagree on the offset, the incoming block argument retains all 64 bits.
+Arithmetic, tests, stores,
 and the W-source forms of `DUP` and `INS` can consume the low word. This also works
 for 64-bit bitfields whose source ends at bit 31 or below, including `SXTB`, `SXTH`,
 `SXTW` and `UXTW`, and for 64-bit `AND` and `ANDS` with immediate masks confined to

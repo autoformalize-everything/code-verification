@@ -19,13 +19,16 @@ public import ProofLib.VDec.IR.FpPure
 - **Architecture**:
   - Lifts decoded `FnMachCFG` basic blocks into typed De Bruijn `LowIR` blocks under cutpoint
     `FnHints` and frame layout `FrameLayout`.
-  - Direct `[sp|x29, #imm]` accesses resolve against private slots (zero IR ops); escaped
-    stack pointers materialize as `PureOp.allocaAddr`. Low-word reads and block
-    arguments can also use `PureOp.entrySp64`, which carries no memory ownership.
-  - Mid-block `.call26` (`BL`) emits `Op.call`, enforcing `i64` ABI boundaries, clobbering
-    `x0..x18`, `x30`, `flags`, and preserving `x19..x29`, `sp`, and all private stack slots.
-  - Per-block entry certificates (`FnBlockInHint`) verify symbolic invariants by equality on every
-    edge, keeping `sp`-derived bases and saved callee registers off IR block parameter lists.
+  - Direct `[sp|x29, #imm]` accesses can resolve against private slots. A word load
+    from a full slot truncates its value and preserves the slot for later restoration.
+    Escaped stack pointers materialize as `PureOp.allocaAddr`. Numeric operands and
+    block arguments can also use `PureOp.entrySp64`, which carries no memory ownership.
+  - Scalar FP operations produce `v128` values using the Arm64 `FpSemantics` instance.
+    Mid-block `.call26` (`BL`) emits `Op.call` with `i64` and `v128` operands and
+    preserves live `d8..d15` values according to the call's preservation mask.
+  - Per-block entry certificates (`FnBlockInHint`) verify symbolic invariants by equality
+    on every edge. Stack addresses that differ across paths can flow through `i64`
+    block parameters.
 -/
 
 public section
@@ -1049,7 +1052,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 @[expose] def liftFnGprToFp (lay : FrameLayout) (st : FnLiftState)
     (sf dst64 unsigned : Bool) (fbits : Nat) (rn rd : VReg) : Option FnLiftState := do
   let src := Reg.fromZRBits rn
-  let (id, st1) ← if sf then st.readReg64 lay src else st.readReg32 lay src
+  let (id, st1) ← if sf then st.readRegData64 lay src else st.readReg32 lay src
   let (res, st2) := st1.emit1 (.intToFp false sf dst64 unsigned fbits) id
   st2.writeVreg rd res
 

@@ -351,6 +351,12 @@ In a frameless function, `add x1, sp, #16` or `sub x1, sp, #16` followed by
 `sub w0, w1, w0` uses `.entrySp64` with offset `16` or `-16` before the
 low-word subtraction. SP updates and memory accesses still follow the frame
 layout and their own checks.
+
+After `mov x1, sp`, the conversion `scvtf d0, x1` uses the full stack address as
+a signed integer, even without a frame. The W-source form `scvtf d0, w1`
+truncates that address to 32 bits before conversion. The same width rules
+apply to unsigned and fixed-point conversions.
+
 For example, after `str x1, [sp, #8]`, a matching `ldr w0, [sp, #8]` takes the low
 word of the stored X1. A later `ldr x1, [sp, #8]` can still restore the full value.
 If the slot holds the caller's original `d8`, V2 models the word load as a truncated

@@ -884,7 +884,11 @@ impl FnLiftState {
         rd: u8,
     ) -> Result<()> {
         let src = Reg::from_zr(rn as u32);
-        let id = if src64 { self.read_reg64(lay, src)? } else { self.read_reg32(lay, src)? };
+        let id = if src64 {
+            self.read_reg_data64(lay, src)?
+        } else {
+            self.read_reg32(lay, src)?
+        };
         let res = self.emit1(
             PureOp::IntToFp { src_vec: false, src64, dst64, unsigned, fbits },
             id,

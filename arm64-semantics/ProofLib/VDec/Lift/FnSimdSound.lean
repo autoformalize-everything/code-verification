@@ -21,7 +21,11 @@ import ProofLib.Sep.Tactics
 - **Exports**:
   - General non-private-slot 64-bit pair load/store soundness:
     `liftFnLdpGen_sound`, `liftFnStpGen_sound`.
-  - Caller-saved NEON/AdvSIMD soundness:
+  - Scalar FP conversions, arithmetic, and indexed multiply:
+    `liftFnInst_fmovGprVec_sound`, `liftFnInst_fpFixedConv_sound`,
+    `liftFnInst_simdIntToFpScalar_sound`, `liftFnInst_simdScalar_sound`,
+    `liftFnInst_simdElem_sound`, `liftFnInst_fpDataProc1_sound`, `liftFnInst_fpDataProc2_sound`.
+  - NEON/AdvSIMD soundness:
     `liftFnLdrSimdGen_sound`, `liftFnInst_ldrSimd_sound`, `liftFnInst_fmovGprVec_sound`,
     `liftFnInst_simdImmShift_sound`, `liftFnInst_simdInsDup_sound`,
     `liftFnInst_simdThreeSame_sound`, `liftFnInst_simdTwoRegMisc_sound`,
@@ -1708,13 +1712,16 @@ private theorem liftFnGprToFp_sound {onExit : ProcessOutcome → Prop} {pl : Lin
       rw [heval, atomOff_add4]
   case true =>
     simp only [↓reduceIte] at hlift
-    cases hr : st.readReg64 lay (Reg.fromZRBits rn) with
+    cases hr : st.readRegData64 lay (Reg.fromZRBits rn) with
     | none => simp [hr] at hlift
     | some p1 =>
       rcases p1 with ⟨rnId, st1⟩
       simp only [hr, bind, Option.bind] at hlift
       obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees)
+      unfold FnLiftState.readRegData64 at hr
+      split at hr
+      case isFalse => cases hr
+      have pr1 := fnReadReg64OrUndef_run (pl := pl) (callees := callees)
         (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb
         (.intToFp false true dst64 unsigned fbits) rnId

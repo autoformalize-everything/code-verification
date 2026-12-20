@@ -673,6 +673,12 @@ end
   | .xzr => none
   | .gpr idx => if decide (idx.toNat < 31) then st.gpr.get idx.toNat else none
 
+/-- Read a defined integer operand, including the numeric value of a stack
+    address outside the allocas. Reject missing inputs before materialization. -/
+@[expose] def FnLiftState.readRegData64 (lay : FrameLayout) (st : FnLiftState) (r : Reg) :
+    Option (Nat × FnLiftState) :=
+  if r == .xzr || (st.readRegSym r).isSome then st.readReg64OrUndef lay r else none
+
 /-- Single-pass structural mask over a `RegTree (Option α)` keeping only leaf indices where
     `keep idx = true`. Avoids 20-deep nested `RegTree.set` chains in kernel `whnf` and `decide`. -/
 @[expose] def maskRegTreeAux {α : Type} (keep : Nat → Bool) (base step : Nat) :

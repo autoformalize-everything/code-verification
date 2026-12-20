@@ -1062,8 +1062,11 @@ private theorem liftFnGprToFp_delta {lay : FrameLayout} {st st' : FnLiftState}
   cases sf <;> dsimp only [liftFnGprToFp, Bool.false_eq_true, ↓reduceIte] at h
   · exact bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
       writeVreg_ext h (fnDelta_cons _ h1)
-  · exact bind_readReg64 hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
-      writeVreg_ext h (fnDelta_cons _ h1)
+  · exact bind_state (m := st.readRegData64 lay (Reg.fromZRBits rn)) h (revOpsExt_refl st)
+      (fun _ _ hr => by
+        unfold FnLiftState.readRegData64 at hr
+        exact readReg64OrUndef_ext hvalid (ite_none_r hr))
+      fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1)
 
 private theorem liftFnFmovGprVec_delta {lay : FrameLayout} {st st' : FnLiftState}
     {flavor : AbiFlavor} {stackArgs : List (Option Nat)}
