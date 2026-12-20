@@ -348,10 +348,11 @@ to pass the already computed V0.
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
 to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
-is measured from entry SP. The address environment supplies the concrete entry SP
+is measured from entry SP. The V2 soundness bridge supplies the concrete entry SP
 at `allocaBase fn.allocas.length`. This index carries no stack ownership.
 Use the V2 weakest precondition to reason about this value. The standalone pure
-extractor has no entry-SP input and rejects blocks containing `.entrySp64`.
+and state-passing extractors reject blocks containing `.entrySp64` because their
+evaluators have no entry-SP input.
 The same forms apply to a stack address held in a GPR or spilled to a private slot.
 In a frameless function, `add x1, sp, #16` or `sub x1, sp, #16` followed by
 `sub w0, w1, w0` uses `.entrySp64` with offset `16` or `-16` before the

@@ -221,7 +221,8 @@ the low word. These instructions keep their 64-bit result and flag semantics. A 
 X-register read zero-extends a W-register result.
 
 Use V2 for functions that emit `entrySp64`. The V2 proof bridge supplies the
-concrete entry stack pointer, which the standalone pure extractor has no parameter for.
+concrete entry stack pointer. The standalone pure and state-passing extractors
+reject `entrySp64` because their evaluators have no entry-SP input.
 
 ### Key CLI Flags
 
