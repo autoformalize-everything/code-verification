@@ -260,8 +260,8 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     Option FnLiftState :=
   match w with
   | .W64 => do
-      let (rnId, st1) ← st.readReg64 lay rn
-      let (rmId, st2) ← st1.readReg64 lay rm
+      let (rnId, st1) ← st.readRegData64 lay rn
+      let (rmId, st2) ← st1.readRegData64 lay rm
       let (op2Id, st3) ← liftFnShiftImm st2 .W64 sh amt rmId
       let (resId, st4) := st3.emit2 (match op with | .ADD | .ADDS => .add64 | .SUB | .SUBS => .sub64) rnId op2Id
       let st5 := match op with
@@ -532,7 +532,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     | .UXTH => do let (rm64, s1) ← st.readRegLowBits64 lay rm 16; some (s1.emit1 .zext16to64 rm64)
     | .SXTB => do let (rm64, s1) ← st.readRegLowBits64 lay rm 8; some (s1.emit1 .sext8to64 rm64)
     | .SXTH => do let (rm64, s1) ← st.readRegLowBits64 lay rm 16; some (s1.emit1 .sext16to64 rm64)
-    | .UXTX | .SXTX => st.readReg64 lay rm
+    | .UXTX | .SXTX => st.readRegData64 lay rm
   let (offId, st3) := if shiftAmt == 0 then (extId, st2) else st2.emit1 (.shl64Imm shiftAmt) extId
   some (offId, st3)
 
@@ -555,7 +555,7 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
     Option FnLiftState :=
   match w with
   | .W64 => do
-      let (rnId, st1) ← st.readReg64 lay rn
+      let (rnId, st1) ← st.readRegData64 lay rn
       let (offId, st2) ← liftFnExtend64 lay st1 rm ext shiftAmt
       let (resId, st3) := st2.emit2 (match op with | .ADD | .ADDS => .add64 | .SUB | .SUBS => .sub64) rnId offId
       let st4 := match op with

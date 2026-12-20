@@ -983,7 +983,7 @@ theorem liftFnInst_addSubExt_sound {onExit : ProcessOutcome → Prop} {pl : Link
     unfold liftFnAddSubExtGen at hgl
     cases w with
     | W64 =>
-      cases hr1 : st.readReg64 lay rn with
+      cases hr1 : st.readRegData64 lay rn with
       | none => simp [hr1] at hgl
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1, bind, Option.bind] at hgl
@@ -991,7 +991,7 @@ theorem liftFnInst_addSubExt_sound {onExit : ProcessOutcome → Prop} {pl : Link
         | none => simp [hext] at hgl
         | some p2 =>
           rcases p2 with ⟨vm, st2⟩; simp only [hext] at hgl
-          have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr1 := fnReadRegData64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
           have pr2 := liftFnExtend64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hle hext
           have pr12 := pr1.bind pr2
           cases op

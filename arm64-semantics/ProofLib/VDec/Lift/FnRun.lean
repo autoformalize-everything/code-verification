@@ -825,6 +825,17 @@ noncomputable def fnReadReg64OrUndef_run {pl : LinkPlacement} {lay : FrameLayout
         exact materializeData64_run hvalid h (fun _ env hrel => hrel.gpr_ok idx sv hlt hg)
     · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte] at h; cases h
 
+noncomputable def fnReadRegData64_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv}
+    {st st' : FnLiftState} {rb0 rb : MachineRegs} {r : Reg} {id : Nat}
+    (hvalid : lay.checkValid = true)
+    (h : st.readRegData64 lay r = some (id, st')) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .i64 (rb.readReg64 r)) := by
+  unfold FnLiftState.readRegData64 at h
+  split at h
+  · exact fnReadReg64OrUndef_run hvalid h
+  · cases h
+
 noncomputable def fnReadReg32OrUndef_run {pl : LinkPlacement} {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs}
     {st st' : FnLiftState} {rb : MachineRegs} {r : Reg} {id : Nat}
     (hvalid : lay.checkValid = true)
@@ -1090,11 +1101,11 @@ noncomputable def liftFnExtend64_run {pl : LinkPlacement} {lay : FrameLayout} {c
           simp only [evalPureOp, hv1]⟩)
         h (by simp [Arm64.extendVal])
   | UXTX | SXTX =>
-    cases hr : st.readReg64 lay rm with
+    cases hr : st.readRegData64 lay rm with
     | none => simp [hr] at h
     | some p1 =>
       rcases p1 with ⟨rm64, st1⟩; simp only [hr, bind, Option.bind, Option.some.injEq] at h
-      have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+      have pr1 := fnReadRegData64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
       refine hfinish _ _ (rb.readReg64 rm) pr1 h (by simp [Arm64.extendVal])
 
 private theorem extendVal32_trunc32 (v : BitVec 64) (ext : ExtendType) (amt : Nat) :

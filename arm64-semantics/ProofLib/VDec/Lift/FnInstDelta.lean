@@ -207,6 +207,15 @@ private theorem bind_readReg64OrUndef {lay : FrameLayout} {st0 st1 st' : FnLiftS
     RevOpsExt st0 st' :=
   bind_state h h0 (fun _ _ hr => readReg64OrUndef_ext hvalid hr) hf
 
+private theorem bind_readRegData64 {lay : FrameLayout} {st0 st1 st' : FnLiftState} {r : Reg}
+    {f : Nat × FnLiftState → Option FnLiftState}
+    (hvalid : lay.checkValid = true)
+    (h : (st1.readRegData64 lay r >>= f) = some st') (h0 : RevOpsExt st0 st1)
+    (hf : ∀ v st2, RevOpsExt st0 st2 → f (v, st2) = some st' → RevOpsExt st0 st') :
+    RevOpsExt st0 st' :=
+  bind_state h h0 (fun _ _ hr => ⟨_, (fnReadRegData64_run (pl := default) (callees := emptyCalleeEnv)
+    (rb0 := default) (rb := default) hvalid hr).revOps_eq⟩) hf
+
 private theorem readReg32OrUndef_ext {lay : FrameLayout} {st st1 : FnLiftState} {r : Reg} {v : Nat}
     (hvalid : lay.checkValid = true) (h : st.readReg32OrUndef lay r = some (v, st1)) : RevOpsExt st st1 :=
   ⟨_, (fnReadReg32OrUndef_run (lay := lay) (pl := default) (callees := emptyCalleeEnv) (rb0 := default) (rb := default) hvalid h).revOps_eq⟩
@@ -494,8 +503,8 @@ private theorem liftFnAddSubShiftGen_delta {lay : FrameLayout} {st st' : FnLiftS
   dsimp only [liftFnAddSubShiftGen] at hlift
   cases w with
   | W64 =>
-    exact bind_readReg64 hvalid hlift (revOpsExt_refl st) fun _ _ h1 h =>
-      bind_readReg64 hvalid h h1 fun _ _ h2 h =>
+    exact bind_readRegData64 hvalid hlift (revOpsExt_refl st) fun _ _ h1 h =>
+      bind_readRegData64 hvalid h h1 fun _ _ h2 h =>
       bind_shiftImm (lay := lay) h h2 fun _ _ h3 h => by
         cases op
         · exact writeGpr_ext h (fnDelta_cons _ h3)
@@ -520,7 +529,7 @@ private theorem liftFnAddSubExtGen_delta {lay : FrameLayout} {st st' : FnLiftSta
   dsimp only [liftFnAddSubExtGen] at hlift
   cases w with
   | W64 =>
-    exact bind_readReg64 hvalid hlift (revOpsExt_refl st) fun _ _ h1 h =>
+    exact bind_readRegData64 hvalid hlift (revOpsExt_refl st) fun _ _ h1 h =>
       bind_extend64 hvalid hle h h1 fun _ _ h2 h => by
         cases op
         · exact writeGpr_ext h (fnDelta_cons _ h2)
@@ -1062,11 +1071,8 @@ private theorem liftFnGprToFp_delta {lay : FrameLayout} {st st' : FnLiftState}
   cases sf <;> dsimp only [liftFnGprToFp, Bool.false_eq_true, ↓reduceIte] at h
   · exact bind_readReg32 (lay := lay) hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
       writeVreg_ext h (fnDelta_cons _ h1)
-  · exact bind_state (m := st.readRegData64 lay (Reg.fromZRBits rn)) h (revOpsExt_refl st)
-      (fun _ _ hr => by
-        unfold FnLiftState.readRegData64 at hr
-        exact readReg64OrUndef_ext hvalid (ite_none_r hr))
-      fun _ _ h1 h => writeVreg_ext h (fnDelta_cons _ h1)
+  · exact bind_readRegData64 (r := Reg.fromZRBits rn) hvalid h (revOpsExt_refl st) fun _ _ h1 h =>
+      writeVreg_ext h (fnDelta_cons _ h1)
 
 private theorem liftFnFmovGprVec_delta {lay : FrameLayout} {st st' : FnLiftState}
     {flavor : AbiFlavor} {stackArgs : List (Option Nat)}

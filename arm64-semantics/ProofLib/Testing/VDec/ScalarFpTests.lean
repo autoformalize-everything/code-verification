@@ -221,6 +221,23 @@ private theorem stack_word_outside_frame :
      certifies [0x910043e1#32, 0x4b000020#32] hints (ops 16) &&
      certifies [0xd10043e1#32, 0x4b000020#32] hints (ops (-16))) = true := by decide +kernel
 
+-- Register-offset arithmetic can read SP itself or a stack address in a GPR.
+private theorem stack_word_after_register_offset :
+    (let layout : FrameLayout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
+     let lowWord : List Op := [.pure .trunc64to32 [0], .pure (.const32 1#32) [],
+       .pure .add32 [1, 0], .pure .zext32to64 [0]]
+     -- add x1, sp, x0; add w0, w1, #1
+     certifies [0x8b2063e1#32, 0x11000420#32] { stackHints [(.gpr 0#5, .i64)] with layout }
+       ([.pure (.entrySp64 0 0) [], .pure .add64 [0, 1]] ++ lowWord) &&
+     -- mov x1, sp; sub x1, x1, x1, lsl #2; add w0, w1, #1
+     certifies [0x910003e1#32, 0xcb010821#32, 0x11000420#32] { stackHints [] with layout }
+       ([.pure (.entrySp64 0 0) [], .pure (.entrySp64 0 0) [], .pure (.shl64Imm 2) [0],
+         .pure .sub64 [2, 0]] ++ lowWord) &&
+     -- add x1, sp, #16; sub x1, sp, x1, sxtx #1; add w0, w1, #1
+     certifies [0x910043e1#32, 0xcb21e7e1#32, 0x11000420#32] { stackHints [] with layout }
+       ([.pure (.entrySp64 0 0) [], .pure (.entrySp64 0 16) [], .pure (.shl64Imm 1) [0],
+         .pure .sub64 [2, 0]] ++ lowWord)) = true := by decide +kernel
+
 private def framelessStackWord : List Op :=
   [.pure (.entrySp64 0 0) [], .pure .trunc64to32 [0], .pure .zext32to64 [0]]
 

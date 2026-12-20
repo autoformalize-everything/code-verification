@@ -1718,10 +1718,7 @@ private theorem liftFnGprToFp_sound {onExit : ProcessOutcome → Prop} {pl : Lin
       rcases p1 with ⟨rnId, st1⟩
       simp only [hr, bind, Option.bind] at hlift
       obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
-      unfold FnLiftState.readRegData64 at hr
-      split at hr
-      case isFalse => cases hr
-      have pr1 := fnReadReg64OrUndef_run (pl := pl) (callees := callees)
+      have pr1 := fnReadRegData64_run (pl := pl) (callees := callees)
         (rb0 := rb0) (rb := rb) hvalid hr
       have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb
         (.intToFp false true dst64 unsigned fbits) rnId

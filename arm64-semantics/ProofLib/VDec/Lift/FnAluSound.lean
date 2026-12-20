@@ -190,11 +190,11 @@ theorem liftFnInst_addSubShift_sound {onExit : ProcessOutcome → Prop} {pl : Li
     unfold liftFnAddSubShiftGen at hgl
     cases w with
     | W64 =>
-      cases hr1 : st.readReg64 lay rn with
+      cases hr1 : st.readRegData64 lay rn with
       | none => simp [hr1] at hgl
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1, bind, Option.bind] at hgl
-        cases hr2 : st1.readReg64 lay rm with
+        cases hr2 : st1.readRegData64 lay rm with
         | none => simp [hr2] at hgl
         | some p2 =>
           rcases p2 with ⟨vm0, st2⟩; simp only [hr2] at hgl
@@ -202,8 +202,8 @@ theorem liftFnInst_addSubShift_sound {onExit : ProcessOutcome → Prop} {pl : Li
           | none => simp [hsh] at hgl
           | some p3 =>
             rcases p3 with ⟨vm, st3⟩; simp only [hsh] at hgl
-            have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
-            have pr2 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
+            have pr1 := fnReadRegData64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+            have pr2 := fnReadRegData64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
             have pr3 := liftFnShiftImm_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hsh
             have pr123 := (pr1.bind pr2).bind pr3
             cases op

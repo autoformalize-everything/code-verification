@@ -214,8 +214,10 @@ impl FnLiftState {
                 }
             }
         }
-        let vn = self.read_reg_w(lay, w, rn)?;
-        let vm0 = self.read_reg_w(lay, w, rm)?;
+        let (vn, vm0) = match w {
+            RegWidth::W64 => (self.read_reg_data64(lay, rn)?, self.read_reg_data64(lay, rm)?),
+            RegWidth::W32 => (self.read_reg32(lay, rn)?, self.read_reg32(lay, rm)?),
+        };
         let vm = self.lift_shift_imm(w, sh, amt, vm0, false)?;
         let res_op = match (w, op.is_sub()) {
             (RegWidth::W64, false) => PureOp::Add64,
@@ -268,7 +270,7 @@ impl FnLiftState {
                         let rm32 = self.read_reg32(lay, rm)?;
                         self.emit1(PureOp::Sext32to64, rm32)
                     }
-                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg64(lay, rm)?,
+                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg_data64(lay, rm)?,
                     _ => unreachable!(),
                 };
                 return self.write_gpr(
@@ -283,7 +285,7 @@ impl FnLiftState {
         }
         match w {
             RegWidth::W64 => {
-                let rn_id = self.read_reg64(lay, rn)?;
+                let rn_id = self.read_reg_data64(lay, rn)?;
                 let ext_id = match ext {
                     ExtendType::UXTW => {
                         let rm32 = self.read_reg32(lay, rm)?;
@@ -309,7 +311,7 @@ impl FnLiftState {
                         let rm64 = self.read_reg_low_bits64(lay, rm, 16)?;
                         self.emit1(PureOp::Sext16to64, rm64)
                     }
-                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg64(lay, rm)?,
+                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg_data64(lay, rm)?,
                 };
                 let off_id = if shift == 0 {
                     ext_id

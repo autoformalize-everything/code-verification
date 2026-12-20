@@ -9955,6 +9955,64 @@ entry:
     }
 
     #[test]
+    fn low_stack_word_after_register_offset_without_alloca() {
+        use lift::{Op::Pure, PureOp::*, Term};
+
+        let cases = [
+            (
+                vec![0x8b20_63e1], // add x1, sp, x0
+                &[0][..],
+                vec![Pure(EntrySp64(0, 0), vec![]), Pure(Add64, vec![0, 1])],
+            ),
+            (
+                vec![0x9100_03e1, 0xcb01_0821], // mov x1, sp; sub x1, x1, x1, lsl #2
+                &[],
+                vec![
+                    Pure(EntrySp64(0, 0), vec![]),
+                    Pure(EntrySp64(0, 0), vec![]),
+                    Pure(Shl64Imm(2), vec![0]),
+                    Pure(Sub64, vec![2, 0]),
+                ],
+            ),
+            (
+                vec![0x9100_43e1, 0xcb21_e7e1], // add x1, sp, #16; sub x1, sp, x1, sxtx #1
+                &[],
+                vec![
+                    Pure(EntrySp64(0, 0), vec![]),
+                    Pure(EntrySp64(0, 16), vec![]),
+                    Pure(Shl64Imm(1), vec![0]),
+                    Pure(Sub64, vec![2, 0]),
+                ],
+            ),
+        ];
+        for (mut words, args, mut ops) in cases {
+            words.extend([0x1100_0420, 0xd65f_03c0]); // add w0, w1, #1; ret
+            ops.extend([
+                Pure(Trunc64to32, vec![0]),
+                Pure(Const32(1), vec![]),
+                Pure(Add32, vec![1, 0]),
+                Pure(Zext32to64, vec![0]),
+            ]);
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words),
+                &[],
+                &[],
+                &fn_lift::IndirectSigs::default(),
+            )
+            .unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, args, &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let [block] = &ir.blocks[..] else {
+                panic!("expected one block");
+            };
+            assert_eq!(block.ops, ops);
+            assert_eq!(block.term, Term::Ret(vec![0]));
+        }
+    }
+
+    #[test]
     fn low_stack_word_from_stack_alias_without_alloca() {
         use lift::{Cond, Op::Pure, PureOp::*, Term};
         // sub sp, sp, #16; mov x1, sp; cbz w1, +12
