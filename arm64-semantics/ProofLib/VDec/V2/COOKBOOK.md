@@ -338,6 +338,12 @@ call_sigs = { fprintf = [2, 1, 1, 0] }
 
 The tail call now passes `fprintf(x0, x1, v0)`.
 
+The same `call_sigs` entry can be needed when the wrapper computes V0 locally.
+For example, `scvtf d0, w5` followed by `str d0, [x2]` and then `b fprintf`
+can infer `[2, 1]` when X0 and X1 are prepared. The store reads D0 before the
+branch, so inference can drop the FP count. Set `call_sigs = { fprintf = [2, 1, 1, 0] }`
+to pass the already computed V0.
+
 #### Low-word stack addresses
 
 For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
@@ -349,8 +355,11 @@ extractor has no entry-SP input and rejects blocks containing `.entrySp64`.
 The same forms apply to a stack address held in a GPR or spilled to a private slot.
 In a frameless function, `add x1, sp, #16` or `sub x1, sp, #16` followed by
 `sub w0, w1, w0` uses `.entrySp64` with offset `16` or `-16` before the
-low-word subtraction. SP updates and memory accesses still follow the frame
-layout and their own checks.
+low-word subtraction. For `add x1, sp, x0` followed by `add w0, w1, #1`,
+V2 computes the register-offset address from `.entrySp64` and X0 with
+`.add64`, then truncates the result before `.add32`. Shifted or extended
+register operands can also read a stack address held in a GPR. SP updates
+and memory accesses follow the frame layout.
 
 After `mov x1, sp`, the conversion `scvtf d0, x1` uses the full stack address as
 a signed integer, even without a frame. The W-source form `scvtf d0, w1`

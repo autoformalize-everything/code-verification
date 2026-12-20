@@ -199,11 +199,18 @@ Use `call_sigs` to declare the slot if inference misses it. For a body consistin
 of `b fprintf` that forwards a double in V0, set `args = ["x0", "x1", "v0"]` and
 `call_sigs = { fprintf = [2, 1, 1, 0] }` to pass X0, X1 and V0. When `args` is
 omitted, an explicit `call_sigs` entry makes its FP operands live for caller ABI inference.
+An explicit FP count can also be needed for a locally computed argument. For example,
+`scvtf d0, w5` followed by `str d0, [x2]` and then `b fprintf` can infer
+`[2, 1]` when X0 and X1 are prepared for the call. The store consumes the scalar
+write tracked by inference. Use `call_sigs = { fprintf = [2, 1, 1, 0] }` to pass
+the computed V0 as the third argument.
 
 V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
-functions and at private save slots. An immediate `ADD` or `SUB` to a 64-bit GPR
-can form a stack address on either side of the frame. The lifter truncates an
-existing alloca address or an `entrySp64` value computed from the tracked offset.
+functions and at private save slots. Immediate and register-offset `ADD` and `SUB`
+to a 64-bit GPR can form stack addresses outside the frame. Register-offset forms
+can read SP as the base or a stack address held in a GPR as an arithmetic operand.
+The lifter uses an existing alloca address or an `entrySp64` value computed from
+the tracked offset, and truncates the 64-bit result at a low-word use.
 An X-source `SCVTF` or `UCVTF` uses the full numeric address even outside an alloca.
 When paths disagree on the offset, the incoming block argument retains all 64 bits.
 Arithmetic, tests, stores,
