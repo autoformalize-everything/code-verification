@@ -310,6 +310,12 @@ V2 rejects FP16 forms. See [ScalarFpTests.lean](../../Testing/VDec/ScalarFpTests
 for a complete `wp_steps` example.
 
 Frame inference keeps private saves of `d8..d15` separate from spills after an FP write.
+For `stp d8, d9, [sp, #-16]!` followed by `fadd d8, d8, d0`, the input D8 lane
+is outside the IR ABI. The weakest precondition quantifies over the operand and the
+certificate instantiates it with the concrete register bits. Subsequent scalar
+reads of the updated D8 use the computed SSA value, and `ldp d8, d9, [sp], #16`
+can restore the originals from the private slots.
+
 For direct variadic calls and tail calls, inference keeps the largest scalar FP argument
 prefix prepared across paths to the call sites.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor

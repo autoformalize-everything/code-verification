@@ -784,8 +784,8 @@ impl FnLiftState {
                 Instr::GprFixedToFp { src64, dst64, unsigned, fbits, rn, rd } =>
                     self.lift_gpr_to_fp(lay, src64, dst64, unsigned, fbits, rn, rd),
                 Instr::FmulElemScalar { is64, index, rm, rn, rd } => {
-                    let vn = self.read_vreg(rn)?;
-                    let vm = self.read_vreg(rm)?;
+                    let vn = self.read_fp_vreg(rn, true)?;
+                    let vm = self.read_fp_vreg(rm, index < if is64 { 1 } else { 2 })?;
                     let res = self.emit2(PureOp::FmulElem { is64, index }, vn, vm);
                     self.write_vreg(rd, res)
                 }

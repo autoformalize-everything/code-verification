@@ -904,7 +904,7 @@ impl FnLiftState {
         rn: u8,
         rd: u8,
     ) -> Result<()> {
-        let vn = self.read_vreg(rn)?;
+        let vn = self.read_fp_vreg(rn, true)?;
         let res = self.emit1(
             PureOp::IntToFp { src_vec: true, src64: is64, dst64: is64, unsigned, fbits },
             vn,
@@ -922,7 +922,7 @@ impl FnLiftState {
         if !valid_fp_data_proc1(ftype, opcode) {
             bail!("unsupported fpDataProc1");
         }
-        let vn = self.read_vreg(rn)?;
+        let vn = self.read_fp_vreg(rn, true)?;
         let res = self.emit1(PureOp::FpDataProc1 { ftype, opcode }, vn);
         self.write_vreg(rd, res)
     }
@@ -938,8 +938,8 @@ impl FnLiftState {
         if !valid_fp_data_proc2(ftype, opcode) {
             bail!("unsupported fpDataProc2");
         }
-        let vn = self.read_vreg(rn)?;
-        let vm = self.read_vreg(rm)?;
+        let vn = self.read_fp_vreg(rn, true)?;
+        let vm = self.read_fp_vreg(rm, true)?;
         let res = self.emit2(PureOp::FpDataProc2 { ftype, opcode }, vn, vm);
         self.write_vreg(rd, res)
     }

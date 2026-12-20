@@ -524,6 +524,16 @@ end
       let (v0, st3) := st2.emit1 .fmovDFrom64 lo
       st3.emit2 .fmovHiDFrom64 v0 hi
 
+/-- Read an FP operand. A low-lane read may also use a preserved incoming D register.
+    Its value is outside the IR ABI, so quantify over it without changing the register
+    binding or its private save slot. -/
+@[expose] def FnLiftState.readFpVreg (st : FnLiftState) (vn : VReg) (lowLane : Bool) :
+    Option (Nat × FnLiftState) :=
+  if (st.readVreg vn).isSome ||
+      (lowLane && (SimdCalleeReg.ofVReg? vn).any (fun c => st.dSaved.getLsbD c.bitIdx)) then
+    some (st.readVregOrUndef vn)
+  else none
+
 /-- Materialize an `.entrySp off` symbolic pointer as a `PureOp.allocaAddr` SSA value using `lay`. -/
 @[expose] def materializeEntrySp (lay : FrameLayout) (st : FnLiftState) (off : Int) :
     Option (Nat × FnLiftState) :=

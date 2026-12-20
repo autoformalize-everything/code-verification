@@ -203,6 +203,16 @@ impl FnLiftState {
         self.vreg[vn as usize].ok_or_else(|| anyhow::anyhow!("vreg v{} is not defined", vn))
     }
 
+    /// The incoming D lane is outside the IR ABI. Materialize it without replacing
+    /// the register binding or the private save slot used to restore it.
+    pub(super) fn read_fp_vreg(&mut self, vn: u8, low_lane: bool) -> Result<usize> {
+        if low_lane && self.is_d_saved(vn) {
+            self.read_vreg_or_undef(vn)
+        } else {
+            self.read_vreg(vn)
+        }
+    }
+
     pub(super) fn write_gpr(&mut self, rd: Reg, v: SymVal) -> Result<()> {
         match rd {
             Reg::Xzr => Ok(()),

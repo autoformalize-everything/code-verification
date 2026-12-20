@@ -10322,6 +10322,50 @@ entry:
     }
 
     #[test]
+    fn scalar_fp_reads_an_incoming_saved_d_lane() {
+        use lift::{Op, PureOp, Term};
+
+        for (word, op, args) in [
+            (0x1e60_2908, PureOp::FpDataProc2 { ftype: 1, opcode: 2 }, vec![0, 4]), // fadd d8, d8, d0
+            (0x1e69_2808, PureOp::FpDataProc2 { ftype: 1, opcode: 2 }, vec![4, 0]), // fadd d8, d0, d9
+            (0x1e22_c108, PureOp::FpDataProc1 { ftype: 0, opcode: 5 }, vec![0]), // fcvt d8, s8
+            (0x5e61_d908, PureOp::IntToFp {
+                src_vec: true, src64: true, dst64: true, unsigned: false, fbits: 0,
+            }, vec![0]), // scvtf d8, d8
+            (0x7f78_e508, PureOp::IntToFp {
+                src_vec: true, src64: true, dst64: true, unsigned: true, fbits: 8,
+            }, vec![0]), // ucvtf d8, d8, #8
+            (0x5fc8_9008, PureOp::FmulElem { is64: true, index: 0 }, vec![4, 0]), // fmul d8, d0, v8.d[0]
+        ] {
+            let words = [
+                0x6dbf_27e8, // stp d8, d9, [sp, #-16]!
+                word,
+                0x1e60_4100, // fmov d0, d8
+                0x6cc1_27e8, // ldp d8, d9, [sp], #16
+                0xd65f_03c0, // ret
+            ];
+            let mut mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert_eq!(layout.num_slots(), 2);
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, &[], &[0], &[], &[0],
+            ).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, [
+                Op::Undef64,
+                Op::Undef64,
+                Op::Pure(PureOp::FmovDFrom64, vec![1]),
+                Op::Pure(PureOp::FmovHiDFrom64, vec![0, 1]),
+                Op::Pure(op, args),
+                Op::Pure(PureOp::FpDataProc1 { ftype: 1, opcode: 0 }, vec![0]),
+            ]);
+            assert_eq!(ir.blocks[0].term, Term::Ret(vec![0]));
+        }
+    }
+
+    #[test]
     fn saved_d_is_clobbered_before_spilling_computed_fp_value() {
         let words = [
             0xd100_43ff, // sub sp, sp, #16

@@ -371,6 +371,25 @@ noncomputable def fnReadVregOrUndef_run {pl : LinkPlacement} {lay : FrameLayout}
             · dsimp only [FnLiftState.emit1, FnLiftState.emit2, FnLiftState.pushOp]
               exact ⟨by omega, envGet_cons_zero _ _ (st.nextId + 3)⟩ }
 
+/-- A successful FP read supplies the concrete operand and preserves the private slots.
+    With a preserved D register, the low word of the witness is its incoming value
+    by `FnStateRel.d_saved`. -/
+noncomputable def fnReadFpVreg_run {pl : LinkPlacement} {lay : FrameLayout}
+    {callees : CalleeEnv} {rb0 : MachineRegs} {st st' : FnLiftState} {rb : MachineRegs}
+    {vn : VReg} {lowLane : Bool} {id : Nat}
+    (h : st.readFpVreg vn lowLane = some (id, st')) :
+    FnPureRun pl lay callees rb0 st st' rb (fun env' =>
+      id < st'.nextId ∧ envGet env' (toDeBruijn st'.nextId id) = .v128 (rb.readVReg128 vn)) := by
+  unfold FnLiftState.readFpVreg at h
+  split at h
+  · have hp := Option.some.inj h
+    have hid := congrArg Prod.fst hp
+    have hst := congrArg Prod.snd hp
+    simp only at hid hst
+    subst id st'
+    exact fnReadVregOrUndef_run vn
+  · cases h
+
 noncomputable def liftCallVArgsAux_run {pl : LinkPlacement} {lay : FrameLayout}
     {callees : CalleeEnv} {rb0 : MachineRegs} {rb : MachineRegs} :
     ∀ {i n : Nat} {st st' : FnLiftState} {ids : List Nat},

@@ -174,6 +174,9 @@ and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed elemen
 the trusted Arm64 definitions with `FPCR = 0`. V2 rejects scalar FP16 forms.
 
 Frame inference distinguishes private saves of `d8..d15` from spills of computed values.
+Scalar FP instructions can read the incoming low lane while it is still preserved.
+The lifter represents a lane outside the function's argument list as an arbitrary value
+and keeps the private frame slot available to restore it after a write.
 A word load at the start of a private slot truncates a spilled stack address or a
 computed 64-bit value. For an original callee-saved register, the load produces an
 undefined word in LowIR. The full slot remains available for restoration.

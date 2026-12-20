@@ -1058,9 +1058,9 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 @[expose] def liftFnVecToFp (st : FnLiftState) (is64 unsigned : Bool)
     (fbits : Nat) (rn rd : VReg) : Option FnLiftState := do
-  let id ← st.readVreg rn
-  let (res, st1) := st.emit1 (.intToFp true is64 is64 unsigned fbits) id
-  st1.writeVreg rd res
+  let (id, st1) ← st.readFpVreg rn true
+  let (res, st2) := st1.emit1 (.intToFp true is64 is64 unsigned fbits) id
+  st2.writeVreg rd res
 
 /-- Source bits observed by a 64-bit logical immediate operation. -/
 @[expose] def logicalImmReadBits (op : LogicalOp) (mask : BitVec 64) : Nat :=
@@ -1974,23 +1974,23 @@ open Arm64 AtomSep AtomSep.ObjLink VDec.IR
         match op with
         | .fp scalar q kind prec index rm rn rd =>
           if scalar && q && kind == .fmul && prec != .h && validSimdElem op then do
-            let vnId ← st.readVreg rn
-            let vmId ← st.readVreg rm
-            let (res, st1) := st.emit2 (.fmulElem (prec == .d) index) vnId vmId
-            st1.writeVreg rd res
+            let (vnId, st1) ← st.readFpVreg rn true
+            let (vmId, st2) ← st1.readFpVreg rm (decide (index.toNat < if prec == .d then 1 else 2))
+            let (res, st3) := st2.emit2 (.fmulElem (prec == .d) index) vnId vmId
+            st3.writeVreg rd res
           else none
         | _ => none
     | .fpDataProc1 ftype opcode rn rd => do
         if !validFpDataProc1 ftype opcode then none
-        let vnId ← st.readVreg rn
-        let (resId, st1) := st.emit1 (.fpDataProc1 ftype opcode) vnId
-        st1.writeVreg rd resId
+        let (vnId, st1) ← st.readFpVreg rn true
+        let (resId, st2) := st1.emit1 (.fpDataProc1 ftype opcode) vnId
+        st2.writeVreg rd resId
     | .fpDataProc2 ftype rm opcode rn rd => do
         if !validFpDataProc2 ftype opcode then none
-        let vnId ← st.readVreg rn
-        let vmId ← st.readVreg rm
-        let (resId, st1) := st.emit2 (.fpDataProc2 ftype opcode) vnId vmId
-        st1.writeVreg rd resId
+        let (vnId, st1) ← st.readFpVreg rn true
+        let (vmId, st2) ← st1.readFpVreg rm true
+        let (resId, st3) := st2.emit2 (.fpDataProc2 ftype opcode) vnId vmId
+        st3.writeVreg rd resId
     | .simdImmShift q op immh immb opc rn rd =>
         if immh == 0#4 then
           match evalSimdMoviImm? q op immh immb opc rn with

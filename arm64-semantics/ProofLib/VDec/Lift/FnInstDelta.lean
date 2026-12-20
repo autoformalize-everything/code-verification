@@ -1049,6 +1049,28 @@ private theorem liftReadStackArgScalar_delta {st st' : FnLiftState} {rw : RegWid
 
 /-! ## 4. Per-Instruction Helper Delta Lemmas -/
 
+private theorem bind_readFpVreg {st0 st1 st' : FnLiftState} {r : VReg} {lowLane : Bool}
+    {f : Nat × FnLiftState → Option FnLiftState}
+    (h : (st1.readFpVreg r lowLane >>= f) = some st') (h0 : RevOpsExt st0 st1)
+    (hf : ∀ v st2, RevOpsExt st0 st2 → f (v, st2) = some st' → RevOpsExt st0 st') :
+    RevOpsExt st0 st' :=
+  bind_state h h0 (fun _ _ hr =>
+    ⟨_, (fnReadFpVreg_run (pl := default)
+      (lay := { frameSize := 0, maxCalleeStack := 0, regions := [] }) (callees := emptyCalleeEnv)
+      (rb0 := default) (rb := default) hr).revOps_eq⟩) hf
+
+private theorem fpVreg1_ext {st st' : FnLiftState} {op : PureOp} {rn rd : VReg}
+    (h : (do let (vn, s) ← st.readFpVreg rn true; let (res, t) := s.emit1 op vn; t.writeVreg rd res) =
+      some st') : RevOpsExt st st' :=
+  bind_readFpVreg h (revOpsExt_refl st) fun _ _ h1 h' => writeVreg_ext h' (fnDelta_cons _ h1)
+
+private theorem fpVreg2_ext {st st' : FnLiftState} {op : PureOp} {rn rm rd : VReg} {lowLane : Bool}
+    (h : (do let (vn, s) ← st.readFpVreg rn true; let (vm, t) ← s.readFpVreg rm lowLane;
+             let (res, u) := t.emit2 op vn vm; u.writeVreg rd res) =
+      some st') : RevOpsExt st st' :=
+  bind_readFpVreg h (revOpsExt_refl st) fun _ _ h1 h' =>
+    bind_readFpVreg h' h1 fun _ _ h2 h'' => writeVreg_ext h'' (fnDelta_cons _ h2)
+
 private theorem vreg1_ext {st st' : FnLiftState} {op : PureOp} {rn rd : VReg}
     (h : (do let vnId ← st.readVreg rn; let (resId, st1) := st.emit1 op vnId; st1.writeVreg rd resId) = some st') :
     RevOpsExt st st' :=
@@ -2077,19 +2099,19 @@ theorem liftFnInst_delta {lay : FrameLayout} {st st' : FnLiftState} {mi : FnMach
       exact liftFnGprToFp_delta hvalid (ite_none_r hlift)
     | simdIntToFpScalar _ _ _ _ =>
       dsimp only [liftFnInst, liftFnVecToFp] at hlift
-      exact vreg1_ext hlift
+      exact fpVreg1_ext hlift
     | simdScalar op =>
       cases op <;> dsimp only [liftFnInst, liftFnVecToFp] at hlift <;> try cases hlift
-      exact vreg1_ext (ite_none_r hlift)
+      exact fpVreg1_ext (ite_none_r hlift)
     | simdElem op =>
       cases op <;> dsimp only [liftFnInst] at hlift <;> try cases hlift
-      exact vreg2_ext (ite_none_r hlift)
+      exact fpVreg2_ext (ite_none_r hlift)
     | fpDataProc1 _ _ _ _ =>
       dsimp only [liftFnInst] at hlift
-      exact vreg1_ext (ite_none_l hlift)
+      exact fpVreg1_ext (ite_none_l hlift)
     | fpDataProc2 _ _ _ _ _ =>
       dsimp only [liftFnInst] at hlift
-      exact vreg2_ext (ite_none_l hlift)
+      exact fpVreg2_ext (ite_none_l hlift)
     | simdImmShift _ _ _ _ _ _ _ => exact liftFnSimdImmShift_delta hlift
     | simdInsDup _ _ _ _ _ _ => exact liftFnSimdInsDup_delta hvalid hlift
     | simdThreeSame _ _ _ _ _ _ _ =>

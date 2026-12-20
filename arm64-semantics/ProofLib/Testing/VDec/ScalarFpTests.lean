@@ -193,6 +193,31 @@ private theorem spill_and_restore :
       [.pure (.fpDataProc2 1#2 2#4) [1, 0], .pure (.allocaAddr 0 0) [],
        .storeD 0 1, .pure (.allocaAddr 0 0) [], .loadD 0] = true := by decide +kernel
 
+-- stp d8, d9, [sp, #-16]!; <scalar op writing d8>; fmov d0, d8;
+-- ldp d8, d9, [sp], #16; ret. The operand comes from the still-preserved D lane.
+private def savedDReadCertifies (word : BitVec 32) (op : PureOp) (args : List Nat) : Bool :=
+  certifies [0x6dbf27e8#32, word, 0x1e604100#32, 0x6cc127e8#32]
+    { (fpHints [(.vreg 0#5, .v128)]) with
+      layout := { frameSize := 16, maxCalleeStack := 0, regions := [.slot 0 0 8, .slot 1 8 8] } }
+    [.undef64, .undef64, .pure .fmovDFrom64 [1], .pure .fmovHiDFrom64 [0, 1],
+     .pure op args, .pure (.fpDataProc1 1#2 0#6) [0]]
+
+private theorem saved_d_scalar_reads :
+    (savedDReadCertifies 0x1e602908#32 (.fpDataProc2 1#2 2#4) [0, 4] &&
+     savedDReadCertifies 0x1e692808#32 (.fpDataProc2 1#2 2#4) [4, 0] &&
+     savedDReadCertifies 0x1e22c108#32 (.fpDataProc1 0#2 5#6) [0] &&
+     savedDReadCertifies 0x5e61d908#32 (.intToFp true true true false 0) [0] &&
+     savedDReadCertifies 0x7f78e508#32 (.intToFp true true true true 8) [0] &&
+     savedDReadCertifies 0x5fc89008#32 (.fmulElem true 0#3) [4, 0]) = true := by decide +kernel
+
+private theorem saved_d_read_requires_preserved_lane :
+    (let lay := (fpHints []).layout
+     match initFnBlockState lay (inputs []) with
+     | none => false
+     | some (st, _) =>
+       (st.readFpVreg 8#5 false).isNone && (st.readFpVreg 16#5 true).isNone &&
+       ({ st with dSaved := 0xfe#8 }.readFpVreg 8#5 true).isNone) = true := by decide +kernel
+
 private def stackHints (args : List (Loc × Ty)) : FnHints :=
   { layout := { frameSize := 16, maxCalleeStack := 0, regions := [.alloca 0 0 16] }
     blockIns := [inputs args], retRegs := [(.gpr 0#5, .i64)] }
