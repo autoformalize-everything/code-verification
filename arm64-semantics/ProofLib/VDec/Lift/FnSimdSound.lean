@@ -2145,7 +2145,7 @@ theorem liftFnInst_simdElem_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
       | none => simp [hrm] at hlift
       | some pm =>
         rcases pm with ⟨vmId, st2⟩
-        simp only [hrm, bind, Option.bind] at hlift
+        simp only [hrm] at hlift
         obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
         have pr := fnEmitFp2_run (pl := pl) (lay := lay) (callees := callees)
           (rb0 := rb0) (rb := rb) (.fmulElem (prec == .d) index) hrn hrm
@@ -2260,7 +2260,7 @@ theorem liftFnInst_fpDataProc2_sound {onExit : ProcessOutcome → Prop} {pl : Li
       | none => simp [hrm] at hlift
       | some pm =>
         rcases pm with ⟨vmId, st2⟩
-        simp only [hrm, bind, Option.bind] at hlift
+        simp only [hrm] at hlift
         obtain ⟨hwr, hn, hsl, _, _, _⟩ := fnWriteVreg_meta hlift
         have pr := fnEmitFp2_run (pl := pl) (lay := lay) (callees := callees)
           (rb0 := rb0) (rb := rb) (.fpDataProc2 ftype opcode) hrn hrm
