@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 import ProofLib.VDec.Extract.Pure
+import ProofLib.VDec.IR.Tactics
 import ProofLib.VDec.Lift.FnCert
 import ProofLib.VDec.V2.Tactics
 meta import Lean
@@ -42,6 +43,19 @@ run_cmd Elab.Command.liftTermElabM do
   for value in [result.expr, reduced] do
     unless value.isAppOfArity ``Val.i32 1 && (← isDefEq value expected) do
       throwError "expected evalPureOp to simplify to Val.i32 7#32, got {value}"
+
+private theorem ir_pure_const32 (callees : CalleeEnv) (ab : AllocaId → BitVec 64) :
+    VDec.IR.wpOps callees ab [.pure (.const32 7#32) []] [] emp
+      (fun env _ => envGet env 0 = .i32 7#32) := by
+  ir_pure
+  rfl
+
+private theorem ir_steps_intToFp (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
+    (x : BitVec 64) :
+    VDec.IR.wpOps callees ab [.pure (.intToFp false true true false 0) [0]] [.i64 x] emp
+      (fun env _ => envGet env 0 = .v128 (evalIntToFpVal true true false 0 x)) := by
+  ir_steps
+  rfl
 
 private def inputs (args : List (Loc × Ty)) : FnBlockInHint :=
   { spOff := 0, ssaLocs := args

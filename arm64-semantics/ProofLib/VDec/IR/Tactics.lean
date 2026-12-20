@@ -2429,7 +2429,7 @@ private def stepLeadingPureOps (unfoldEnvAppend : Bool := true) (normOfInt : Boo
           | some vals => pure (mkValListExpr vals)
           | none => pure (mkApp2 (mkConst ``VDec.IR.envGetList) env argsExpr)
         | none => pure (mkApp2 (mkConst ``VDec.IR.envGetList) env argsExpr)
-      let rawEval := mkApp5 (mkConst ``VDec.IR.evalPureOp) (mkConst ``VDec.IR.arm64FpSemantics) symAddr ab pureOp argValsExpr
+      let rawEval := mkApp4 (mkConst ``VDec.IR.evalPureOp) symAddr ab pureOp argValsExpr
       let ctx ← match ← ctxRef.get with
         | some c => pure c
         | none =>
