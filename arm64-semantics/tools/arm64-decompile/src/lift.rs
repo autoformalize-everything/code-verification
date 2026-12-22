@@ -16,6 +16,9 @@ pub enum PureOp {
     Const64(u64),
     Const128(u128),
     AllocaAddr(usize, i64),
+    /// Entry SP plus a signed byte offset. The entry SP is stored
+    /// after the real allocas in the address environment.
+    EntrySp64(usize, i64),
     SymAddr(usize, i64),
     Add32,
     Add64,
@@ -131,6 +134,25 @@ pub enum PureOp {
     FmovSFrom32,
     Fmov64FromHiD,
     FmovHiDFrom64,
+    IntToFp {
+        src_vec: bool,
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+        fbits: u8,
+    },
+    FmulElem {
+        is64: bool,
+        index: u8,
+    },
+    FpDataProc1 {
+        ftype: u8,
+        opcode: u8,
+    },
+    FpDataProc2 {
+        ftype: u8,
+        opcode: u8,
+    },
     SimdThreeSame {
         q: bool,
         u: bool,

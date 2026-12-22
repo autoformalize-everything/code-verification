@@ -1876,7 +1876,7 @@ theorem findBlockIdxByOff_map (m : FnMachCFG) (targetOff : Nat) :
                 | .W32, true  => .neZero32 (toDeBruijn st2.nextId vId)
               some (.condBr c tBid tArgsShifted fBid fArgs, st2)
           | .tbz _ isNonZero rt bit imm => do
-              let (vId, st0) ← st.readReg64 hints.layout rt
+              let (vId, st0) ← st.readRegForBitTest hints.layout rt bit
               let tBid ← resolveFnBranchTargetFast offs termOff imm
               let fBid ← findBlockIdxByOff offs (termOff + 4)
               let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid stackArgs

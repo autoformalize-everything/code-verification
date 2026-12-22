@@ -59,6 +59,7 @@ public import ProofLib.Testing.SupportSolveTest
 public import ProofLib.Testing.VDec.AtomicsFramesTests
 public import ProofLib.Testing.VDec.Smoke
 public import ProofLib.Testing.VDec.FnLiftTests
+public import ProofLib.Testing.VDec.ScalarFpTests
 public import ProofLib.Testing.VDec.IrBvTests
 public import ProofLib.Testing.VDec.ExtractTests
 public import ProofLib.Testing.VDec.StateExtractTests

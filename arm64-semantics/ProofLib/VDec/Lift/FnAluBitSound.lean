@@ -102,7 +102,7 @@ theorem liftFnInst_dataProc1_sound {onExit : ProcessOutcome → Prop} {pl : Link
         (by dsimp only [evalPureInstr?, evalDataProc1Pure, MachineRegs.readReg, MachineRegs.writeReg]; rw [atomOff_add4])
   | W32 =>
     have h1_32 : ∀ (pop : PureOp) (res : BitVec 32),
-        (do let (rnId, st1) ← st.readReg32 rn
+        (do let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 pop rnId
             st2.writeGpr rd (.ssa resId .i32)) = some st' →
         evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) pop [.i32 (rb.readReg32 rn)] = .i32 res →
@@ -110,12 +110,12 @@ theorem liftFnInst_dataProc1_sound {onExit : ProcessOutcome → Prop} {pl : Link
           some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb.writeReg32 rd res) →
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
       intro pop res hl hpop heval
-      cases hr : st.readReg32 rn with
+      cases hr : st.readReg32 lay rn with
       | none => simp [hr] at hl
       | some p1 =>
         rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hl
         obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hl
-        have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+        have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
         have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb pop rnId
         have pr := pr1.bind pr2
         obtain ⟨env2, hrel2, hpres2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hvr2, hvrval2⟩⟩, hwp2⟩ :=
@@ -265,8 +265,8 @@ theorem liftFnInst_dataProc3_sound {onExit : ProcessOutcome → Prop} {pl : Link
           exact step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec heval
             (hcont env4 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres4 id hid) hwp4)
   have h3_64_32 : ∀ (pop : PureOp) (res : BitVec 64),
-      (do let (rnId, st1) ← st.readReg32 rn
-          let (rmId, st2) ← st1.readReg32 rm
+      (do let (rnId, st1) ← st.readReg32 lay rn
+          let (rmId, st2) ← st1.readReg32 lay rm
           let (raId, st3) ← st2.readReg64 lay ra
           let (resId, st4) := st3.emit3 pop rnId rmId raId
           st4.writeGpr rd (.ssa resId .i64)) = some st' →
@@ -276,11 +276,11 @@ theorem liftFnInst_dataProc3_sound {onExit : ProcessOutcome → Prop} {pl : Link
         some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb.writeReg64 rd res) →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
     intro pop res hl hpop heval
-    cases hr1 : st.readReg32 rn with
+    cases hr1 : st.readReg32 lay rn with
     | none => simp [hr1] at hl
     | some p1 =>
       rcases p1 with ⟨rnId, st1⟩; simp only [hr1, bind, Option.bind] at hl
-      cases hr2 : st1.readReg32 rm with
+      cases hr2 : st1.readReg32 lay rm with
       | none => simp [hr2] at hl
       | some p2 =>
         rcases p2 with ⟨rmId, st2⟩; simp only [hr2] at hl
@@ -289,8 +289,8 @@ theorem liftFnInst_dataProc3_sound {onExit : ProcessOutcome → Prop} {pl : Link
         | some p3 =>
           rcases p3 with ⟨raId, st3⟩; simp only [hr3] at hl
           obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hl
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           have pr3 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr3
           have pr4 := fnEmit3_run (pl := pl) lay callees rb0 st3 rb pop rnId rmId raId
           have pr := ((pr1.bind pr2).bind pr3).bind pr4
@@ -309,9 +309,9 @@ theorem liftFnInst_dataProc3_sound {onExit : ProcessOutcome → Prop} {pl : Link
           exact step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec heval
             (hcont env4 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres4 id hid) hwp4)
   have h3_32 : ∀ (pop : PureOp) (res : BitVec 32),
-      (do let (rnId, st1) ← st.readReg32 rn
-          let (rmId, st2) ← st1.readReg32 rm
-          let (raId, st3) ← st2.readReg32 ra
+      (do let (rnId, st1) ← st.readReg32 lay rn
+          let (rmId, st2) ← st1.readReg32 lay rm
+          let (raId, st3) ← st2.readReg32 lay ra
           let (resId, st4) := st3.emit3 pop rnId rmId raId
           st4.writeGpr rd (.ssa resId .i32)) = some st' →
       evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) pop
@@ -320,22 +320,22 @@ theorem liftFnInst_dataProc3_sound {onExit : ProcessOutcome → Prop} {pl : Link
         some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb.writeReg32 rd res) →
       Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
     intro pop res hl hpop heval
-    cases hr1 : st.readReg32 rn with
+    cases hr1 : st.readReg32 lay rn with
     | none => simp [hr1] at hl
     | some p1 =>
       rcases p1 with ⟨rnId, st1⟩; simp only [hr1, bind, Option.bind] at hl
-      cases hr2 : st1.readReg32 rm with
+      cases hr2 : st1.readReg32 lay rm with
       | none => simp [hr2] at hl
       | some p2 =>
         rcases p2 with ⟨rmId, st2⟩; simp only [hr2] at hl
-        cases hr3 : st2.readReg32 ra with
+        cases hr3 : st2.readReg32 lay ra with
         | none => simp [hr3] at hl
         | some p3 =>
           rcases p3 with ⟨raId, st3⟩; simp only [hr3] at hl
           obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hl
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
-          have pr3 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr3
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
+          have pr3 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr3
           have pr4 := fnEmit3_run (pl := pl) lay callees rb0 st3 rb pop rnId rmId raId
           have pr := ((pr1.bind pr2).bind pr3).bind pr4
           obtain ⟨env4, hrel4, hpres4,
@@ -399,17 +399,17 @@ theorem liftFnInst_dataProc3_sound {onExit : ProcessOutcome → Prop} {pl : Link
     | MADD =>
       cases ra with
       | xzr =>
-        cases hr1 : st.readReg32 rn with
+        cases hr1 : st.readReg32 lay rn with
         | none => simp [hr1] at hlift
         | some p1 =>
           rcases p1 with ⟨rnId, st1⟩; simp only [hr1, bind, Option.bind] at hlift
-          cases hr2 : st1.readReg32 rm with
+          cases hr2 : st1.readReg32 lay rm with
           | none => simp [hr2] at hlift
           | some p2 =>
             rcases p2 with ⟨rmId, st2⟩; simp only [hr2] at hlift
             obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
-            have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-            have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+            have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+            have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
             have pr3 := fnEmit2_run (pl := pl) lay callees rb0 st2 rb .mul32 rnId rmId
             have pr := (pr1.bind pr2).bind pr3
             obtain ⟨env3, hrel3, hpres3, ⟨⟨env2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hrm2, hrmval2⟩⟩, hpres23⟩, ⟨hvr3, hvrval3⟩⟩, hwp3⟩ :=
@@ -462,6 +462,46 @@ private theorem evalBitfield_W32_trunc_zext (op : BitfieldOp) (dst src : BitVec 
   repeat (first | split | (simp only [BitVec.truncate_eq_setWidth, BitVec.zeroExtend,
     BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq]))
 
+/-- Both bitfield layouts read source bits only through `imms`, including the
+    sign bit for SBFM. This also covers the optimized shift aliases. -/
+private theorem evalBitfield_lowBits (op : BitfieldOp) (dst : BitVec 64)
+    {x y : BitVec 64} {immr imms : Nat} (hr : immr < 64) (hs : imms < 64)
+    (h : x.truncate (imms + 1) = y.truncate (imms + 1)) :
+    evalBitfield .W64 op dst x immr imms = evalBitfield .W64 op dst y immr imms := by
+  by_cases hfull : imms + 1 = 64
+  · rw [hfull] at h
+    simp [BitVec.truncate] at h
+    rw [h]
+  have hbit (i : Nat) (hi : i < imms + 1) : x.getLsbD i = y.getLsbD i := by
+    simpa [BitVec.truncate, hi] using congrArg (·.getLsbD i) h
+  have hmask (r n : Nat) (hn : r + n ≤ imms + 1) :
+      (x >>> r) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 n - 1) =
+      (y >>> r) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 n - 1) := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    have hpow : Nat.shiftLeft 1 n = 2 ^ n := by
+      change 1 <<< n = 2 ^ n
+      rw [Nat.shiftLeft_eq, Nat.one_mul]
+    simp only [hpow, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_ofNat,
+      Nat.testBit_two_pow_sub_one]
+    by_cases hin : i < n
+    · rw [hbit _ (by omega)]
+    · simp [hin]
+  simp only [evalBitfield, Nat.mod_eq_of_lt hr, Nat.mod_eq_of_lt hs,
+    beq_eq_false_iff_ne.mpr hfull, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  split
+  · rename_i hshift
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hshift
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_shiftLeft]
+    rw [hbit _ (by omega)]
+  · split
+    · rw [hmask immr (imms - immr + 1) (by omega), hbit imms (by omega)]
+    · have hlo := hmask 0 (imms + 1) (by omega)
+      simp only [BitVec.ushiftRight_zero] at hlo
+      rw [hlo, hbit imms (by omega)]
+
 theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     {lay : FrameLayout} {callees : CalleeEnv} {rb0 : MachineRegs} {atomBase : BitVec 64}
@@ -489,45 +529,50 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
   unfold liftFnInst at hlift; dsimp only at hlift
   cases w with
   | W64 =>
-    have h1_64 : ∀ (pop : PureOp) (res : BitVec 64),
-        (do let (rnId, st1) ← st.readReg64 lay rn
+    have h1_64 : ∀ (pop : PureOp),
+        (do let (rnId, st1) ← st.readRegLowBits64 lay rn (imms + 1)
             let (resId, st2) := st1.emit1 pop rnId
             st2.writeGpr rd (.ssa resId .i64)) = some st' →
-        evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) pop [.i64 (rb.readReg64 rn)] = .i64 res →
-        evalBitfield .W64 op (rb.readReg64 rd) (rb.readReg64 rn) immr imms = res →
+        immr < 64 → imms < 64 →
+        (∀ a : Val, evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) pop [a] =
+          .i64 (evalBitfield .W64 op (rb.readReg64 rd) a.as64 immr imms)) →
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
-      intro pop res hl hpop hbf
-      cases hr : st.readReg64 lay rn with
+      intro pop hl hrlt hslt hpop
+      cases hr : st.readRegLowBits64 lay rn (imms + 1) with
       | none => simp [hr] at hl
       | some p1 =>
         rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hl
         obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hl
-        have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
+        have pr1 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
         have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb pop rnId
         have pr := pr1.bind pr2
         obtain ⟨env2, hrel2, hpres2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hvr2, hvrval2⟩⟩, hwp2⟩ :=
           fnPureRun_exec pr (hrev.symm.trans hwr).symm hrel hwp
         have hres := hvrval2 _ (fun h => hpres12 rnId h) hrn1
-        have hrel' := fnWriteGpr_stateRel (v := res) hrel2 hl hvr2 (by rw [symValDenotes64, hres, hrnval1]; exact hpop)
+        have hrel' := fnWriteGpr_stateRel
+          (v := evalBitfield .W64 op (rb.readReg64 rd) (rb.readReg64 rn) immr imms)
+          hrel2 hl hvr2 (by
+            rw [symValDenotes64, hres, hpop, evalBitfield_lowBits op _ hrlt hslt hrnval1])
         refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
           (hcont env2 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres2 id hid) hwp2)
         dsimp only [evalPureInstr?, evalBitfieldPure, MachineRegs.readReg, MachineRegs.writeReg]
-        rw [hbf, atomOff_add4]
+        rw [atomOff_add4]
     cases op with
     | BFM =>
       by_cases hc : (decide (immr < 64) && decide (imms < 64)) = true
       · simp only [hc, ↓reduceIte] at hlift
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
         cases hr1 : st.readReg64 lay rd with
         | none => simp [hr1] at hlift
         | some p1 =>
           rcases p1 with ⟨rdId, st1⟩; simp only [hr1, bind, Option.bind] at hlift
-          cases hr2 : st1.readReg64 lay rn with
+          cases hr2 : st1.readRegLowBits64 lay rn (imms + 1) with
           | none => simp [hr2] at hlift
           | some p2 =>
             rcases p2 with ⟨rnId, st2⟩; simp only [hr2] at hlift
             obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
             have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
-            have pr2 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
+            have pr2 := fnReadRegLowBits64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
             have pr3 := fnEmit2_run (pl := pl) lay callees rb0 st2 rb (.bfm64 immr imms) rdId rnId
             have pr := (pr1.bind pr2).bind pr3
             obtain ⟨env3, hrel3, hpres3, ⟨⟨env2, ⟨⟨env1, ⟨hrd1, hrdv1⟩, hp12⟩, ⟨hrn2, hrnv2⟩⟩, hp23⟩, ⟨hvr3, hvrval3⟩⟩, hwp3⟩ :=
@@ -537,7 +582,9 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
               (fun _ => hp23 rnId hrn2) hrd2 hrn2
             have hrel' := fnWriteGpr_stateRel
               (v := evalBitfield .W64 .BFM (rb.readReg64 rd) (rb.readReg64 rn) immr imms)
-              hrel3 hlift hvr3 (by rw [symValDenotes64, hres, hrdv1, hrnv2])
+              hrel3 hlift hvr3 (by
+                rw [symValDenotes64, hres, hrdv1]
+                exact congrArg Val.i64 (evalBitfield_lowBits .BFM _ hc.1 hc.2 hrnv2))
             refine step_atom_pure_noReloc hctx ha hb hnone hatom_align hdec ?_
               (hcont env3 _ hrel' (hsl.trans pr.slots_eq) (fun id hid => by rw [hn]; exact hpres3 id hid) hwp3)
             dsimp only [evalPureInstr?, evalBitfieldPure, MachineRegs.readReg, MachineRegs.writeReg]
@@ -548,7 +595,9 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
       · simp only [hc, ↓reduceIte] at hlift
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
         obtain ⟨rfl, hlt⟩ := hc
-        exact h1_64 (.asr64Imm immr) (BitVec.sshiftRight (rb.readReg64 rn) (immr % 64)) hlift rfl (by
+        exact h1_64 (.asr64Imm immr) hlift hlt (by decide) (by
+          intro a
+          dsimp only [evalPureOp]
           unfold evalBitfield
           have hne : (BitfieldOp.SBFM == .UBFM) = false := rfl
           have heq : (BitfieldOp.SBFM == .SBFM) = true := rfl
@@ -556,15 +605,18 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
       · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte] at hlift
         by_cases hc2 : (decide (immr < 64) && decide (imms < 64)) = true
         · simp only [hc2, ↓reduceIte] at hlift
-          exact h1_64 (.sbfm64 immr imms) (evalBitfield .W64 .SBFM 0#64 (rb.readReg64 rn) immr imms) hlift rfl
-            (evalBitfield_dst_irrel .W64 .SBFM _ _ _ _ (by decide))
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+          exact h1_64 (.sbfm64 immr imms) hlift hc2.1 hc2.2 fun a =>
+            congrArg Val.i64 (evalBitfield_dst_irrel .W64 .SBFM _ a.as64 _ _ (by decide)).symm
         · simp only [Bool.eq_false_iff.mpr hc2, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
     | UBFM =>
       by_cases hc1 : (imms == 63 && decide (immr < 64)) = true
       · simp only [hc1, ↓reduceIte] at hlift
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc1
         obtain ⟨rfl, hlt⟩ := hc1
-        exact h1_64 (.lsr64Imm immr) (rb.readReg64 rn >>> (immr % 64)) hlift rfl (by
+        exact h1_64 (.lsr64Imm immr) hlift hlt (by decide) (by
+          intro a
+          dsimp only [evalPureOp]
           unfold evalBitfield
           have heq : (BitfieldOp.UBFM == .UBFM) = true := rfl
           simp [heq, Nat.mod_eq_of_lt hlt])
@@ -574,7 +626,9 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
           simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
           obtain ⟨hlt, heq⟩ := hc2
           have hms_lt : imms < 64 := by omega
-          exact h1_64 (.shl64Imm (64 - immr)) (rb.readReg64 rn <<< ((64 - immr) % 64)) hlift rfl (by
+          exact h1_64 (.shl64Imm (64 - immr)) hlift hlt hms_lt (by
+            intro a
+            dsimp only [evalPureOp]
             unfold evalBitfield
             have hu : (BitfieldOp.UBFM == .UBFM) = true := rfl
             have hs : (BitfieldOp.UBFM == .SBFM) = false := rfl
@@ -587,24 +641,25 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
         · simp only [Bool.eq_false_iff.mpr hc2, Bool.false_eq_true, ↓reduceIte] at hlift
           by_cases hc3 : (decide (immr < 64) && decide (imms < 64)) = true
           · simp only [hc3, ↓reduceIte] at hlift
-            exact h1_64 (.ubfm64 immr imms) (evalBitfield .W64 .UBFM 0#64 (rb.readReg64 rn) immr imms) hlift rfl
-              (evalBitfield_dst_irrel .W64 .UBFM _ _ _ _ (by decide))
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc3
+            exact h1_64 (.ubfm64 immr imms) hlift hc3.1 hc3.2 fun a =>
+              congrArg Val.i64 (evalBitfield_dst_irrel .W64 .UBFM _ a.as64 _ _ (by decide)).symm
           · simp only [Bool.eq_false_iff.mpr hc3, Bool.false_eq_true, ↓reduceIte] at hlift; cases hlift
   | W32 =>
     have h1_32 : ∀ (pop : PureOp) (res : BitVec 32),
-        (do let (rnId, st1) ← st.readReg32 rn
+        (do let (rnId, st1) ← st.readReg32 lay rn
             let (resId, st2) := st1.emit1 pop rnId
             st2.writeGpr rd (.ssa resId .i32)) = some st' →
         evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) pop [.i32 (rb.readReg32 rn)] = .i32 res →
         evalBitfield .W32 op (rb.readReg .W32 rd) (rb.readReg .W32 rn) immr imms = res.zeroExtend 64 →
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
       intro pop res hl hpop hbf
-      cases hr : st.readReg32 rn with
+      cases hr : st.readReg32 lay rn with
       | none => simp [hr] at hl
       | some p1 =>
         rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hl
         obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hl
-        have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+        have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
         have pr2 := fnEmit1_run (pl := pl) lay callees rb0 st1 rb pop rnId
         have pr := pr1.bind pr2
         obtain ⟨env2, hrel2, hpres2, ⟨⟨env1, ⟨hrn1, hrnval1⟩, hpres12⟩, ⟨hvr2, hvrval2⟩⟩, hwp2⟩ :=
@@ -621,17 +676,17 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
     | BFM =>
       by_cases hc : (decide (immr < 32) && decide (imms < 32)) = true
       · simp only [hc, ↓reduceIte] at hlift
-        cases hr1 : st.readReg32 rd with
+        cases hr1 : st.readReg32 lay rd with
         | none => simp [hr1] at hlift
         | some p1 =>
           rcases p1 with ⟨rdId, st1⟩; simp only [hr1, bind, Option.bind] at hlift
-          cases hr2 : st1.readReg32 rn with
+          cases hr2 : st1.readReg32 lay rn with
           | none => simp [hr2] at hlift
           | some p2 =>
             rcases p2 with ⟨rnId, st2⟩; simp only [hr2] at hlift
             obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
-            have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-            have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+            have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+            have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
             have pr3 := fnEmit2_run (pl := pl) lay callees rb0 st2 rb (.bfm32 immr imms) rdId rnId
             have pr := (pr1.bind pr2).bind pr3
             obtain ⟨env3, hrel3, hpres3, ⟨⟨env2, ⟨⟨env1, ⟨hrd1, hrdv1⟩, hp12⟩, ⟨hrn2, hrnv2⟩⟩, hp23⟩, ⟨hvr3, hvrval3⟩⟩, hwp3⟩ :=
@@ -715,7 +770,7 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
           · simp only [hc3, ↓reduceIte] at hlift
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hc3
             obtain ⟨hle_rs, hlt31⟩ := hc3
-            cases hr : st.readReg32 rn with
+            cases hr : st.readReg32 lay rn with
             | none => simp [hr] at hlift
             | some p1 =>
               rcases p1 with ⟨rnId, st1⟩; simp only [hr, bind, Option.bind] at hlift
@@ -740,7 +795,7 @@ theorem liftFnInst_bitfield_sound {onExit : ProcessOutcome → Prop} {pl : LinkP
                 by_cases hsum : immr + i < 32
                 · simp [hsum, show immr + i < 64 by omega]
                 · simp [hsum, show immr + i < 64 by omega]
-              have hpr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr
+              have hpr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr
               by_cases hz : (immr == 0) = true
               · simp only [hz, ↓reduceIte] at hlift
                 have hrz : immr = 0 := beq_iff_eq.mp hz
@@ -862,17 +917,17 @@ theorem liftFnInst_extr_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   | W32 =>
     by_cases hlt : lsb < 32
     · simp only [decide_eq_true hlt, ↓reduceIte] at hlift
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hlift
       | some p1 =>
         rcases p1 with ⟨rnId, st1⟩; simp only [hr1, bind, Option.bind] at hlift
-        cases hr2 : st1.readReg32 rm with
+        cases hr2 : st1.readReg32 lay rm with
         | none => simp [hr2] at hlift
         | some p2 =>
           rcases p2 with ⟨rmId, st2⟩; simp only [hr2] at hlift
           obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hlift
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           have pr3 := fnEmit2_run (pl := pl) lay callees rb0 st2 rb (.extr32 lsb) rnId rmId
           have pr := (pr1.bind pr2).bind pr3
           obtain ⟨env3, hrel3, hpres3, ⟨⟨env2, ⟨⟨env1, ⟨hrn1, hrnv1⟩, hp12⟩, ⟨hrm2, hrmv2⟩⟩, hp23⟩, ⟨hvr3, hvrval3⟩⟩, hwp3⟩ :=
@@ -928,7 +983,7 @@ theorem liftFnInst_addSubExt_sound {onExit : ProcessOutcome → Prop} {pl : Link
     unfold liftFnAddSubExtGen at hgl
     cases w with
     | W64 =>
-      cases hr1 : st.readReg64 lay rn with
+      cases hr1 : st.readRegData64 lay rn with
       | none => simp [hr1] at hgl
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1, bind, Option.bind] at hgl
@@ -936,7 +991,7 @@ theorem liftFnInst_addSubExt_sound {onExit : ProcessOutcome → Prop} {pl : Link
         | none => simp [hext] at hgl
         | some p2 =>
           rcases p2 with ⟨vm, st2⟩; simp only [hext] at hgl
-          have pr1 := fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr1 := fnReadRegData64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
           have pr2 := liftFnExtend64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hle hext
           have pr12 := pr1.bind pr2
           cases op
@@ -977,16 +1032,16 @@ theorem liftFnInst_addSubExt_sound {onExit : ProcessOutcome → Prop} {pl : Link
             dsimp only [evalPureInstr?, evalAddSubExtPure, rbNext, awc, y]
             rw [atomOff_add4]
     | W32 =>
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hgl
       | some p1 =>
         rcases p1 with ⟨vn, st1⟩; simp only [hr1, bind, Option.bind] at hgl
-        cases hext : liftFnExtend32 st1 rm ext shiftAmt with
+        cases hext : liftFnExtend32 lay st1 rm ext shiftAmt with
         | none => simp [hext] at hgl
         | some p2 =>
           rcases p2 with ⟨vm, st2⟩; simp only [hext] at hgl
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := liftFnExtend32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hle hext
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := liftFnExtend32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hle hext
           have pr12 := pr1.bind pr2
           cases op
           all_goals
@@ -1163,8 +1218,8 @@ theorem liftFnInst_dataProc2_sound {onExit : ProcessOutcome → Prop} {pl : Link
           by_cases h0 : rb.readReg64 rm = 0#64 <;> simp [h0])
   | W32 =>
     have h2_32 : ∀ (pop : PureOp) (res : BitVec 32),
-        (do let (rnId, st1) ← st.readReg32 rn
-            let (rmId, st2) ← st1.readReg32 rm
+        (do let (rnId, st1) ← st.readReg32 lay rn
+            let (rmId, st2) ← st1.readReg32 lay rm
             let (resId, st3) := st2.emit2 pop rnId rmId
             st3.writeGpr rd (.ssa resId .i32)) = some st' →
         evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) pop
@@ -1173,17 +1228,17 @@ theorem liftFnInst_dataProc2_sound {onExit : ProcessOutcome → Prop} {pl : Link
           some (pl.atomAddr atom.id + BitVec.ofNat 64 (off + 4), rb.writeReg32 rd res) →
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ F ∗ P) post := by
       intro pop res hl hpop heval
-      cases hr1 : st.readReg32 rn with
+      cases hr1 : st.readReg32 lay rn with
       | none => simp [hr1] at hl
       | some p1 =>
         rcases p1 with ⟨rnId, st1⟩; simp only [hr1, bind, Option.bind] at hl
-        cases hr2 : st1.readReg32 rm with
+        cases hr2 : st1.readReg32 lay rm with
         | none => simp [hr2] at hl
         | some p2 =>
           rcases p2 with ⟨rmId, st2⟩; simp only [hr2] at hl
           obtain ⟨hwr, hn, hsl, _, _⟩ := fnWriteGpr_meta hl
-          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr1
-          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hr2
+          have pr1 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr1
+          have pr2 := fnReadReg32_run (lay := lay) (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hr2
           have pr3 := fnEmit2_run (pl := pl) lay callees rb0 st2 rb pop rnId rmId
           have pr := (pr1.bind pr2).bind pr3
           obtain ⟨env3, hrel3, hpres3, ⟨⟨env2, ⟨⟨env1, ⟨hrn1, hrnv1⟩, hp12⟩, ⟨hrm2, hrmv2⟩⟩, hp23⟩, ⟨hvr3, hvrval3⟩⟩, hwp3⟩ :=

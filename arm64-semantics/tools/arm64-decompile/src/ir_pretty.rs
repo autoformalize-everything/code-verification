@@ -1138,6 +1138,7 @@ fn format_pure_op_rhs(
         PureOp::Const32(c) => fmt_u32_hex(c),
         PureOp::Const64(c) => fmt_u64_hex(c),
         PureOp::Const128(c) => format!("{:#x}", c),
+        PureOp::EntrySp64(_, off) => format!("entry_sp {off:+}"),
         PureOp::AllocaAddr(id, off) => {
             let base = alloca_names
                 .get(&id)
@@ -1333,6 +1334,23 @@ fn format_pure_op_rhs(
         PureOp::FmovSFrom32 => format!("fmov_s_w({})", g(0)),
         PureOp::Fmov64FromHiD => format!("fmov_x_hi_d({})", g(0)),
         PureOp::FmovHiDFrom64 => format!("fmov_hi_d_x({}, {})", g(0), g(1)),
+        PureOp::IntToFp { src_vec, src64, dst64, unsigned, fbits } => format!(
+            "{}_to_f{}({}i{},fbits={fbits}; {})",
+            if unsigned { "u" } else { "i" },
+            if dst64 { 64 } else { 32 },
+            if src_vec { "v." } else { "" },
+            if src64 { 64 } else { 32 },
+            g(0)
+        ),
+        PureOp::FmulElem { is64, index } => format!(
+            "fmul.{}({}, {}[{index}])", if is64 { "d" } else { "s" }, g(0), g(1)
+        ),
+        PureOp::FpDataProc1 { ftype, opcode } => {
+            format!("fp1(t={},op={}; {})", ftype, opcode, g(0))
+        }
+        PureOp::FpDataProc2 { ftype, opcode } => {
+            format!("fp2(t={},op={}; {}, {})", ftype, opcode, g(0), g(1))
+        }
         PureOp::SimdThreeSame { q, u, size, opc } => {
             format!("simd3(q={},u={},sz={},opc={:#x}; {}, {})", u8::from(q), u8::from(u), size, opc, g(0), g(1))
         }
@@ -3117,6 +3135,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }],
             sret_syms: vec![],
         };

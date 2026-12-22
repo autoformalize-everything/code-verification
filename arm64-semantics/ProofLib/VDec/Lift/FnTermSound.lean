@@ -496,7 +496,7 @@ theorem liftFnTerm_delta {m : FnMachCFG} {hints : FnHints} {st stEnd : FnLiftSta
           (liftFnJumpArgs_run (pl := default) (callees := emptyCalleeEnv) (rb0 := rb0) (atomBase := 0#64) (rb := rb0) hvalid hall64 h4)).revOps_eq⟩
       | tbz _ nz rt bit imm =>
         unfold liftFnTerm at hlift
-        cases h0 : st.readReg64 hints.layout rt with | none => simp [h0] at hlift | some p0 =>
+        cases h0 : st.readRegForBitTest hints.layout rt bit with | none => simp [h0] at hlift | some p0 =>
         rcases p0 with ⟨_, st0⟩; simp only [h0, bind, Option.bind] at hlift
         cases h1 : resolveFnBranchTarget m termOff imm with | none => simp [h1] at hlift | some tB =>
         simp only [h1] at hlift
@@ -507,7 +507,7 @@ theorem liftFnTerm_delta {m : FnMachCFG} {hints : FnHints} {st stEnd : FnLiftSta
         cases h4 : liftFnJumpArgs hints st1 fB stackArgs with | none => simp [h4] at hlift | some p4 =>
         rcases p4 with ⟨_, st2⟩; simp only [h4, Option.some.injEq] at hlift
         obtain ⟨_, rfl⟩ := Prod.mk.inj hlift
-        exact ⟨_, ((((fnReadReg64_run (pl := default) (callees := emptyCalleeEnv) (rb0 := rb0) (rb := rb0) hvalid h0).atBase 0#64).bind
+        exact ⟨_, ((((fnReadRegForBitTest_run (pl := default) (callees := emptyCalleeEnv) (rb0 := rb0) (rb := rb0) hvalid h0).atBase 0#64).bind
           (liftFnJumpArgs_run (pl := default) (callees := emptyCalleeEnv) (rb0 := rb0) (atomBase := 0#64) (rb := rb0) hvalid hall64 h3)).bind
           (liftFnJumpArgs_run (pl := default) (callees := emptyCalleeEnv) (rb0 := rb0) (atomBase := 0#64) (rb := rb0) hvalid hall64 h4)).revOps_eq⟩
       | _ => simp [liftFnTerm] at hlift
@@ -1701,7 +1701,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                     simp only [hfalse, Bool.false_eq_true, ↓reduceIte]; rw [fnAtomOff_add4, hoffF]
       | tbz _ isNonZero rt bit imm =>
         unfold liftFnTerm at hlift
-        cases hv : st.readReg64 hints.layout rt with
+        cases hv : st.readRegForBitTest hints.layout rt bit with
         | none => simp [hv] at hlift
         | some p0 =>
           rcases p0 with ⟨vId, st0⟩; simp only [hv, bind, Option.bind] at hlift
@@ -1722,7 +1722,7 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                 | some pf =>
                   rcases pf with ⟨fArgs, st2⟩; simp only [hfa, Option.some.injEq] at hlift
                   obtain ⟨rfl, rfl⟩ := Prod.mk.inj hlift
-                  have pr0 := (fnReadReg64_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hv).atBase (pl.atomAddr atom.id)
+                  have pr0 := (fnReadRegForBitTest_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) hvalid hv).atBase (pl.atomAddr atom.id)
                   have pr1 := liftFnJumpArgs_run (pl := pl) (callees := callees) (rb0 := rb0) (atomBase := pl.atomAddr atom.id) (rb := rb) hvalid hall64 hta
                   have pr2 := liftFnJumpArgs_run (pl := pl) (callees := callees) (rb0 := rb0) (atomBase := pl.atomAddr atom.id) (rb := rb) hvalid hall64 hfa
                   have pr := (pr0.bind pr1).bind pr2
@@ -1741,7 +1741,8 @@ theorem liftFnTerm_stack_sound_tail_sp_on {onExit : ProcessOutcome → Prop} {pl
                   have hvId1 : vId < st1.nextId := Nat.lt_of_lt_of_le hvId0 pr1.nextId_le
                   have hsa_lt0 : ∀ (sidx id : Nat), (stackArgs[sidx]?).join = some id → id < st0.nextId :=
                     fun s i hg => Nat.lt_of_lt_of_le (hsa_lt s i hg) pr0.nextId_le
-                  have hv2 : envGet env2 (toDeBruijn st2.nextId vId) = .i64 (rb.readReg64 rt) := by
+                  have hv2 : (envGet env2 (toDeBruijn st2.nextId vId)).as64.getLsbD bit =
+                      (rb.readReg64 rt).getLsbD bit := by
                     rw [hpres12 vId hvId1, hpres01 vId hvId0]; exact hvVal0
                   have htShift : envGetList env2 (tArgs.map (fun d => d + (st2.nextId - st1.nextId))) =
                       envGetList env1 tArgs := envGetList_shift' pr2.nextId_le hpres12 (htBnd hsa_lt0)

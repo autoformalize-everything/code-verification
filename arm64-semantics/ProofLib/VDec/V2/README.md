@@ -49,8 +49,15 @@ theorem foo_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 ### Supported ABI & Memory Coverage
 
 - **Full AAPCS64 GPR + FP/SIMD (`v0..v7`)**: Entry arguments, function returns (`retVRegs` on `FnHints`), and `BL` callee arguments/returns (`symSimdSigs` on `FnMachCFG`) follow canonical AAPCS64 ordering: args `[x8?] ++ x0..x(ac-1) ++ v0..v(vac-1)`, rets `x0..x(rc-1) ++ v0..v(vrc-1)`.
+- **Variadic calls and tail calls.** Known variadic externals and targets declared with `variadic = true` can share a signature across sites with different FP argument counts. Prepared arguments flow from their defining paths, and absent slots use undefined values. Fixed signatures require their FP operands on every path. Use `args` to supply a forwarded value and `call_sigs` to declare an FP count inference misses. See the [variadic examples](COOKBOOK.md#forwarding-to-a-variadic-callee).
+- **Scalar floating point.** V2 certifies single/double `SCVTF`/`UCVTF` (integer and fixed-point W/X and SIMD-scalar sources), `FCVT` S↔D, scalar register-to-register `FMOV` (S or D), `FABS`/`FNEG`/`FSQRT`, modeled `FRINT*` forms, `FMUL` (including indexed S/D elements), `FDIV`/`FADD`/`FSUB`/`FMAX`/`FMIN`/`FMAXNM`/`FMINNM`/`FNMUL`. The Arm64 package supplies Core's `FpSemantics` instance via [FpPure.lean](../IR/FpPure.lean), delegating to the trusted ISA definitions. V2 rejects FP16 forms.
+- **Symbolic frame values.** Scalar FP instructions can read a still-preserved incoming D lane as an arbitrary operand. Private slots retain the saved `d8..d15` values for restoration and support low-word loads from saved values, spilled stack addresses, and computed 64-bit values. Any supported 32-bit operation can read the low word of a stack address, including the current `WSP` and addresses formed in GPRs by immediate, shifted-register or extended-register `ADD`/`SUB`. Reads outside allocas use the concrete entry SP plus the tracked offset. At a control-flow join the incoming address retains all 64 bits and a W-register result is zero-extended.
 - **All 17 `LowIR.Op` memory operations stepped by `wp_step` / `wp_steps`**: scalar `load`/`store`, `loadD`/`storeD`, `loadQ`/`storeQ`, `loadPair64`/`storePair64`, `loadPairQ`/`storePairQ`, multi-vector `loadVecN`/`storeVecN`, and atomics `loadAtomic`/`storeAtomic`/`atomicRmw`/`cas`/`stxr`.
 - **One-line V1 callee interop**: Bridge any V1 `AbiCallOk` (such as `VerifiedLibraries/*`) into `FnSpecAt` via `fnSpecAt_of_abiCallOk_c`, `fnSpecAt_of_abiCallOk_sret`, or `fnSpecAt_of_abiCallOk_ofAbiSpec` (`CallSpec.ofAbiSpec`).
+
+The 64-bit variable shifts `LSLV`, `LSRV`, `ASRV`, and `RORV` still use the ordinary
+64-bit reader for their shift count. A symbolic stack address outside the allocas
+can fail to lift as that operand even though the machine uses only its low six bits.
 
 ## Ephemeral vs. Durable Porting Memory Convention
 

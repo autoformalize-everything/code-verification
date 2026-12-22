@@ -1117,6 +1117,8 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
 
 /-! ## Generalized Monadic `LowIR` Evaluator -/
 
+variable [FpSemantics]
+
 /-- Effect-polymorphic straight-line evaluator for `LowIR` operations into `MProg`.
     Supports all `.pure` ops (including `.allocaAddr`), `.undef64`, `.load`, `.loadPair64`,
     `.loadD`, `.loadQ`, `.store`, `.storePair64`, `.storeD`, `.storeQ`, `.call`, and
@@ -1125,7 +1127,7 @@ theorem AllocaRegionsMatch_evalMProgPure {α : Type} {ab : AllocaId → BitVec 6
     List Op → List Val → MProg (List Val)
   | [], env => .ret env
   | .pure op args :: rest, env =>
-      let v := evalPureOp symAddr allocaBase op (envGetList env args)
+      let v := evalPureOpWith symAddr allocaBase op (envGetList env args)
       evalMonadicOps symAddr allocaBase rest (v :: env)
   | .undef64 :: rest, env =>
       .undef64 fun v => evalMonadicOps symAddr allocaBase rest (.i64 v :: env)
@@ -1303,7 +1305,7 @@ theorem evalMonadicOps_pure_step {symAddr : SymId → BitVec 64} {allocaBase : A
     {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val} :
     evalMonadicOps symAddr allocaBase (.pure op args :: rest) env =
       evalMonadicOps symAddr allocaBase rest
-        (evalPureOp symAddr allocaBase op (envGetList env args) :: env) := rfl
+        (evalPureOpWith symAddr allocaBase op (envGetList env args) :: env) := rfl
 
 theorem evalMonadicOps_undef64_step {symAddr : SymId → BitVec 64}
     {allocaBase : AllocaId → BitVec 64} {rest : List Op} {env : List Val} :
@@ -1459,15 +1461,6 @@ theorem evalMonadicOps_callIndirectSret_step {symAddr : SymId → BitVec 64}
 
 /-! ## Embedding `VDec.Extract.State` into `VDec.Extract.Monadic` -/
 
-private theorem evalPureOp_indep_allocaBase (symAddr : SymId → BitVec 64)
-    (ab1 ab2 : AllocaId → BitVec 64) (op : PureOp) (args : List Val)
-    (hna : ∀ s o, op ≠ .allocaAddr s o) :
-    evalPureOp symAddr ab1 op args = evalPureOp symAddr ab2 op args := by
-  cases op with
-  | allocaAddr s o => exact False.elim (hna s o rfl)
-  | _ =>
-      rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl
-
 /-- `evalStateOps` is a pure specialization of `evalMonadicOps` interpreted by `evalMProgPure`. -/
 theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
     {ab : AllocaId → BitVec 64} {ro : List ReadRegion}
@@ -1486,7 +1479,9 @@ theorem evalStateOps_to_monadic {symAddr : SymId → BitVec 64}
           rw [evalStateOps_pure_step hna] at h
           have hna' : ∀ s o, pop ≠ PureOp.allocaAddr s o := by
             intro s o hc; subst hc; simp [isStateOp] at hna
-          rw [evalPureOp_indep_allocaBase symAddr (fun _ => 0#64) ab pop _ hna'] at h
+          have hs : ∀ n off, pop ≠ PureOp.entrySp64 n off := by
+            intro n off hc; subst hc; simp [isStateOp] at hna
+          rw [evalPureOp_allocaBase_irrel symAddr (fun _ => 0#64) ab pop _ hna' hs] at h
           exact ih h
       | load w signed out64 addrIdx =>
           simp only [evalStateOps, Bind.bind, Option.bind] at h

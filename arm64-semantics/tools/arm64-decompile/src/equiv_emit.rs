@@ -61,7 +61,9 @@ pub fn check_pure_eligibility(ir: &IrFn) -> PureEligibility {
         for op in &blk.ops {
             match op {
                 Op::Pure(PureOp::SymAddr(_, _), _) => uses_sym = true,
-                Op::Pure(PureOp::AllocaAddr(_, _), _) => has_call_or_undef_or_atomic = true,
+                Op::Pure(PureOp::AllocaAddr(_, _) | PureOp::EntrySp64(_, _), _) => {
+                    has_call_or_undef_or_atomic = true;
+                }
                 Op::Pure(_, _) => {}
                 Op::Load { .. } | Op::LoadPair64 { .. } | Op::LoadD { .. } => uses_mem = true,
                 Op::Store { .. } | Op::StorePair64 { .. } => has_store = true,
@@ -3467,6 +3469,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let src_meta = EquivFnMeta::from_ir("callerO0", "callerO0Atom", &src, sigs);
         let bin_meta = EquivFnMeta::from_ir("callerO2", "callerO2Atom", &bin, vec![]);
@@ -3614,6 +3617,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let fuel_ir = IrFn {
             entry: 0,

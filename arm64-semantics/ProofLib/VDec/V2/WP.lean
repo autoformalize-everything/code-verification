@@ -163,6 +163,7 @@ theorem CallCfg.checkTailCall_of_checkCall {cfg : CallCfg} {sym : SymId}
 
 /-- Canonical AArch64 `V2Arch` instance backed by `arm64VDecWorld` and `instIpmLogicAtomSep`. -/
 @[expose, reducible] def arm64V2Arch : V2Arch SepProp where
+  fp := arm64FpSemantics
   logic             := instIpmLogicAtomSep
   EnvCtx            := ProcessOutcome → Prop
   CallSig           := CallSig

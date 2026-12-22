@@ -638,6 +638,46 @@ fn fmt_instr(inst: Instr) -> String {
             ".fmovGprVec {} {}#2 {}#2 {}#3 {}#5 {}#5",
             sf, ftype, rmode, opcode, rn, rd
         ),
+        Instr::FpDataProc1 {
+            ftype,
+            opcode,
+            rn,
+            rd,
+        } => format!(".fpDataProc1 {}#2 {}#6 {}#5 {}#5", ftype, opcode, rn, rd),
+        Instr::FpDataProc2 {
+            ftype,
+            rm,
+            opcode,
+            rn,
+            rd,
+        } => format!(
+            ".fpDataProc2 {}#2 {}#5 {}#4 {}#5 {}#5",
+            ftype, rm, opcode, rn, rd
+        ),
+        Instr::GprFixedToFp { src64, dst64, unsigned, fbits, rn, rd } => format!(
+            ".fpFixedConv {} {}#2 0#2 {}#3 {}#6 {}#5 {}#5",
+            src64, dst64 as u8, 2 + unsigned as u8, 64 - fbits, rn, rd
+        ),
+        Instr::FmulElemScalar { is64, index, rm, rn, rd } => format!(
+            ".simdElem (.fp true true .fmul .{} {}#3 {}#5 {}#5 {}#5)",
+            if is64 { "d" } else { "s" }, index, rm, rn, rd
+        ),
+        Instr::SimdIntToFpScalar { unsigned, is64, fbits: 0, rn, rd } => format!(
+            ".simdIntToFpScalar {} {} {}#5 {}#5", unsigned, is64, rn, rd
+        ),
+        Instr::SimdIntToFpScalar {
+            unsigned,
+            fbits,
+            is64,
+            rn,
+            rd,
+        } => {
+            let imm = (if is64 { 128 } else { 64 }) - fbits;
+            format!(
+                ".simdScalar (.shiftImm {} {}#4 {}#3 28#5 {}#5 {}#5)",
+                unsigned, imm >> 3, imm & 7, rn, rd
+            )
+        }
         Instr::SimdImmShift {
             q,
             op,
@@ -881,6 +921,9 @@ pub(crate) fn fmt_pure_op(op: &PureOp) -> String {
                 format!("(.allocaAddr {} {})", slot, off)
             }
         }
+        PureOp::EntrySp64(num_allocas, off) => {
+            format!("(.entrySp64 {} {})", num_allocas, fmt_int(off))
+        }
         PureOp::SymAddr(sym, addend) => {
             if addend < 0 {
                 format!("(.symAddr {} ({}))", sym, addend)
@@ -1002,6 +1045,20 @@ pub(crate) fn fmt_pure_op(op: &PureOp) -> String {
         PureOp::FmovSFrom32 => ".fmovSFrom32".into(),
         PureOp::Fmov64FromHiD => ".fmov64FromHiD".into(),
         PureOp::FmovHiDFrom64 => ".fmovHiDFrom64".into(),
+        PureOp::IntToFp {
+            src_vec,
+            src64,
+            dst64,
+            unsigned,
+            fbits,
+        } => format!("(.intToFp {src_vec} {src64} {dst64} {unsigned} {fbits})"),
+        PureOp::FmulElem { is64, index } => format!("(.fmulElem {is64} {index}#3)"),
+        PureOp::FpDataProc1 { ftype, opcode } => {
+            format!("(.fpDataProc1 {}#2 {}#6)", ftype, opcode)
+        }
+        PureOp::FpDataProc2 { ftype, opcode } => {
+            format!("(.fpDataProc2 {}#2 {}#4)", ftype, opcode)
+        }
         PureOp::SimdThreeSame { q, u, size, opc } => {
             format!("(.simdThreeSame {} {} {}#2 {}#5)", q, u, size, opc)
         }
@@ -3465,6 +3522,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }],
             sret_syms: vec![],
         };
@@ -3608,6 +3666,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }],
             sret_syms: vec![],
         };

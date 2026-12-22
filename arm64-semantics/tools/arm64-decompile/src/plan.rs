@@ -492,6 +492,7 @@ fn try_lift_atom(
                 vret_count: 0,
                 uses_sret: entry_args.contains(&8),
                 sret_override: None,
+                variadic_override: None,
             });
         let mut mach = fn_lift::build_fn_mach_cfg_with_self(
             bytes,
@@ -1897,6 +1898,26 @@ impl Hash for CanonPureOp {
             PureOp::SimdSetLaneFromChunk { w, idx, s } => {
                 141u8.hash(state);
                 (*w as u8, idx, s).hash(state);
+            }
+            PureOp::IntToFp { src_vec, src64, dst64, unsigned, fbits } => {
+                142u8.hash(state);
+                (src_vec, src64, dst64, unsigned, fbits).hash(state);
+            }
+            PureOp::FmulElem { is64, index } => {
+                145u8.hash(state);
+                (is64, index).hash(state);
+            }
+            PureOp::FpDataProc1 { ftype, opcode } => {
+                143u8.hash(state);
+                (ftype, opcode).hash(state);
+            }
+            PureOp::EntrySp64(num_allocas, off) => {
+                146u8.hash(state);
+                (num_allocas, off).hash(state);
+            }
+            PureOp::FpDataProc2 { ftype, opcode } => {
+                144u8.hash(state);
+                (ftype, opcode).hash(state);
             }
         }
     }

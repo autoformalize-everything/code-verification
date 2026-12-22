@@ -89,6 +89,9 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
       else
         readMemRegionsN rest addr len
 
+section
+variable [FpSemantics]
+
 /-- Pure / read-only evaluator for a straight-line sequence of `LowIR` operations.
     Supports non-`allocaAddr` `.pure` ops, `.load`, `.loadPair64`, and `.loadD`.
     Rejects `allocaAddr`, `undef64`, writes, calls, and other unsupported ops by returning `none`. -/
@@ -96,9 +99,10 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
     List Op → List Val → Option (List Val)
   | [], env => some env
   | .pure (.allocaAddr _ _) _ :: _, _ => none
+  | .pure (.entrySp64 _ _) _ :: _, _ => none
   | .pure op args :: rest, env =>
       evalPureOps symAddr mem rest
-        (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env)
+        (evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) :: env)
   | .load w signed out64 addrIdx :: rest, env => do
       let bs ← readMemRegions mem (envGet env addrIdx).as64 w
       evalPureOps symAddr mem rest (decodeLoadVal w signed out64 bs :: env)
@@ -204,13 +208,15 @@ theorem evalPureFuel_mono {fn : IRFn} {symAddr : SymId → BitVec 64} {mem : Lis
                   | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                       simp [hterm] at heval
 
-/-- Evaluating any non-`allocaAddr` `PureOp` is independent of the `allocaBase` map. -/
+/-- Pure operations that read neither alloca addresses nor entry SP are independent of the address map. -/
 theorem evalPureOp_allocaBase_irrel (symAddr : SymId → BitVec 64)
     (ab1 ab2 : AllocaId → BitVec 64) (op : PureOp) (args : List Val)
-    (h : ∀ slot off, op ≠ .allocaAddr slot off) :
-    evalPureOp symAddr ab1 op args = evalPureOp symAddr ab2 op args := by
+    (h : ∀ slot off, op ≠ .allocaAddr slot off)
+    (hs : ∀ n off, op ≠ .entrySp64 n off) :
+    evalPureOpWith symAddr ab1 op args = evalPureOpWith symAddr ab2 op args := by
   cases op with
   | allocaAddr slot off => exact absurd rfl (h slot off)
+  | entrySp64 n off => exact absurd rfl (hs n off)
   | _ => rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> rfl
 
 /-! ## Computable Acyclic Pure/Read-Only Extractor -/
@@ -225,9 +231,12 @@ structure PureProg where
 deriving instance DecidableEq for PureProg
 end
 
+end
+
 /-- Check whether an `Op` is pure (without `allocaAddr`), a scalar `load`, `loadPair64`, or `loadD`. -/
 @[expose] def isPureOp : Op → Bool
   | .pure (.allocaAddr _ _) _ => false
+  | .pure (.entrySp64 _ _) _ => false
   | .pure _ _ => true
   | .load _ _ _ _ => true
   | .loadPair64 _ => true
@@ -279,7 +288,7 @@ end
   if isPureAcyclicFn fn then some { fn := fn, maxFuel := fn.blocks.length } else none
 
 /-- Evaluate an extracted `PureProg` from its entry block with its certified fuel bound. -/
-@[expose] def evalPure (p : PureProg) (symAddr : SymId → BitVec 64)
+@[expose] def evalPure [FpSemantics] (p : PureProg) (symAddr : SymId → BitVec 64)
     (mem : List ReadRegion) (args : List Val) : Option (List Val) :=
   evalPureFuel p.fn symAddr mem p.maxFuel p.fn.entry args
 
@@ -304,7 +313,7 @@ theorem extractPure_allocas {fn : IRFn} {p : PureProg} (h : extractPure fn = som
   · cases h
 
 /-- One-step unfolding of `evalPureFuel` at a concrete `BasicBlock` without unfolding `fn`. -/
-theorem evalPureFuel_succ_blk {fn : IRFn} {symAddr : SymId → BitVec 64}
+theorem evalPureFuel_succ_blk [FpSemantics] {fn : IRFn} {symAddr : SymId → BitVec 64}
     {mem : List ReadRegion} {fuel : Nat} {bid : BlockId} {args : List Val}
     {blk : BasicBlock} (hblk : fn.blocks[bid]? = some blk) :
     evalPureFuel fn symAddr mem (fuel + 1) bid args =
@@ -360,6 +369,9 @@ theorem ite_bool_congr_some_i64 (c : Bool) (t f : BitVec 64)
 
 /-! ## Fast Translation-Validation Tactic (`ir_extract_eq`) -/
 
+section
+variable [FpSemantics]
+
 /-- One-step pure-op equation for `evalPureOps` (`O(1)` per op in the kernel, preventing `O(2^N)`
     environment duplication during kernel WHNF reduction). -/
 theorem evalPureOps_pure_step {symAddr : SymId → BitVec 64} {mem : List ReadRegion}
@@ -367,9 +379,9 @@ theorem evalPureOps_pure_step {symAddr : SymId → BitVec 64} {mem : List ReadRe
     (hna : isPureOp (.pure op args) = true := by rfl) :
     evalPureOps symAddr mem (.pure op args :: rest) env =
       evalPureOps symAddr mem rest
-        (evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) :: env) := by
+        (evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) :: env) := by
   cases op with
-  | allocaAddr _ _ => simp [isPureOp] at hna
+  | allocaAddr _ _ | entrySp64 _ _ => simp [isPureOp] at hna
   | _ => rfl
 
 /-- One-step scalar-load equation for `evalPureOps` (`O(1)` in the kernel). -/
@@ -407,7 +419,7 @@ theorem evalPureOps_pure_let64_map {α : Type} {f : α → List Val}
     {cont : List Val → Option (List Val)}
     {rhsVal : BitVec 64} {rhsBody : BitVec 64 → Option α}
     (hna : isPureOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .i64 rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .i64 rhsVal)
     (hrest : ∀ x : BitVec 64,
       (evalPureOps symAddr mem rest (.i64 x :: env)).bind cont = (rhsBody x).map f) :
     (evalPureOps symAddr mem (.pure op args :: rest) env).bind cont =
@@ -421,7 +433,7 @@ theorem evalPureOps_pure_let32_map {α : Type} {f : α → List Val}
     {cont : List Val → Option (List Val)}
     {rhsVal : BitVec 32} {rhsBody : BitVec 32 → Option α}
     (hna : isPureOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .i32 rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .i32 rhsVal)
     (hrest : ∀ x : BitVec 32,
       (evalPureOps symAddr mem rest (.i32 x :: env)).bind cont = (rhsBody x).map f) :
     (evalPureOps symAddr mem (.pure op args :: rest) env).bind cont =
@@ -435,7 +447,7 @@ theorem evalPureOps_pure_let128_map {α : Type} {f : α → List Val}
     {cont : List Val → Option (List Val)}
     {rhsVal : BitVec 128} {rhsBody : BitVec 128 → Option α}
     (hna : isPureOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .v128 rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .v128 rhsVal)
     (hrest : ∀ x : BitVec 128,
       (evalPureOps symAddr mem rest (.v128 x :: env)).bind cont = (rhsBody x).map f) :
     (evalPureOps symAddr mem (.pure op args :: rest) env).bind cont =
@@ -449,7 +461,7 @@ theorem evalPureOps_pure_letFlags_map {α : Type} {f : α → List Val}
     {cont : List Val → Option (List Val)}
     {rhsVal : PState} {rhsBody : PState → Option α}
     (hna : isPureOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = .flags rhsVal)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = .flags rhsVal)
     (hrest : ∀ x : PState,
       (evalPureOps symAddr mem rest (.flags x :: env)).bind cont = (rhsBody x).map f) :
     (evalPureOps symAddr mem (.pure op args :: rest) env).bind cont =
@@ -462,7 +474,7 @@ theorem evalPureOps_pure_step_val_map {α : Type}
     {op : PureOp} {args : List Nat} {rest : List Op} {env : List Val}
     {cont : List Val → Option α} {v : Val} {rhs : Option α}
     (hna : isPureOp (.pure op args) = true)
-    (hv : evalPureOp symAddr (fun _ => 0#64) op (envGetList env args) = v)
+    (hv : evalPureOpWith symAddr (fun _ => 0#64) op (envGetList env args) = v)
     (hrest : (evalPureOps symAddr mem rest (v :: env)).bind cont = rhs) :
     (evalPureOps symAddr mem (.pure op args :: rest) env).bind cont = rhs := by
   rw [evalPureOps_pure_step hna, hv]; exact hrest
@@ -515,6 +527,8 @@ theorem evalPureOps_head1_let64_map {α : Type} {f : α → List Val}
       (let x := rhsVal; rhsBody x).map f := by
   subst hv; exact hrest val
 
+end
+
 section MetaHelpers
 
 open Lean Meta Elab Tactic
@@ -542,13 +556,13 @@ meta def foldValAs (e : Expr) : Expr :=
       let a := sub.appArg!
       if a.isAppOfArity ``VDec.IR.Val.i64 1 then some a.appArg!
       else if a.isAppOfArity ``VDec.IR.Val.i32 1 then
-        some (mkApp2 (mkConst ``BitVec.zeroExtend) (mkNatLit 64) a.appArg!)
+        some (mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) a.appArg!)
       else none
     else if sub.isAppOfArity ``VDec.IR.Val.as32 1 then
       let a := sub.appArg!
       if a.isAppOfArity ``VDec.IR.Val.i32 1 then some a.appArg!
       else if a.isAppOfArity ``VDec.IR.Val.i64 1 then
-        some (mkApp2 (mkConst ``BitVec.truncate) (mkNatLit 32) a.appArg!)
+        some (mkApp3 (mkConst ``BitVec.truncate) (mkNatLit 64) (mkNatLit 32) a.appArg!)
       else none
     else if sub.isAppOfArity ``VDec.IR.Val.as128 1 then
       let a := sub.appArg!
@@ -559,7 +573,7 @@ meta def foldValAs (e : Expr) : Expr :=
     else
       none
 
-/-- Build `fun _ => 0#64` matching `evalPureOp`'s zero-alloca base argument. -/
+/-- Build `fun _ => 0#64` matching `evalPureOpWith`'s zero-alloca base argument. -/
 meta def mkZeroAllocaFn : MetaM Expr := do
   let zero64 ← mkAppM ``BitVec.ofNat #[mkRawNatLit 64, mkRawNatLit 0]
   return Expr.lam `_ (mkConst ``Nat) zero64 .default
@@ -595,9 +609,9 @@ meta def mkValList : List Expr → Expr
   | [] => mkApp (mkConst ``List.nil [0]) (mkConst ``VDec.IR.Val)
   | x :: xs => mkValCons x (mkValList xs)
 
-/-- Evaluate `evalPureOp symAddr zeroFn op (envGetList env opArgs)` by indexing `env` in `O(|opArgs|)`
+/-- Evaluate `evalPureOpWith symAddr zeroFn op (envGetList env opArgs)` by indexing `env` in `O(|opArgs|)`
     and running reducible-only `whnf` (zero `Simp` / `getEqnsFor?` overhead) + `foldValAs`. -/
-meta def reducePureOpHead (symAddr zeroFn op env opArgs : Expr) : MetaM Expr := do
+meta def reducePureOpHead (fp symAddr zeroFn op env opArgs : Expr) : MetaM Expr := do
   let smallArgs ← match extractNatList? opArgs with
     | some idxs =>
         let mut vals : List Expr := []
@@ -609,7 +623,7 @@ meta def reducePureOpHead (symAddr zeroFn op env opArgs : Expr) : MetaM Expr := 
         if ok then pure (mkValList vals)
         else pure (mkApp2 (mkConst ``VDec.IR.envGetList) env opArgs)
     | none => pure (mkApp2 (mkConst ``VDec.IR.envGetList) env opArgs)
-  let headExpr := mkApp4 (mkConst ``VDec.IR.evalPureOp) symAddr zeroFn op smallArgs
+  let headExpr := mkApp5 (mkConst ``VDec.IR.evalPureOpWith) fp symAddr zeroFn op smallArgs
   let vRed ← withTransparency .reducible (whnf headExpr)
   return foldValAs vRed
 
@@ -692,7 +706,7 @@ meta def valAs64Expr (v : Expr) : MetaM Expr := do
   if v.isAppOfArity ``VDec.IR.Val.i64 1 then
     return v.appArg!
   else if v.isAppOfArity ``VDec.IR.Val.i32 1 then
-    return mkApp2 (mkConst ``BitVec.zeroExtend) (mkNatLit 64) v.appArg!
+    return mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) v.appArg!
   else
     return mkApp (mkConst ``VDec.IR.Val.as64) v
 
@@ -758,8 +772,9 @@ meta def normalizePureOpsHead (g : MVarId) : MetaM MVarId :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalPureOps 4 then return g
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalPureOps 5 then return g
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let mem := mArgs[1]!
     let ops0 := mArgs[2]!
@@ -768,7 +783,7 @@ meta def normalizePureOpsHead (g : MVarId) : MetaM MVarId :=
     let ops' ← if (ops1.find? (·.isLet)).isSome then Lean.Meta.zetaReduce ops1 else pure ops1
     let env' ← normalizeValEnv env
     if ops' == ops0 && env' == env then return g
-    let m' := mkApp4 (mkConst ``VDec.Extract.evalPureOps) symAddr mem ops' env'
+    let m' := mkApp5 (mkConst ``VDec.Extract.evalPureOps) fp symAddr mem ops' env'
     let lhs' := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]! m' cont
     let target' := mkApp3 (mkConst ``Eq [1]) eqTy lhs' rhs
     g.replaceTargetDefEq target'
@@ -783,8 +798,9 @@ meta def stepPureOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalPureOps 4 then return none
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalPureOps 5 then return none
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let mem := mArgs[1]!
     let ops := mArgs[2]!
@@ -795,7 +811,7 @@ meta def stepPureOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
     if !headOp.isAppOfArity ``VDec.IR.Op.pure 2 then return none
     let op := headOp.getAppArgs[0]!
     let opArgs := headOp.getAppArgs[1]!
-    let vRed ← reducePureOpHead symAddr zeroFn op env opArgs
+    let vRed ← reducePureOpHead fp symAddr zeroFn op env opArgs
     let rflHna := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
     -- Try lockstep `let`-matching against `Option.map f (let x := val; body)`
     if rhs.isAppOfArity ``Option.map 4 then
@@ -819,12 +835,12 @@ meta def stepPureOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
               let rflHv := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``VDec.IR.Val) expected
               let newEnv := mkValCons (mkApp (mkConst valCtor) (.bvar 0)) env
               let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-                (mkApp4 (mkConst ``VDec.Extract.evalPureOps) symAddr mem rest newEnv) cont
+                (mkApp5 (mkConst ``VDec.Extract.evalPureOps) fp symAddr mem rest newEnv) cont
               let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f body
               let nextType := Expr.forallE n ty (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
               let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
               let proof := mkAppN (mkConst lemName)
-                #[αR, f, symAddr, mem, op, opArgs, rest, env, cont, val, rhsBody, rflHna, rflHv, mvarRest]
+                #[fp, αR, f, symAddr, mem, op, opArgs, rest, env, cont, val, rhsBody, rflHna, rflHv, mvarRest]
               g.assign proof
               let (_, g') ← mvarRest.mvarId!.intro1P
               return some g'
@@ -832,11 +848,11 @@ meta def stepPureOpOne (zeroFn : Expr) (g : MVarId) : MetaM (Option MVarId) :=
     let rflHv := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``VDec.IR.Val) vRed
     let newEnv := mkValCons vRed env
     let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-      (mkApp4 (mkConst ``VDec.Extract.evalPureOps) symAddr mem rest newEnv) cont
+      (mkApp5 (mkConst ``VDec.Extract.evalPureOps) fp symAddr mem rest newEnv) cont
     let nextType := mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) lhsArgs[1]!) newLhs rhs
     let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
     let proof := mkAppN (mkConst ``VDec.Extract.evalPureOps_pure_step_val_map)
-      #[lhsArgs[1]!, symAddr, mem, op, opArgs, rest, env, cont, vRed, rhs, rflHna, rflHv, mvarRest]
+      #[fp, lhsArgs[1]!, symAddr, mem, op, opArgs, rest, env, cont, vRed, rhs, rflHna, rflHv, mvarRest]
     g.assign proof
     return some mvarRest.mvarId!
 
@@ -849,8 +865,9 @@ meta def stepPureHeadLet (idx : Nat) (g : MVarId) : MetaM MVarId :=
     let lhsArgs := lhs.getAppArgs
     let m := lhsArgs[2]!
     let cont := lhsArgs[3]!
-    if !m.isAppOfArity ``VDec.Extract.evalPureOps 4 then return g
-    let mArgs := m.getAppArgs
+    if !m.isAppOfArity ``VDec.Extract.evalPureOps 5 then return g
+    let fp := m.getAppArgs[0]!
+    let mArgs := m.getAppArgs.extract 1
     let symAddr := mArgs[0]!
     let mem := mArgs[1]!
     let ops := mArgs[2]!
@@ -879,12 +896,12 @@ meta def stepPureHeadLet (idx : Nat) (g : MVarId) : MetaM MVarId :=
       let rflHv := mkApp2 (mkConst ``Eq.refl [1]) ty val
       let newEnv := mkValCons (mkApp (mkConst valCtor) (.bvar 0)) tl
       let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-        (mkApp4 (mkConst ``VDec.Extract.evalPureOps) symAddr mem ops newEnv) cont
+        (mkApp5 (mkConst ``VDec.Extract.evalPureOps) fp symAddr mem ops newEnv) cont
       let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f body
       let nextType := Expr.forallE n ty (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
       let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
       let proof := mkAppN (mkConst lemName)
-        #[αR, f, symAddr, mem, ops, tl, cont, hdVal, val, rhsBody, rflHv, mvarRest]
+        #[fp, αR, f, symAddr, mem, ops, tl, cont, hdVal, val, rhsBody, rflHv, mvarRest]
       g.assign proof
       let (_, g') ← mvarRest.mvarId!.intro1P
       return g'
@@ -905,12 +922,12 @@ meta def stepPureHeadLet (idx : Nat) (g : MVarId) : MetaM MVarId :=
       let rflHv := mkApp2 (mkConst ``Eq.refl [1]) ty val
       let newEnv := mkValCons vHi (mkValCons (mkApp (mkConst ``VDec.IR.Val.i64) (.bvar 0)) tl)
       let newLhs := mkApp4 (mkConst ``Option.bind [0, 0]) lhsArgs[0]! lhsArgs[1]!
-        (mkApp4 (mkConst ``VDec.Extract.evalPureOps) symAddr mem ops newEnv) cont
+        (mkApp5 (mkConst ``VDec.Extract.evalPureOps) fp symAddr mem ops newEnv) cont
       let newRhs := mkApp4 (mkConst ``Option.map [0, 0]) αR βR f body
       let nextType := Expr.forallE n ty (mkApp3 (mkConst ``Eq [1]) (mkApp (mkConst ``Option [0]) βR) newLhs newRhs) .default
       let mvarRest ← mkFreshExprSyntheticOpaqueMVar nextType
       let proof := mkAppN (mkConst ``VDec.Extract.evalPureOps_head1_let64_map)
-        #[αR, f, symAddr, mem, ops, vHi, tl, cont, hdVal, val, rhsBody, rflHv, mvarRest]
+        #[fp, αR, f, symAddr, mem, ops, vHi, tl, cont, hdVal, val, rhsBody, rflHv, mvarRest]
       g.assign proof
       let (_, g') ← mvarRest.mvarId!.intro1P
       return g'
@@ -938,7 +955,7 @@ elab "ir_pure_blk_ops" : tactic => do
       try dsimp (config := { zeta := false }) only [List.reverse, List.reverseAux, List.append, Bind.bind]
       repeat (
         rw [evalPureOps_pure_step (hna := rfl)]
-        dsimp (config := { zeta := false }) only [evalPureOp, envGet, envGetList, Val.as64, Val.as32, Val.as128, Val.asFlags]))))
+        dsimp (config := { zeta := false }) only [evalPureOpWith, envGet, envGetList, Val.as64, Val.as32, Val.as128, Val.asFlags]))))
 
 elab "ir_pure_head_let" : tactic => do
   let g ← Lean.Elab.Tactic.getMainGoal
@@ -999,7 +1016,7 @@ macro "ir_pure_blk_term" : tactic => `(tactic| (
     `evalPureFuel` calls, making it safe for fuel-indexed loop proofs). -/
 macro "ir_extract_step" : tactic => `(tactic| (
   simp only [
-    evalPureOps, evalPureOp, evalCond,
+    evalPureOps, evalPureOpWith, evalCond,
     envGet, envGetList,
     Val.as64, Val.as32, Val.as128, Val.asFlags,
     List.reverse, List.reverseAux, List.append,
@@ -1007,11 +1024,11 @@ macro "ir_extract_step" : tactic => `(tactic| (
     Option.bind_some, Bind.bind, Pure.pure, Option.bind
   ]))
 
-/-- Reduce `evalPure` / `evalPureFuel` / `evalPureOps` / `evalPureOp` / `evalCond` and De Bruijn
+/-- Reduce `evalPure` / `evalPureFuel` / `evalPureOps` / `evalPureOpWith` / `evalCond` and De Bruijn
     environment lookups on a concrete acyclic `IRFn` without unfolding symbolic arithmetic or memory reads. -/
 macro "ir_extract_eq" : tactic => `(tactic| (
   simp only [
-    evalPure, evalPureFuel, evalPureOps, evalPureOp, evalCond,
+    evalPure, evalPureFuel, evalPureOps, evalPureOpWith, evalCond,
     envGet, envGetList,
     Val.as64, Val.as32, Val.as128, Val.asFlags,
     List.reverse, List.reverseAux, List.append,

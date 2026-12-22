@@ -203,6 +203,16 @@ impl FnLiftState {
         self.vreg[vn as usize].ok_or_else(|| anyhow::anyhow!("vreg v{} is not defined", vn))
     }
 
+    /// The incoming D lane is outside the IR ABI. Materialize it without replacing
+    /// the register binding or the private save slot used to restore it.
+    pub(super) fn read_fp_vreg(&mut self, vn: u8, low_lane: bool) -> Result<usize> {
+        if low_lane && self.is_d_saved(vn) {
+            self.read_vreg_or_undef(vn)
+        } else {
+            self.read_vreg(vn)
+        }
+    }
+
     pub(super) fn write_gpr(&mut self, rd: Reg, v: SymVal) -> Result<()> {
         match rd {
             Reg::Xzr => Ok(()),
@@ -268,10 +278,28 @@ impl FnLiftState {
         }
     }
 
-    pub(super) fn materialize32(&mut self, sv: SymVal) -> Result<usize> {
+    // Stack addresses used as data need not refer to an escaped alloca.
+    // Addressing modes still resolve the memory operand separately.
+    fn materialize_stack_value(&mut self, lay: &FrameLayout, off: i64) -> usize {
+        self.materialize_entry_sp(lay, off)
+            .unwrap_or_else(|_| self.emit0(PureOp::EntrySp64(lay.alloca_sizes().len(), off)))
+    }
+
+    pub(super) fn materialize_data64(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
+        match sv {
+            SymVal::EntrySp(off) => Ok(self.materialize_stack_value(lay, off)),
+            other => self.materialize64(lay, other),
+        }
+    }
+
+    pub(super) fn materialize32(&mut self, lay: &FrameLayout, sv: SymVal) -> Result<usize> {
         match sv {
             SymVal::Ssa(id, IrTy::I32) => Ok(id),
             SymVal::Ssa(id, IrTy::I64) => Ok(self.emit1(PureOp::Trunc64to32, id)),
+            SymVal::EntrySp(off) => {
+                let id64 = self.materialize_stack_value(lay, off);
+                Ok(self.emit1(PureOp::Trunc64to32, id64))
+            }
             SymVal::SavedCallee(_)
             | SymVal::SavedD(_)
             | SymVal::SymPage { .. }
@@ -299,38 +327,62 @@ impl FnLiftState {
         }
     }
 
+    /// Read a defined integer operand, including stack addresses outside the allocas.
+    pub(super) fn read_reg_data64(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
+        if r != Reg::Xzr && self.read_reg_sym(r).is_none() {
+            bail!("register {:?} is not defined", r);
+        }
+        self.read_reg64_or_undef(lay, r)
+    }
+
+    /// Read an i64 operand for a consumer that only observes its low bits.
+    pub(super) fn read_reg_low_bits64(
+        &mut self,
+        lay: &FrameLayout,
+        r: Reg,
+        bits: usize,
+    ) -> Result<usize> {
+        match self.read_reg64(lay, r) {
+            Err(_) if bits <= 32 => {
+                let word = self.read_reg32(lay, r)?;
+                Ok(self.emit1(PureOp::Zext32to64, word))
+            }
+            result => result,
+        }
+    }
+
     pub(super) fn read_reg64_or_undef(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const64(0))),
-            Reg::Sp => self.materialize_entry_sp(lay, self.sp_off),
+            Reg::Sp => Ok(self.materialize_stack_value(lay, self.sp_off)),
             Reg::Gpr(idx) if idx < 31 => match self.gpr[idx as usize].clone() {
-                Some(sv) => self.materialize64(lay, sv),
+                Some(sv) => self.materialize_data64(lay, sv),
                 None => Ok(self.push_op(Op::Undef64)),
             },
             _ => bail!("invalid GPR {:?}", r),
         }
     }
 
-    pub(super) fn read_reg32(&mut self, r: Reg) -> Result<usize> {
+    pub(super) fn read_reg32(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const32(0))),
-            Reg::Sp => bail!("cannot read SP as 32-bit"),
+            Reg::Sp => self.materialize32(lay, SymVal::EntrySp(self.sp_off)),
             Reg::Gpr(idx) if idx < 31 => {
                 let Some(sv) = self.gpr[idx as usize].clone() else {
                     bail!("register w{} is not defined", idx);
                 };
-                self.materialize32(sv)
+                self.materialize32(lay, sv)
             }
             _ => bail!("invalid GPR {:?}", r),
         }
     }
 
-    pub(super) fn read_reg32_or_undef(&mut self, r: Reg) -> Result<usize> {
+    pub(super) fn read_reg32_or_undef(&mut self, lay: &FrameLayout, r: Reg) -> Result<usize> {
         match r {
             Reg::Xzr => Ok(self.emit0(PureOp::Const32(0))),
-            Reg::Sp => bail!("cannot read SP as 32-bit"),
+            Reg::Sp => self.materialize32(lay, SymVal::EntrySp(self.sp_off)),
             Reg::Gpr(idx) if idx < 31 => match self.gpr[idx as usize].clone() {
-                Some(sv) => self.materialize32(sv),
+                Some(sv) => self.materialize32(lay, sv),
                 None => {
                     let id64 = self.push_op(Op::Undef64);
                     Ok(self.emit1(PureOp::Trunc64to32, id64))
@@ -343,7 +395,7 @@ impl FnLiftState {
     pub(super) fn read_reg_w(&mut self, lay: &FrameLayout, w: RegWidth, r: Reg) -> Result<usize> {
         match w {
             RegWidth::W64 => self.read_reg64(lay, r),
-            RegWidth::W32 => self.read_reg32(r),
+            RegWidth::W32 => self.read_reg32(lay, r),
         }
     }
 

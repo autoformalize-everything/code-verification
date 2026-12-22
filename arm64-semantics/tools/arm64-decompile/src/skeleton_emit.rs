@@ -147,7 +147,7 @@ fn classify_pure_shape(mach: &FnMachCfg, hints: &FnHints, ir: &IrFn) -> Option<S
     for (bi, blk) in ir.blocks.iter().enumerate() {
         for op in &blk.ops {
             match op {
-                Op::Pure(PureOp::AllocaAddr(_, _), _) => return None,
+                Op::Pure(PureOp::AllocaAddr(_, _) | PureOp::EntrySp64(_, _), _) => return None,
                 Op::Pure(PureOp::SymAddr(_, _), _) => uses_sym = true,
                 Op::Pure(_, _) => {}
                 Op::Undef64
@@ -2244,6 +2244,7 @@ pub fn emit_proof_skeleton_full(
                     vret_count: 0,
                     uses_sret: c.uses_sret,
                     sret_override: None,
+                    variadic_override: None,
                 })
                 .collect()
         })
@@ -5072,6 +5073,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
             CallSig {
                 sym_id: 1,
@@ -5085,6 +5087,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
         ];
         let (mach, fn_hints) = dummy_mach_and_hints(&[0], &[0], sigs);
@@ -5205,6 +5208,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let (mach, fn_hints) = dummy_mach_and_hints(&[0], &[0], sigs);
         let ir = IrFn {
@@ -5276,6 +5280,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }];
             let (mach, fn_hints) = dummy_mach_and_hints(&regs, &[0], sigs);
             let ir = IrFn {
@@ -5337,6 +5342,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let (mach, fn_hints) = dummy_mach_and_hints(&[0, 1], &[0], sigs);
         let ir = IrFn {
@@ -6873,6 +6879,7 @@ mod tests {
             vret_count: 0,
             uses_sret: true,
             sret_override: None,
+            variadic_override: None,
         }];
         let (mach_atom, fn_hints_atom) = dummy_mach_and_hints(&[0], &[], sigs);
         let skel_atom = emit_proof_skeleton(&cfg, &mach_atom, &fn_hints_atom, &ir);

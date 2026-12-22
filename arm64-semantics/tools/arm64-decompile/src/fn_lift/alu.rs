@@ -87,7 +87,7 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, MoveWideOp::MOVK) => {
-                let old_id = self.read_reg32(rd)?;
+                let old_id = self.read_reg32(lay, rd)?;
                 let mask = (!(0xffffu64 << hw)) as u32;
                 let mask_id = self.emit0(PureOp::Const32(mask));
                 let cleared = self.emit2(PureOp::And32, old_id, mask_id);
@@ -163,19 +163,13 @@ impl FnLiftState {
                     }
                     bail!("invalid symbolic SP add -> {}", new_off);
                 }
+                // A GPR can hold a numeric address outside the frame. Memory
+                // instructions validate the effective address when it is used.
                 (RegWidth::W64, AddSubOp::ADD, Reg::Gpr(_)) => {
-                    let new_off = base_off + imm_val;
-                    if -(lay.frame_size as i64) <= new_off && new_off <= 0 {
-                        return self.write_gpr(rd, SymVal::EntrySp(new_off));
-                    }
-                    bail!("symbolic add off {} out of frame", new_off);
+                    return self.write_gpr(rd, SymVal::EntrySp(base_off + imm_val));
                 }
                 (RegWidth::W64, AddSubOp::SUB, Reg::Gpr(_)) => {
-                    let new_off = base_off - imm_val;
-                    if -(lay.frame_size as i64) <= new_off && new_off <= 0 {
-                        return self.write_gpr(rd, SymVal::EntrySp(new_off));
-                    }
-                    bail!("symbolic sub off {} out of frame", new_off);
+                    return self.write_gpr(rd, SymVal::EntrySp(base_off - imm_val));
                 }
                 _ => {}
             }
@@ -220,8 +214,10 @@ impl FnLiftState {
                 }
             }
         }
-        let vn = self.read_reg_w(lay, w, rn)?;
-        let vm0 = self.read_reg_w(lay, w, rm)?;
+        let (vn, vm0) = match w {
+            RegWidth::W64 => (self.read_reg_data64(lay, rn)?, self.read_reg_data64(lay, rm)?),
+            RegWidth::W32 => (self.read_reg32(lay, rn)?, self.read_reg32(lay, rm)?),
+        };
         let vm = self.lift_shift_imm(w, sh, amt, vm0, false)?;
         let res_op = match (w, op.is_sub()) {
             (RegWidth::W64, false) => PureOp::Add64,
@@ -267,14 +263,14 @@ impl FnLiftState {
             if let Some(SymVal::CodeAnchor { anchor_off }) = self.read_reg_sym(rn) {
                 let off_id = match ext {
                     ExtendType::UXTW => {
-                        let rm32 = self.read_reg32(rm)?;
+                        let rm32 = self.read_reg32(lay, rm)?;
                         self.emit1(PureOp::Zext32to64, rm32)
                     }
                     ExtendType::SXTW => {
-                        let rm32 = self.read_reg32(rm)?;
+                        let rm32 = self.read_reg32(lay, rm)?;
                         self.emit1(PureOp::Sext32to64, rm32)
                     }
-                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg64(lay, rm)?,
+                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg_data64(lay, rm)?,
                     _ => unreachable!(),
                 };
                 return self.write_gpr(
@@ -289,33 +285,33 @@ impl FnLiftState {
         }
         match w {
             RegWidth::W64 => {
-                let rn_id = self.read_reg64(lay, rn)?;
+                let rn_id = self.read_reg_data64(lay, rn)?;
                 let ext_id = match ext {
                     ExtendType::UXTW => {
-                        let rm32 = self.read_reg32(rm)?;
+                        let rm32 = self.read_reg32(lay, rm)?;
                         self.emit1(PureOp::Zext32to64, rm32)
                     }
                     ExtendType::SXTW => {
-                        let rm32 = self.read_reg32(rm)?;
+                        let rm32 = self.read_reg32(lay, rm)?;
                         self.emit1(PureOp::Sext32to64, rm32)
                     }
                     ExtendType::UXTB => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 8)?;
                         self.emit1(PureOp::Zext8to64, rm64)
                     }
                     ExtendType::UXTH => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 16)?;
                         self.emit1(PureOp::Zext16to64, rm64)
                     }
                     ExtendType::SXTB => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 8)?;
                         self.emit1(PureOp::Sext8to64, rm64)
                     }
                     ExtendType::SXTH => {
-                        let rm64 = self.read_reg64(lay, rm)?;
+                        let rm64 = self.read_reg_low_bits64(lay, rm, 16)?;
                         self.emit1(PureOp::Sext16to64, rm64)
                     }
-                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg64(lay, rm)?,
+                    ExtendType::UXTX | ExtendType::SXTX => self.read_reg_data64(lay, rm)?,
                 };
                 let off_id = if shift == 0 {
                     ext_id
@@ -340,8 +336,8 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res_id, IrTy::I64))
             }
             RegWidth::W32 => {
-                let rn_id = self.read_reg32(rn)?;
-                let rm_id = self.read_reg32(rm)?;
+                let rn_id = self.read_reg32(lay, rn)?;
+                let rm_id = self.read_reg32(lay, rm)?;
                 let ext_id = match ext {
                     ExtendType::UXTB => self.emit1(PureOp::Zext8to32, rm_id),
                     ExtendType::UXTH => self.emit1(PureOp::Zext16to32, rm_id),
@@ -417,7 +413,14 @@ impl FnLiftState {
         rn: Reg,
         mask: u64,
     ) -> Result<()> {
-        let vn = self.read_reg_w(lay, w, rn)?;
+        let vn = if w == RegWidth::W64
+            && matches!(op, LogicalOp::AND | LogicalOp::ANDS)
+            && mask <= u64::from(u32::MAX)
+        {
+            self.read_reg_low_bits64(lay, rn, 32)?
+        } else {
+            self.read_reg_w(lay, w, rn)?
+        };
         let vi = match w {
             RegWidth::W64 => self.emit0(PureOp::Const64(mask)),
             RegWidth::W32 => self.emit0(PureOp::Const32(mask as u32)),
@@ -644,27 +647,27 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, DataProc1Op::RBIT) => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Rbit32, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, DataProc1Op::CLZ) => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Clz32, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, DataProc1Op::CLS) => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Cls32, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, DataProc1Op::REV) => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Rev32, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, DataProc1Op::REV16) => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Rev16_32, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
@@ -705,8 +708,8 @@ impl FnLiftState {
                     DataProc2Op::UDIV => PureOp::Udiv32,
                     DataProc2Op::SDIV => PureOp::Sdiv32,
                 };
-                let rn_id = self.read_reg32(rn)?;
-                let rm_id = self.read_reg32(rm)?;
+                let rn_id = self.read_reg32(lay, rn)?;
+                let rm_id = self.read_reg32(lay, rm)?;
                 let res_id = self.emit2(pop, rn_id, rm_id);
                 self.write_gpr(rd, SymVal::Ssa(res_id, IrTy::I32))
             }
@@ -731,8 +734,8 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, DataProc3Op::MADD, Reg::Xzr) => {
-                let vn = self.read_reg32(rn)?;
-                let vm = self.read_reg32(rm)?;
+                let vn = self.read_reg32(lay, rn)?;
+                let vm = self.read_reg32(lay, rm)?;
                 let res = self.emit2(PureOp::Mul32, vn, vm);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
@@ -744,9 +747,9 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, DataProc3Op::MADD, ra) => {
-                let vn = self.read_reg32(rn)?;
-                let vm = self.read_reg32(rm)?;
-                let va = self.read_reg32(ra)?;
+                let vn = self.read_reg32(lay, rn)?;
+                let vm = self.read_reg32(lay, rm)?;
+                let va = self.read_reg32(lay, ra)?;
                 let res = self.emit3(PureOp::Madd32, vn, vm, va);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
@@ -758,9 +761,9 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, DataProc3Op::MSUB, ra) => {
-                let vn = self.read_reg32(rn)?;
-                let vm = self.read_reg32(rm)?;
-                let va = self.read_reg32(ra)?;
+                let vn = self.read_reg32(lay, rn)?;
+                let vm = self.read_reg32(lay, rm)?;
+                let va = self.read_reg32(lay, ra)?;
                 let res = self.emit3(PureOp::Msub32, vn, vm, va);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
@@ -779,8 +782,8 @@ impl FnLiftState {
                     DataProc3Op::SMSUBL => PureOp::Smsubl,
                     _ => unreachable!(),
                 };
-                let vn = self.read_reg32(rn)?;
-                let vm = self.read_reg32(rm)?;
+                let vn = self.read_reg32(lay, rn)?;
+                let vm = self.read_reg32(lay, rm)?;
                 let va = self.read_reg64(lay, ra)?;
                 let res = self.emit3(pop, vn, vm, va);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
@@ -811,34 +814,36 @@ impl FnLiftState {
         immr: u8,
         imms: u8,
     ) -> Result<()> {
+        // Extraction and insertion both use source bits at most through imms.
+        let src_bits = usize::from(imms) + 1;
         match (w, op) {
             (RegWidth::W64, BitfieldOp::UBFM) if imms == 63 && immr < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Lsr64Imm(immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W64, BitfieldOp::UBFM) if immr < 64 && imms + 1 == immr => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Shl64Imm(64 - immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W64, BitfieldOp::UBFM) if immr < 64 && imms < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Ubfm64(immr, imms), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, BitfieldOp::UBFM) if imms == 31 && immr < 32 => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Lsr32Imm(immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, BitfieldOp::UBFM) if immr < 32 && imms + 1 == immr => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Shl32Imm(32 - immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, BitfieldOp::UBFM) if immr <= imms && imms < 31 => {
-                let rn_id = self.read_reg32(rn)?;
+                let rn_id = self.read_reg32(lay, rn)?;
                 let sh_id = if immr == 0 {
                     rn_id
                 } else {
@@ -850,39 +855,39 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res_id, IrTy::I32))
             }
             (RegWidth::W32, BitfieldOp::UBFM) if immr < 32 && imms < 32 => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Ubfm32(immr, imms), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W64, BitfieldOp::SBFM) if imms == 63 && immr < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Asr64Imm(immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W64, BitfieldOp::SBFM) if immr < 64 && imms < 64 => {
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit1(PureOp::Sbfm64(immr, imms), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, BitfieldOp::SBFM) if imms == 31 && immr < 32 => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Asr32Imm(immr), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W32, BitfieldOp::SBFM) if immr < 32 && imms < 32 => {
-                let vn = self.read_reg32(rn)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit1(PureOp::Sbfm32(immr, imms), vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
             (RegWidth::W64, BitfieldOp::BFM) if immr < 64 && imms < 64 => {
                 let vd = self.read_reg64(lay, rd)?;
-                let vn = self.read_reg64(lay, rn)?;
+                let vn = self.read_reg_low_bits64(lay, rn, src_bits)?;
                 let res = self.emit2(PureOp::Bfm64(immr, imms), vd, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             (RegWidth::W32, BitfieldOp::BFM) if immr < 32 && imms < 32 => {
-                let vd = self.read_reg32(rd)?;
-                let vn = self.read_reg32(rn)?;
+                let vd = self.read_reg32(lay, rd)?;
+                let vn = self.read_reg32(lay, rn)?;
                 let res = self.emit2(PureOp::Bfm32(immr, imms), vd, vn);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }
@@ -913,8 +918,8 @@ impl FnLiftState {
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I64))
             }
             RegWidth::W32 if lsb < 32 => {
-                let vn = self.read_reg32(rn)?;
-                let vm = self.read_reg32(rm)?;
+                let vn = self.read_reg32(lay, rn)?;
+                let vm = self.read_reg32(lay, rm)?;
                 let res = self.emit2(PureOp::Extr32(lsb), vn, vm);
                 self.write_gpr(rd, SymVal::Ssa(res, IrTy::I32))
             }

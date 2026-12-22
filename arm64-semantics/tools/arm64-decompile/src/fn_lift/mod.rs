@@ -22,7 +22,7 @@ mod state;
 pub use frame::{infer_frame_layout, infer_frame_layout_with_dwarf};
 pub use jump_table::{recover_v4_jump_tables, recover_v4_jump_tables_at};
 pub use lift::lift_fn;
-pub(crate) use liveness::simd_vreg_effects;
+pub(crate) use liveness::{compute_simd_call_prep, infer_simd_entry_live, simd_vreg_effects};
 pub use liveness::{
     SsaLocOrder, compute_fn_hints, compute_fn_hints_with_masks,
     compute_fn_hints_with_masks_and_vregs, compute_fn_hints_with_masks_vregs_and_order,
@@ -111,6 +111,30 @@ pub struct CallSig {
     /// Explicit CLI/TOML override for `uses_sret`:
     /// `Some(true)` (`:sret`), `Some(false)` (`:nosret`), or `None` (preserve inferred `uses_sret`).
     pub sret_override: Option<bool>,
+    /// Override whether the FP suffix of this direct call signature can vary by site.
+    /// With no override, only known variadic external symbols allow optional FP operands.
+    pub variadic_override: Option<bool>,
+}
+
+impl CallSig {
+    pub(crate) fn is_variadic(&self) -> bool {
+        self.variadic_override
+            .unwrap_or_else(|| is_known_variadic_target(&self.target))
+    }
+}
+
+pub(crate) fn is_known_variadic_target(target: &TargetRef) -> bool {
+    let TargetRef::Sym { name, .. } = target else {
+        return false;
+    };
+    matches!(
+        name.as_str(),
+        "printf" | "fprintf" | "sprintf" | "snprintf" | "dprintf" | "asprintf"
+            | "wprintf" | "fwprintf" | "swprintf" | "syslog"
+            | "__printf_chk" | "__fprintf_chk" | "__sprintf_chk" | "__snprintf_chk"
+            | "__dprintf_chk" | "__asprintf_chk" | "__wprintf_chk" | "__fwprintf_chk"
+            | "__swprintf_chk" | "__syslog_chk"
+    )
 }
 
 /// Fold a non-negative `.call26`/`.jump26` relocation addend into an `.atom` target's section

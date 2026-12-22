@@ -1124,6 +1124,15 @@ def evalPureInstr? (pc : BitVec 64) (inst : Instr) (rb : MachineRegs) :
   | .simdFaddpScalar is64 rn rd =>
     evalSimdFaddpScalarPure? pc is64 rn rd rb
 
+  | .simdElem op =>
+    let (rm, rn, rd) := op.regs
+    let (res, flags) := evalSimdElem op (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm)
+    liftSimdSatResult? pc rb rd res flags
+  | .simdScalar op =>
+    let (rm, rn, rd) := op.regs
+    let (res, flags) := evalSimdScalar op (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm)
+    liftSimdSatResult? pc rb rd res flags
+
   -- Memory, System, Trapping, and Other Instructions
   | _ => none
 
@@ -1909,6 +1918,26 @@ private theorem evalSimdDupScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt]
   injection h with hp; injection hp with h1 h2; subst h1 h2
   exact simdWrite128_advancePC_sound hpc rd _
 
+/-- Both scalar and by-element instructions use the ISA's register tuple and
+    optional FPSR result. Factor out the register projection before reducing the evaluator. -/
+private theorem evalSimdRegs_sound {OsExt VmExt : Type} {pc : BitVec 64}
+    {s : CpuState OsExt VmExt} {nextPc : BitVec 64} {rb' : MachineRegs}
+    (regs : VReg × VReg × VReg)
+    (eval : BitVec 128 → BitVec 128 → BitVec 128 →
+      Except String (BitVec 128) × Option (BitVec 32))
+    (hpc : s.pc = pc)
+    (h : (let rb := MachineRegs.ofState s
+          let (rm, rn, rd) := regs
+          let (res, flags) := eval (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm)
+          liftSimdSatResult? pc rb rd res flags) = some (nextPc, rb')) :
+    let (rm, rn, rd) := regs
+    let (res, flags) := eval (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
+    let out := applySimdSatResult s rd res flags
+    out = ((rb'.applyToState s).setSve out.sve).setPC nextPc := by
+  rcases regs with ⟨rm, rn, rd⟩
+  simp only [MachineRegs.readVReg128_ofState] at h
+  exact liftSimdSatResult?_sound hpc h
+
 /-! ## Master Soundness Theorem -/
 
 private theorem setDit_self_setPC {OsExt VmExt : Type} {s s' : CpuState OsExt VmExt} {rb' : MachineRegs} {nextPc : BitVec 64}
@@ -2163,6 +2192,10 @@ theorem evalPureInstr?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64
   | simdIntToFpScalar unsigned is64 rn rd => exact setDit_self_setSve_setPC (evalSimdIntToFpScalarPure?_sound hpc heval)
   | simdFpToIntScalar unsigned is64 rn rd => exact setDit_self_setSve_setPC (evalSimdFpToIntScalarPure?_sound hpc heval)
   | simdFmulElem2s idx rm rn rd => exact setDit_self_setSve_setPC (evalSimdFmulElem2sPure?_sound hpc heval)
+  | simdElem op =>
+    exact setDit_self_setSve_setPC (evalSimdRegs_sound op.regs (evalSimdElem op) hpc heval)
+  | simdScalar op =>
+    exact setDit_self_setSve_setPC (evalSimdRegs_sound op.regs (evalSimdScalar op) hpc heval)
   | simdFaddpScalar is64 rn rd => exact setDit_self_setSve_setPC (evalSimdFaddpScalarPure?_sound hpc heval)
   | _ => cases heval
 

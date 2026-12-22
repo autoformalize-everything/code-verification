@@ -832,7 +832,7 @@ theorem readWriteRWRegions_soundW {W : VDecWorld} {rw rw' : List RWRegion} {addr
 
 /-! ## Soundness of `evalStateOps`, `evalStateFuel`, & `extractState` over `W : VDecWorld` -/
 
-theorem evalStateOps_soundW {W : VDecWorld} {callees : CalleeEnvW W} {ab : AllocaId → BitVec 64}
+theorem evalStateOps_soundW [FpSemantics] {W : VDecWorld} {callees : CalleeEnvW W} {ab : AllocaId → BitVec 64}
     {ro : List SepRegion} {ops : List Op} {env env' : List Val}
     {rw rw' : List RWRegion} {R : W.Prop_} {k : List Val → W.Prop_ → Prop}
     (heval : evalStateOps callees.symAddr (sepRegionsToMem ro) ops env rw = some (env', rw'))
@@ -849,13 +849,13 @@ theorem evalStateOps_soundW {W : VDecWorld} {callees : CalleeEnvW W} {ab : Alloc
       cases op with
       | pure p args =>
           cases p with
-          | allocaAddr _ _ => simp [evalStateOps] at heval
+          | allocaAddr _ _ | entrySp64 _ _ => simp [evalStateOps] at heval
           | _ =>
               simp only [evalStateOps] at heval
               apply wpOpsW_step
               dsimp only [wpOpStepW]
               rw [evalPureOp_allocaBase_irrel callees.symAddr ab (fun _ => 0#64) _ _
-                (by intro _ _ h; cases h)]
+                (by intro _ _ h; cases h) (by intro _ _ h; cases h)]
               exact ih heval
       | load w signed out64 addrIdx =>
           simp only [evalStateOps, bind, Option.bind] at heval
@@ -967,7 +967,7 @@ theorem evalStateOps_soundW {W : VDecWorld} {callees : CalleeEnvW W} {ab : Alloc
       | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalStateOps] at heval
 
-theorem evalStateFuel_soundW {W : VDecWorld} {fn : IRFn} {callees : CalleeEnvW W}
+theorem evalStateFuel_soundW [FpSemantics] {W : VDecWorld} {fn : IRFn} {callees : CalleeEnvW W}
     {ab : AllocaId → BitVec 64} {ro : List SepRegion} {post : List Val → W.Prop_}
     {fuel : Nat} {bid : BlockId} {args retVals : List Val}
     {rw rw' : List RWRegion} {R : W.Prop_}
@@ -1028,7 +1028,7 @@ theorem evalStateFuel_soundW {W : VDecWorld} {fn : IRFn} {callees : CalleeEnvW W
               | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                   simp [hterm] at heval
 
-theorem extractState_soundW {W : VDecWorld} {fn : IRFn} {p : StateProg} {callees : CalleeEnvW W}
+theorem extractState_soundW [FpSemantics] {W : VDecWorld} {fn : IRFn} {p : StateProg} {callees : CalleeEnvW W}
     {ab : AllocaId → BitVec 64} {ro : List SepRegion} {post : List Val → W.Prop_}
     {args retVals : List Val} {rw rw' : List RWRegion} {R : W.Prop_}
     (hextract : extractState fn = some p)

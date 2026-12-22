@@ -283,19 +283,23 @@ pub(crate) enum SimdInsDupKind {
     MoveToGpr { is64: bool },
 }
 
+fn simd_ins_dup_esize(imm5: u8) -> usize {
+    if imm5 & 1 != 0 {
+        8
+    } else if imm5 & 2 != 0 {
+        16
+    } else if imm5 & 4 != 0 {
+        32
+    } else {
+        64
+    }
+}
+
 pub(crate) fn classify_simd_ins_dup(q: bool, op: bool, imm5: u8, imm4: u8) -> Option<SimdInsDupKind> {
     if (imm5 & 0xf) == 0 {
         return None;
     }
-    let esize: usize = if (imm5 & 1) != 0 {
-        8
-    } else if (imm5 & 2) != 0 {
-        16
-    } else if (imm5 & 4) != 0 {
-        32
-    } else {
-        64
-    };
+    let esize = simd_ins_dup_esize(imm5);
     if !op && imm4 == 0b0001 && !(esize == 64 && !q) {
         Some(SimdInsDupKind::DupGpr)
     } else if !op && imm4 == 0b0000 && !(esize == 64 && !q) {
@@ -321,6 +325,11 @@ pub(crate) enum FmovGprVecKind {
     ToDFromGpr64,
     ToSFromGpr32,
     ToHiDFromGpr64,
+    IntToFp {
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+    },
 }
 
 pub(crate) fn classify_fmov_gpr_vec(
@@ -341,9 +350,30 @@ pub(crate) fn classify_fmov_gpr_vec(
         Some(FmovGprVecKind::ToSFromGpr32)
     } else if opcode == 0b111 && sf && ftype == 0b10 && rmode == 0b01 {
         Some(FmovGprVecKind::ToHiDFromGpr64)
+    } else if rmode == 0b00
+        && (opcode == 0b010 || opcode == 0b011)
+        && (ftype == 0b00 || ftype == 0b01)
+    {
+        Some(FmovGprVecKind::IntToFp {
+            src64: sf,
+            dst64: ftype == 0b01,
+            unsigned: opcode == 0b011,
+        })
     } else {
         None
     }
+}
+
+pub(crate) fn valid_fp_data_proc1(ftype: u8, opcode: u8) -> bool {
+    match ftype {
+        0 => matches!(opcode, 0 | 1 | 2 | 3 | 5 | 8 | 9 | 10 | 11 | 12 | 14 | 15),
+        1 => matches!(opcode, 0 | 1 | 2 | 3 | 4 | 8 | 9 | 10 | 11 | 12 | 14 | 15),
+        _ => false,
+    }
+}
+
+pub(crate) fn valid_fp_data_proc2(ftype: u8, opcode: u8) -> bool {
+    matches!(ftype, 0 | 1) && opcode <= 8
 }
 
 pub(crate) fn simd_ld_st_single_info(
@@ -822,7 +852,7 @@ impl FnLiftState {
                 self.write_vreg(rd, res)
             }
             Some(FmovGprVecKind::ToSFromGpr32) => {
-                let rn_id = self.read_reg32(Reg::from_zr(rn as u32))?;
+                let rn_id = self.read_reg32(lay, Reg::from_zr(rn as u32))?;
                 let res = self.emit1(PureOp::FmovSFrom32, rn_id);
                 self.write_vreg(rd, res)
             }
@@ -832,8 +862,86 @@ impl FnLiftState {
                 let res = self.emit2(PureOp::FmovHiDFrom64, vd, rn_id);
                 self.write_vreg(rd, res)
             }
+            Some(FmovGprVecKind::IntToFp {
+                src64,
+                dst64,
+                unsigned,
+            }) => {
+                self.lift_gpr_to_fp(lay, src64, dst64, unsigned, 0, rn, rd)
+            }
             None => bail!("unsupported fmovGprVec"),
         }
+    }
+
+    pub(super) fn lift_gpr_to_fp(
+        &mut self,
+        lay: &FrameLayout,
+        src64: bool,
+        dst64: bool,
+        unsigned: bool,
+        fbits: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        let src = Reg::from_zr(rn as u32);
+        let id = if src64 {
+            self.read_reg_data64(lay, src)?
+        } else {
+            self.read_reg32(lay, src)?
+        };
+        let res = self.emit1(
+            PureOp::IntToFp { src_vec: false, src64, dst64, unsigned, fbits },
+            id,
+        );
+        self.write_vreg(rd, res)
+    }
+
+    pub(super) fn lift_simd_int_to_fp_scalar(
+        &mut self,
+        unsigned: bool,
+        is64: bool,
+        fbits: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        let vn = self.read_fp_vreg(rn, true)?;
+        let res = self.emit1(
+            PureOp::IntToFp { src_vec: true, src64: is64, dst64: is64, unsigned, fbits },
+            vn,
+        );
+        self.write_vreg(rd, res)
+    }
+
+    pub(super) fn lift_fp_data_proc1(
+        &mut self,
+        ftype: u8,
+        opcode: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        if !valid_fp_data_proc1(ftype, opcode) {
+            bail!("unsupported fpDataProc1");
+        }
+        let vn = self.read_fp_vreg(rn, true)?;
+        let res = self.emit1(PureOp::FpDataProc1 { ftype, opcode }, vn);
+        self.write_vreg(rd, res)
+    }
+
+    pub(super) fn lift_fp_data_proc2(
+        &mut self,
+        ftype: u8,
+        rm: u8,
+        opcode: u8,
+        rn: u8,
+        rd: u8,
+    ) -> Result<()> {
+        if !valid_fp_data_proc2(ftype, opcode) {
+            bail!("unsupported fpDataProc2");
+        }
+        let vn = self.read_fp_vreg(rn, true)?;
+        let vm = self.read_fp_vreg(rm, true)?;
+        let res = self.emit2(PureOp::FpDataProc2 { ftype, opcode }, vn, vm);
+        self.write_vreg(rd, res)
     }
 
     pub(super) fn lift_simd_imm_shift(
@@ -898,14 +1006,15 @@ impl FnLiftState {
         rd: u8,
     ) -> Result<()> {
         if !q && !op && imm5 == 1 && imm4 == 1 {
-            let rn_id = self.read_reg32(Reg::from_zr(rn as u32))?;
+            let rn_id = self.read_reg32(lay, Reg::from_zr(rn as u32))?;
             let res = self.emit1(PureOp::Dup8b, rn_id);
             return self.write_vreg(rd, res);
         }
         let pure_op = PureOp::SimdInsDup { q, op, imm5, imm4 };
         match classify_simd_ins_dup(q, op, imm5, imm4) {
             Some(SimdInsDupKind::DupGpr) => {
-                let rn_id = self.read_reg64(lay, Reg::from_zr(rn as u32))?;
+                let rn_id =
+                    self.read_reg_low_bits64(lay, Reg::from_zr(rn as u32), simd_ins_dup_esize(imm5))?;
                 let res = self.emit1(pure_op, rn_id);
                 self.write_vreg(rd, res)
             }
@@ -915,7 +1024,8 @@ impl FnLiftState {
                 self.write_vreg(rd, res)
             }
             Some(SimdInsDupKind::InsGpr) => {
-                let rn_id = self.read_reg64(lay, Reg::from_zr(rn as u32))?;
+                let rn_id =
+                    self.read_reg_low_bits64(lay, Reg::from_zr(rn as u32), simd_ins_dup_esize(imm5))?;
                 let vd = self.read_vreg(rd)?;
                 let res = self.emit2(pure_op, rn_id, vd);
                 self.write_vreg(rd, res)

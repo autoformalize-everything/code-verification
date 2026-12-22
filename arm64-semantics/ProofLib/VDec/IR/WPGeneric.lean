@@ -58,12 +58,14 @@ structure CalleeEnvW (W : VDecWorld) where
   hasCall_to_tail : ∀ sym spec, hasCall sym spec → hasTailCall sym spec := by
     exact fun _ _ h => h
 
+variable [FpSemantics]
+
 /-- Single-operation step relation for `LowIR` weakest preconditions over `W : VDecWorld`. -/
 @[expose, reducible] def wpOpStepW (W : VDecWorld) (callees : CalleeEnvW W)
     (allocaBase : AllocaId → BitVec 64) :
     Op → List Val → W.Prop_ → (List Val → W.Prop_ → Prop) → Prop
   | .pure op args, env, P, k =>
-      let v := evalPureOp callees.symAddr allocaBase op (envGetList env args)
+      let v := evalPureOpWith callees.symAddr allocaBase op (envGetList env args)
       k (v :: env) P
   | .undef64, env, P, k =>
       ∀ v : BitVec 64, k (.i64 v :: env) P
@@ -852,6 +854,7 @@ theorem wpOpsW_exists_left_frame {α : Type} {W : VDecWorld} {callees : CalleeEn
   refine .conseq (W.entails_of_eq (W.sepExists_sepConj_r F Φ)) ?_
   exact .exists_left h
 
+omit [FpSemantics] in
 theorem wpSwitchW_mono {W : VDecWorld} {onJump1 onJump2 : BlockId → List Val → W.Prop_ → Prop}
     {env : List Val} {v : BitVec 64} {P : W.Prop_}
     {cases : List (BitVec 64 × BlockId × List Nat)}
@@ -864,6 +867,7 @@ theorem wpSwitchW_mono {W : VDecWorld} {onJump1 onJump2 : BlockId → List Val �
       rcases hd with ⟨k, tgt, args⟩
       exact ⟨fun heq => hmono _ _ _ (h.1 heq), fun hne => ih (h.2 hne)⟩
 
+omit [FpSemantics] in
 theorem wpTermW_mono {W : VDecWorld} {callees : CalleeEnvW W}
     {onJump1 onJump2 : BlockId → List Val → W.Prop_ → Prop}
     {onRet1 onRet2 onTailRet1 onTailRet2 : List Val → W.Prop_ → Prop}

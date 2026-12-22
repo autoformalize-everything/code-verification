@@ -142,7 +142,7 @@ import CaseStudies.<Campaign>.Generated.WidgetProcessDecomp
 - **Per-target `[[fn]]` fields**:
   - `atom` (required), `out` (optional; defaults to `<UpperCamel(fn_name)>Decomp.lean` under `out_dir`), `fn_name`, `namespace`, `atom_expr`, `entry_offset`.
   - **ABI & FP/SIMD registers**: `args` and `ret` accept GPRs (`x0..x30`, `w0..w30`) and FP/SIMD (`v0..v7`, `d0..d7`, `s0..s7`, `q0..q7`, canonicalized to `VReg 0..7`) as arrays (`["x0", "d0"]`, `[]`) or comma-separated strings (`"x0,d0"`, `""`).
-  - **Callee signatures (`call_sigs`)**: accepts either the **map form** `{ "<sym>" = [a, r] | [a, r, va, vr] | { args = ..., rets = ..., vargs = ..., vrets = ..., sret = ... } }` or the legacy string list `["sym:a:r[:va:vr][:sret|:nosret]", ...]`.
+  - **Callee signatures (`call_sigs`)**: accepts either the **map form** `{ "<sym>" = [a, r] | [a, r, va, vr] | { args = ..., rets = ..., vargs = ..., vrets = ..., sret = ..., variadic = ... } }` or the legacy string list `["sym:a:r[:va:vr][:sret|:nosret][:variadic|:fixed]", ...]`.
   - Additional per-target fields: `indirect_sigs`, `unreachable_blocks` (list of cold/panic block indices lifted to `Term.unreachable`), `noreturn_syms`, `max_callee_stack`, `allocas`, `dwarf_fn`, `names`, `param_structs`, plus any top-level default override (`v2`, `emit_skeleton`, `skeleton_out`, `shards`, `split_arms`, ...).
 - **Batch flags**: `--config <path>`, `--base-dir <dir>` (override `base_dir`), `--out-manifest <path>` (write sorted relative output paths for Lake), `--only <atom|fn_name|stem>` (repeatable filter). Unchanged files preserve mtimes (`write_if_changed`) and obsolete shard files are cleaned automatically.
 
@@ -162,6 +162,71 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 - **`--args` & `--ret`**: inferred from DWARF (auto-discovered nearby or supplied via `--dwarf <path>`) combined with static upward-exposed liveness and dead-under-void return analysis (`x0..x7`, FP/SIMD `v0..v7`/`d0..d7`/`s0..s7`/`q0..q7`, `x8` `sret`, void, and 2-register `(x0, x1)` returns).
 - **`--call-sig` & `--indirect-sig`**: resolved per callee via DWARF → sibling atoms in the same `*Atoms.lean` → built-in C/libc table → caller-site static dataflow (including FP/SIMD `vargs`/`vrets`).
 - **`--allocas`**: inferred from escaped `sp`/`x29` addresses (promoting directly-stored escaped buffers from private slots) and refined with DWARF local variable sizes when available.
+
+V2 lifts single- and double-precision scalar `SCVTF`/`UCVTF` from W/X or SIMD scalar
+registers. W and X each convert to either S or D. A SIMD scalar source has the
+same width as its destination. Both integer and fixed-point inputs work, with
+up to 32 fractional bits for a 32-bit source and 64 for a 64-bit source.
+V2 also lifts `FCVT` (S↔D), scalar register-to-register `FMOV` (S or D), `FABS`, `FNEG`, `FSQRT`, the
+modeled `FRINT*` forms, `FMUL`, `FDIV`, `FADD`, `FSUB`, `FMAX`, `FMIN`, `FMAXNM`, `FMINNM`,
+and `FNMUL`. Scalar `FMUL` accepts either a scalar register or an indexed element
+(`Vm.S[0..3]` or `Vm.D[0..1]`) as its second operand. The `LowIR` evaluators call
+the trusted Arm64 definitions with `FPCR = 0`. V2 rejects scalar FP16 forms.
+
+Frame inference distinguishes private saves of `d8..d15` from spills of computed values.
+Scalar FP instructions can read the incoming low lane while it is still preserved.
+The lifter represents a lane outside the function's argument list as an arbitrary value
+and keeps the private frame slot available to restore it after a write.
+A word load at the start of a private slot truncates a spilled stack address or a
+computed 64-bit value. For an original callee-saved register, the load produces an
+undefined word in LowIR. The full slot remains available for restoration.
+At a join, full-width spills can pass a stack address as an `.i64` block argument.
+When a word store and a full-width store meet, the decompiler can promote the slot
+to an alloca and store the original address as data.
+
+For known variadic externals such as `printf` and `fprintf`, inference retains the largest
+scalar FP argument prefix prepared on a path to any of the target's call sites. An unused
+scalar result can extend the prefix on just one path. Vector writes alone count only within
+the prefix valid on every path to that site, since a branch can use vector registers as
+scratch. For a custom variadic target, use a `call_sigs` table entry such as
+`log_message = { args = 2, rets = 0, vargs = 1, variadic = true }`
+or `--call-sig log_message:2:0:1:0:variadic`. Use `variadic = false` or `:fixed` to
+override the built-in classification. Fixed-signature callees require their FP operands
+on every path to the call, including paths that forward an incoming register.
+
+At a shared call, each predecessor supplies its prepared value or an undefined vector
+where the argument is absent. A separate site with no local SIMD value also uses an
+undefined vector if its slot was inferred from another site to the same external
+symbol. Extra GPR slots in an external call signature can likewise take undefined
+values, including on edges into a shared site. At a variadic site that only forwards
+an incoming register, `args` supplies its value for a slot in the callee signature.
+Use `call_sigs` to declare the slot if inference misses it. For a body consisting only
+of `b fprintf` that forwards a double in V0, set `args = ["x0", "x1", "v0"]` and
+`call_sigs = { fprintf = [2, 1, 1, 0] }` to pass X0, X1 and V0.
+An explicit FP count can also be needed for a locally computed argument. For example,
+`scvtf d0, w5` followed by `str d0, [x2]` and then `b fprintf` can infer
+`[2, 1]` when X0 and X1 are prepared for the call. The store consumes the scalar
+write tracked by inference. Use `call_sigs = { fprintf = [2, 1, 1, 0] }` to pass
+the computed V0 as the third argument.
+
+V2 can read the low word of `WSP` or a stack address held in a GPR, even in frameless
+functions and at private save slots. Immediate and register-offset `ADD` and `SUB`
+to a 64-bit GPR can form stack addresses outside the frame. Register-offset forms
+can read SP as the base or a stack address held in a GPR as an arithmetic operand.
+The lifter uses an existing alloca address or an `entrySp64` value computed from
+the tracked offset, and truncates the 64-bit result at a low-word use.
+An X-source `SCVTF` or `UCVTF` uses the full numeric address even outside an alloca.
+When paths disagree on the offset, the incoming block argument retains all 64 bits.
+Arithmetic, tests, stores,
+and the W-source forms of `DUP` and `INS` can consume the low word. This also works
+for 64-bit bitfields whose source ends at bit 31 or below, including `SXTB`, `SXTH`,
+`SXTW` and `UXTW`, and for 64-bit `AND` and `ANDS` with immediate masks confined to
+the low word. These instructions keep their 64-bit result and flag semantics. A later
+X-register read zero-extends a W-register result.
+
+Use V2 for functions that emit `entrySp64`. The V2 proof bridge supplies the
+concrete entry stack pointer. The standalone pure and state-passing extractors
+reject `entrySp64` because their evaluators have no entry-SP input.
 
 ### Key CLI Flags
 

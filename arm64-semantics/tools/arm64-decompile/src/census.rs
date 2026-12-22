@@ -415,6 +415,7 @@ fn synthesize_call_sigs(
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }
         })
         .collect()
@@ -803,6 +804,7 @@ fn try_fn_lift(atom: &ParsedCodeAtom, bytes: &[u8], rodata: &RodataStore) -> Res
             vret_count: 0,
             uses_sret: entry_args.contains(&8),
             sret_override: None,
+            variadic_override: None,
         };
         let res = (|| -> std::result::Result<IrFn, (u8, anyhow::Error)> {
             let probe_mach = fn_lift::build_fn_mach_cfg_with_self(
@@ -845,6 +847,7 @@ fn try_fn_lift(atom: &ParsedCodeAtom, bytes: &[u8], rodata: &RodataStore) -> Res
                     vret_count: 0,
                     uses_sret: entry_args.contains(&8),
                     sret_override: None,
+                    variadic_override: None,
                 };
                 fn_lift::build_fn_mach_cfg_with_self(
                     bytes,

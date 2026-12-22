@@ -298,6 +298,102 @@ ret = ["x0"]
 call_sigs = { "scale_f64" = [0, 0, 2, 1], "round_f64" = { args = 1, rets = 1, vargs = 1, vrets = 0 } }
 ```
 
+Use `wp_step` or `wp_steps` for scalar S/D operations such as `SCVTF`/`UCVTF`, S↔D
+`FCVT`, and `FMUL`/`FDIV`/`FADD`/`FSUB`. These pure operators use the trusted Arm64
+semantics with `FPCR = 0`. The LowIR operation produces the register value, and the
+instruction soundness lemma accounts for the machine's FPSR update. For example,
+`scvtf s0, w0, #1` truncates X0 to W0 and emits
+`.intToFp false false false false 1`. The final argument counts fractional bits
+(zero for integer inputs, 1–32 for 32-bit fixed-point sources, 1–64 for 64-bit sources).
+`fmul d0, d1, v2.d[1]` emits `.fmulElem true 1#3` and reads the upper lane of V2.
+V2 rejects FP16 forms. See [ScalarFpTests.lean](../../Testing/VDec/ScalarFpTests.lean)
+for a complete `wp_steps` example.
+
+Frame inference keeps private saves of `d8..d15` separate from spills after an FP write.
+For `stp d8, d9, [sp, #-16]!` followed by `fadd d8, d8, d0`, the input D8 lane
+is outside the IR ABI. The weakest precondition quantifies over the operand and the
+certificate instantiates it with the concrete register bits. Subsequent scalar
+reads of the updated D8 use the computed SSA value, and `ldp d8, d9, [sp], #16`
+can restore the originals from the private slots.
+
+For known variadic externals such as `fprintf`, inference keeps the largest scalar FP
+argument prefix prepared across paths to direct calls and tail calls. For other
+variadic targets, set `variadic = true` in the callee's `call_sigs` table entry.
+For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor
+prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
+is absent supplies an undefined value. A separate integer-only site also supplies an
+undefined vector for V0. Extra GPR slots can take undefined values when a site or edge
+has no value to pass. Fixed-signature calls keep their FP operands live, so a path
+that skips a local write forwards the incoming value. For conditional full-vector arguments, specify the
+register count in `call_sigs` because an unused vector write can be scratch storage.
+
+#### Forwarding to a variadic callee
+
+For a wrapper whose body is just `b fprintf`, inference can miss the FP slot because
+the wrapper has no local definition of V0. `args` supplies the incoming value for a
+slot in the callee signature. Use `call_sigs` to declare the slot when inference
+misses it. To forward a stream pointer, a format string and a double, set these fields
+in the wrapper's `[[fn]]` entry.
+
+```toml
+args = ["x0", "x1", "v0"]
+ret = ["x0"]
+call_sigs = { fprintf = [2, 1, 1, 0] }
+```
+
+The tail call now passes `fprintf(x0, x1, v0)`.
+
+The same `call_sigs` entry can be needed when the wrapper computes V0 locally.
+For example, `scvtf d0, w5` followed by `str d0, [x2]` and then `b fprintf`
+can infer `[2, 1]` when X0 and X1 are prepared. The store reads D0 before the
+branch, so inference can drop the FP count. Set `call_sigs = { fprintf = [2, 1, 1, 0] }`
+to pass the already computed V0.
+
+#### Low-word stack addresses
+
+For a low-word stack calculation such as `add w0, wsp, #1`, V2 applies `.trunc64to32`
+to an existing alloca address or to `.entrySp64 fn.allocas.length off`, where `off`
+is measured from entry SP. The V2 soundness bridge supplies the concrete entry SP
+at `allocaBase fn.allocas.length`. This index carries no stack ownership.
+Use the V2 weakest precondition to reason about this value. The standalone pure
+and state-passing extractors reject blocks containing `.entrySp64` because their
+evaluators have no entry-SP input.
+The same forms apply to a stack address held in a GPR or spilled to a private slot.
+In a frameless function, `add x1, sp, #16` or `sub x1, sp, #16` followed by
+`sub w0, w1, w0` uses `.entrySp64` with offset `16` or `-16` before the
+low-word subtraction. For `add x1, sp, x0` followed by `add w0, w1, #1`,
+V2 computes the register-offset address from `.entrySp64` and X0 with
+`.add64`, then truncates the result before `.add32`. Shifted or extended
+register operands can also read a stack address held in a GPR. SP updates
+and memory accesses follow the frame layout.
+
+After `mov x1, sp`, the conversion `scvtf d0, x1` uses the full stack address as
+a signed integer, even without a frame. The W-source form `scvtf d0, w1`
+truncates that address to 32 bits before conversion. The same width rules
+apply to unsigned and fixed-point conversions.
+
+For example, after `str x1, [sp, #8]`, a matching `ldr w0, [sp, #8]` takes the low
+word of the stored X1. A later `ldr x1, [sp, #8]` can still restore the full value.
+If the slot holds the caller's original `d8`, V2 models the word load as a truncated
+`.undef64` and keeps the saved value available to restore `d8`.
+
+If one branch keeps the address in X0 and another writes W0, the join takes an
+`.i64` argument. The first edge passes the full address and the second uses
+`.zext32to64` on the word. A private spill works the same way if both paths
+store X0. If one path stores W0 instead, the decompiler promotes the slot to
+an alloca so the four-byte store leaves the upper bytes intact. The address
+stored by `str x0, [sp]` can still use `.entrySp64` even if it points outside
+all allocas.
+
+In `mov x1, sp; dup v0.4s, w1`, the
+`.simdInsDup` operation consumes a zero-extended stack word when no full-width
+address is available. The same rule applies to W-source `INS` and byte or
+halfword extensions such as `add x0, x0, w1, sxtb`. Standalone extensions such as
+`sxtw x0, w1` use the same low-word read. Their 64-bit bitfield instruction reads
+only source bits through `imms`, including the sign bit for `SBFM`. A 64-bit
+`AND` or `ANDS` with a low-word mask uses the same operand path. The result
+and the `ANDS` flags are evaluated at 64 bits.
+
 In Lean, use the FP/SIMD `CallSpec` constructors (`fn_v1`, `fn_v2`, `fn_x1_v1`, `fn_x2_v1`, `fn_x1_v1_pair`, `fn_v1_ret_v1`, `fn_v2_ret_v1`, `fn_x1_v1_ret_v1`, `fn_v1_void`, `fn_x1_v1_void`, or `CallSig.mixed` + `a64`/`a128`):
 
 ```lean

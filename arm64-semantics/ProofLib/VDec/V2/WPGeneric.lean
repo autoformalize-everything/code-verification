@@ -184,6 +184,7 @@ instance instElimUninitWpModalG {Prop_ : Type} [L : IpmLogic Prop_] (Q : Prop_) 
     and a persistent `FnSpecAt` predicate shares 100% of `wpOpG`/`wpOpsG`/`wpTermG`/`wpBlockG`,
     their soundness bridge into `VDec.IR.IRReachesCoreW`, and all VDec V2 IPM tactics. -/
 structure V2Arch (Prop_ : Type) where
+  fp : FpSemantics
   logic            : IpmLogic Prop_
   EnvCtx           : Type
   CallSig          : Type
@@ -233,7 +234,7 @@ structure V2Arch (Prop_ : Type) where
   let L := A.logic
   match op with
   | .pure pOp args =>
-      K (evalPureOp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env)
+      K (@evalPureOpWith A.fp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env)
   | .undef64 =>
       L.sepForallT fun v : BitVec 64 => K (.i64 v :: env)
   | .load w signed out64 addrIdx =>
@@ -1190,17 +1191,17 @@ theorem wpOpsG_pure {Prop_ : Type} {A : V2Arch Prop_} {envCtx : A.EnvCtx} {cfg :
     {rest : List Op} {env : List Val} {K : List Val → Prop_} :
     A.logic.Entails
       (wpOpsG A envCtx cfg allocaBase rest
-        (evalPureOp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env) K)
+        (@evalPureOpWith A.fp (A.symAddr cfg) allocaBase pOp (envGetList env args) :: env) K)
       (wpOpsG A envCtx cfg allocaBase (.pure pOp args :: rest) env K) :=
   @wpModalG_intro Prop_ A.logic _
 
 /-- Evaluate every contiguous leading `Op.pure` operation in `ops` in a single pass,
     returning the remaining operation list and updated SSA value environment. -/
-@[expose, reducible] def evalPurePrefix (symAddr : SymId → BitVec 64)
+@[expose, reducible] def evalPurePrefix [FpSemantics] (symAddr : SymId → BitVec 64)
     (allocaBase : AllocaId → BitVec 64) : List Op → List Val → List Op × List Val
   | .pure pOp args :: rest, env =>
       evalPurePrefix symAddr allocaBase rest
-        (evalPureOp symAddr allocaBase pOp (envGetList env args) :: env)
+        (evalPureOpWith symAddr allocaBase pOp (envGetList env args) :: env)
   | ops, env => (ops, env)
 
 /-- Batched stepping rule collapsing an entire contiguous leading `.pure` prefix in one kernel step. -/
@@ -1209,8 +1210,8 @@ theorem wpOpsG_pure_prefix {Prop_ : Type} {A : V2Arch Prop_} {envCtx : A.EnvCtx}
     {K : List Val → Prop_} :
     A.logic.Entails
       (wpOpsG A envCtx cfg allocaBase
-        (evalPurePrefix (A.symAddr cfg) allocaBase ops env).1
-        (evalPurePrefix (A.symAddr cfg) allocaBase ops env).2 K)
+        (@evalPurePrefix A.fp (A.symAddr cfg) allocaBase ops env).1
+        (@evalPurePrefix A.fp (A.symAddr cfg) allocaBase ops env).2 K)
       (wpOpsG A envCtx cfg allocaBase ops env K) := by
   induction ops generalizing env with
   | nil => exact A.logic.entails_rfl

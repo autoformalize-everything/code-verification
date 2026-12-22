@@ -86,6 +86,7 @@ struct Cli {
     ret: Option<String>,
     /// Direct callee ABI override for `--mode fn`: `name:args:rets`, `atom:id_expr:args:rets`,
     /// or `atom:id_expr:sec_off:args:rets` (repeatable). Omitted callees are auto-inferred.
+    /// Append FP counts with `:vargs:vrets` and classify a callee with `:variadic` or `:fixed`.
     #[arg(long = "call-sig")]
     call_sigs: Vec<String>,
     /// Indirect call / tail-branch ABI override for `--mode fn`: `<off>:args:rets`,
@@ -402,6 +403,14 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
     let mut out = Vec::with_capacity(raw.len());
     for (idx, s) in raw.iter().enumerate() {
         let mut parts: Vec<&str> = s.split(':').collect();
+        let variadic_override = match parts.last().map(|part| part.trim()) {
+            Some("variadic") => Some(true),
+            Some("fixed") => Some(false),
+            _ => None,
+        };
+        if variadic_override.is_some() {
+            parts.pop();
+        }
         let sret_override = if let Some(last) = parts.last().copied() {
             if let Some(flag) = parse_sret_flag(last) {
                 parts.pop();
@@ -476,7 +485,7 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
                 vrets.trim(),
             ),
             _ => bail!(
-                "invalid --call-sig `{}` (expected name:args:rets[:vargs:vrets][:sret|:nosret], atom:id_expr:args:rets[:vargs:vrets][:sret|:nosret], or atom:id_expr:sec_off:args:rets[:vargs:vrets][:sret|:nosret])",
+                "invalid --call-sig `{}` (expected name:args:rets[:vargs:vrets][:sret|:nosret][:variadic|:fixed], or the same counts and flags after atom:id_expr[:sec_off])",
                 s
             ),
         };
@@ -507,6 +516,7 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
             vret_count,
             uses_sret: sret_override.unwrap_or(false),
             sret_override,
+            variadic_override,
         });
     }
     Ok(out)
@@ -1546,7 +1556,12 @@ fn run_emit_shared_lenses(cli: &Cli) -> Result<()> {
 }
 
 fn format_call_sig_toml_val(cs: &fn_lift::CallSig) -> String {
-    if cs.uses_sret {
+    if let Some(variadic) = cs.variadic_override {
+        format!(
+            "{{ args = {}, rets = {}, vargs = {}, vrets = {}, sret = {}, variadic = {} }}",
+            cs.arg_count, cs.ret_count, cs.varg_count, cs.vret_count, cs.uses_sret, variadic
+        )
+    } else if cs.uses_sret {
         if cs.varg_count > 0 || cs.vret_count > 0 {
             format!(
                 "{{ args = {}, rets = {}, vargs = {}, vrets = {}, sret = true }}",
@@ -1858,6 +1873,7 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
             vret_count: abi.ret_vregs.len(),
             uses_sret: abi.entry_args.contains(&8),
             sret_override: None,
+            variadic_override: None,
         });
     let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
         &bytes,
@@ -3080,6 +3096,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     vret_count: abi.ret_vregs.len(),
                     uses_sret: abi.entry_args.contains(&8),
                     sret_override: None,
+                    variadic_override: None,
                 });
             let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
                 &bytes,
@@ -4187,6 +4204,7 @@ fn lift_atom_for_equiv(
             vret_count: abi.ret_vregs.len(),
             uses_sret: abi.entry_args.contains(&8),
             sret_override: None,
+            variadic_override: None,
         });
     let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
         &bytes,
@@ -7817,6 +7835,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
             fn_lift::CallSig {
                 sym_id: 1,
@@ -7830,6 +7849,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
         ];
         let mach = fn_lift::build_fn_mach_cfg(
@@ -9603,6 +9623,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mach = fn_lift::build_fn_mach_cfg(
             &bs,
@@ -9661,16 +9682,746 @@ entry:
     }
 
     #[test]
+    fn scalar_fp_encodings_lift_all_supported_single_and_double_forms() {
+        let mut words = Vec::new();
+
+        // GPR SCVTF/UCVTF: W/X sources crossed with S/D destinations.
+        for &(src64, dst64, unsigned) in &[
+            (false, false, false),
+            (false, false, true),
+            (true, false, false),
+            (true, false, true),
+            (false, true, false),
+            (false, true, true),
+            (true, true, false),
+            (true, true, true),
+        ] {
+            let word = 0x1e22_0000u32
+                | ((src64 as u32) << 31)
+                | ((dst64 as u32) << 22)
+                | ((unsigned as u32) << 16);
+            assert!(matches!(
+                decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                decode::Instr::FmovGprVec {
+                    sf,
+                    ftype,
+                    rmode: 0,
+                    opcode,
+                    rn: 0,
+                    rd: 0,
+                } if sf == src64 && ftype == dst64 as u8 && opcode == 2 + unsigned as u8
+            ));
+            words.push(word);
+        }
+
+        // AdvSIMD scalar SCVTF/UCVTF: S/D source and destination forms.
+        for &(is64, unsigned) in &[
+            (false, false),
+            (false, true),
+            (true, false),
+            (true, true),
+        ] {
+            let word = 0x5e21_d800u32 | ((is64 as u32) << 22) | ((unsigned as u32) << 29);
+            assert!(matches!(
+                decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                decode::Instr::SimdIntToFpScalar {
+                    unsigned: u,
+                    is64: i,
+                    fbits: 0,
+                    rn: 0,
+                    rd: 0,
+                } if u == unsigned && i == is64
+            ));
+            words.push(word);
+        }
+
+        // The complete trusted single/double one-source class, including both FCVT directions.
+        let fp1_s = [0u8, 1, 2, 3, 5, 8, 9, 10, 11, 12, 14, 15];
+        let fp1_d = [0u8, 1, 2, 3, 4, 8, 9, 10, 11, 12, 14, 15];
+        for (ftype, opcodes) in [(0u8, fp1_s.as_slice()), (1u8, fp1_d.as_slice())] {
+            for &opcode in opcodes {
+                let word = 0x1e20_4000u32 | ((ftype as u32) << 22) | ((opcode as u32) << 15);
+                assert!(matches!(
+                    decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                    decode::Instr::FpDataProc1 {
+                        ftype: f,
+                        opcode: o,
+                        rn: 0,
+                        rd: 0,
+                    } if f == ftype && o == opcode
+                ));
+                words.push(word);
+            }
+        }
+
+        // The complete trusted single/double two-source class: FMUL, FDIV, FADD, FSUB,
+        // FMAX, FMIN, FMAXNM, FMINNM, and FNMUL.
+        for ftype in [0u8, 1] {
+            for opcode in 0u8..=8 {
+                let word = 0x1e20_0800u32 | ((ftype as u32) << 22) | ((opcode as u32) << 12);
+                assert!(matches!(
+                    decode::decode_leaf_word(word, words.len() * 4).unwrap(),
+                    decode::Instr::FpDataProc2 {
+                        ftype: f,
+                        rm: 0,
+                        opcode: o,
+                        rn: 0,
+                        rd: 0,
+                    } if f == ftype && o == opcode
+                ));
+                words.push(word);
+            }
+        }
+        words.push(0xd65f_03c0); // ret
+
+        let bs = words_to_bytes(&words);
+        let mach =
+            fn_lift::build_fn_mach_cfg(&bs, &[], &[], &fn_lift::IndirectSigs::default()).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[]).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        let pure_ops = ir.blocks[0]
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                lift::Op::Pure(op, _) => Some(op),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            pure_ops
+                .iter()
+                .filter(|op| matches!(op, lift::PureOp::IntToFp { .. }))
+                .count(),
+            12
+        );
+        assert_eq!(
+            pure_ops
+                .iter()
+                .filter(|op| matches!(op, lift::PureOp::FpDataProc1 { .. }))
+                .count(),
+            24
+        );
+        assert_eq!(
+            pure_ops
+                .iter()
+                .filter(|op| matches!(op, lift::PureOp::FpDataProc2 { .. }))
+                .count(),
+            18
+        );
+
+        // FP16 decodes in the trusted instruction class but is deliberately outside the lifted
+        // evaluator's supported precision set.
+        let half_words = [
+            0x1e22_0000u32, // scvtf s0, w0 (define v0)
+            0x1ee0_2800,    // fadd h0, h0, h0
+            0xd65f_03c0,    // ret
+        ];
+        assert!(matches!(
+            decode::decode_leaf_word(half_words[1], 4).unwrap(),
+            decode::Instr::FpDataProc2 { ftype: 3, opcode: 2, .. }
+        ));
+        let half_bs = words_to_bytes(&half_words);
+        let half_mach = fn_lift::build_fn_mach_cfg(
+            &half_bs,
+            &[],
+            &[],
+            &fn_lift::IndirectSigs::default(),
+        )
+        .unwrap();
+        let half_layout = fn_lift::infer_frame_layout(&half_mach, 0, &[]).unwrap();
+        let half_hints = fn_lift::compute_fn_hints(&half_mach, half_layout, &[0], &[]).unwrap();
+        let err = fn_lift::lift_fn(&half_mach, &half_hints).unwrap_err();
+        assert!(format!("{err:#}").contains("unsupported fpDataProc2"));
+    }
+
+    #[test]
+    fn low_stack_word_infers_alloca_and_zero_extends_result() {
+        use lift::{Op::Pure, PureOp::*};
+        // add w0, wsp, #1 / add w0, w1, #1 / scvtf s0, w1 / ucvtf s0, w1, #1
+        for (word, fp) in [(0x1100_07e0, false), (0x1100_0420, false),
+                           (0x1e22_0020, true), (0x1e03_fc20, true)] {
+            let mut words = vec![0xd100_43ff, 0x9100_03e1, word]; // sub sp, sp, #16; mov x1, sp
+            if !fp {
+                words.push(0x9100_0400); // add x0, x0, #1
+            }
+            words.extend([0x9100_43ff, 0xd65f_03c0]);
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert_eq!(layout.alloca_sizes(), [16]);
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], if fp { &[] } else { &[0] }).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let ops = &ir.blocks[0].ops;
+            assert_eq!(ops[..2], [Pure(AllocaAddr(0, 0), vec![]), Pure(Trunc64to32, vec![0])]);
+            if !fp {
+                assert_eq!(ops[2..], [
+                    Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]),
+                    Pure(Zext32to64, vec![0]), Pure(Const64(1), vec![]), Pure(Add64, vec![1, 0]),
+                ]);
+            }
+        }
+    }
+
+    #[test]
+    fn scalar_conversions_use_stack_addresses_as_integers() {
+        use lift::{Op::Pure, PureOp::*};
+
+        // mov x1, sp; <convert to v0>; ret. There is no frame or escaped alloca.
+        let convert = |word| {
+            let bytes = words_to_bytes(&[0x9100_03e1, word, 0xd65f_03c0]);
+            let mut mach =
+                fn_lift::build_fn_mach_cfg(&bytes, &[], &[], &fn_lift::IndirectSigs::default())
+                    .unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, &[], &[], &[], &[0],
+            )
+            .unwrap();
+            fn_lift::lift_fn(&mach, &hints)
+        };
+        for (word, src64, dst64, unsigned, fbits) in [
+            (0x9e62_0020, true, true, false, 0),   // scvtf d0, x1
+            (0x9e03_0020, true, false, true, 64),  // ucvtf s0, x1, #64
+            (0x1e62_0020, false, true, false, 0),  // scvtf d0, w1
+            (0x1e03_8020, false, false, true, 32), // ucvtf s0, w1, #32
+        ] {
+            let ir = convert(word).unwrap();
+            let mut ops = vec![Pure(EntrySp64(0, 0), vec![])];
+            if !src64 {
+                ops.push(Pure(Trunc64to32, vec![0]));
+            }
+            ops.push(Pure(
+                IntToFp { src_vec: false, src64, dst64, unsigned, fbits },
+                vec![0],
+            ));
+            assert_eq!(ir.blocks[0].ops, ops, "word {word:#010x}");
+        }
+        // XZR is defined. An untracked X9 must still fail instead of producing undef.
+        let zero = convert(0x9e62_03e0).unwrap();
+        assert_eq!(zero.blocks[0].ops[0], Pure(Const64(0), vec![]));
+        assert!(convert(0x9e62_0120).is_err());
+    }
+
+    #[test]
+    fn low_stack_word_from_wsp_without_alloca() {
+        use lift::{Op::Pure, PureOp::*};
+        // add w0, wsp, #1; ret
+        let leaf = [0x1100_07e0, 0xd65f_03c0];
+        // sub sp, sp, #16; str d8, [sp]; add w0, wsp, #1;
+        // ldr d8, [sp]; add sp, sp, #16; ret
+        let saved_d8 = [
+            0xd100_43ff, 0xfd00_03e8, 0x1100_07e0, 0xfd40_03e8, 0x9100_43ff, 0xd65f_03c0,
+        ];
+        for (words, slot_count, offset) in [(leaf.as_slice(), 0, 0), (&saved_d8, 1, -16)] {
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert_eq!(layout.num_slots(), slot_count);
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, [
+                Pure(EntrySp64(0, offset), vec![]),
+                Pure(Trunc64to32, vec![0]),
+                Pure(Const32(1), vec![]),
+                Pure(Add32, vec![1, 0]),
+                Pure(Zext32to64, vec![0]),
+            ]);
+        }
+    }
+
+    #[test]
+    fn low_stack_word_from_address_outside_frame() {
+        use lift::{Op::Pure, ParamTy, PureOp::*};
+        // add/sub x1, sp, #16; [b +4]; sub w0, w1, w0; ret
+        for (producer, offset) in [(0x9100_43e1, 16), (0xd100_43e1, -16)] {
+            for split in [false, true] {
+                let mut words = vec![producer];
+                if split {
+                    words.push(0x1400_0001);
+                }
+                words.extend([0x4b00_0020, 0xd65f_03c0]);
+                let mach = fn_lift::build_fn_mach_cfg(
+                    &words_to_bytes(&words),
+                    &[],
+                    &[],
+                    &fn_lift::IndirectSigs::default(),
+                )
+                .unwrap();
+                let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+                assert_eq!(layout.frame_size, 0);
+                let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+                let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+                assert_eq!(ir.blocks.len(), if split { 2 } else { 1 });
+                if split {
+                    assert!(ir.blocks[0].ops.is_empty());
+                }
+                let consumer = ir.blocks.last().unwrap();
+                assert_eq!(consumer.params, [ParamTy::I64]);
+                assert_eq!(
+                    consumer.ops,
+                    [
+                        Pure(EntrySp64(0, offset), vec![]),
+                        Pure(Trunc64to32, vec![0]),
+                        Pure(Trunc64to32, vec![2]),
+                        Pure(Sub32, vec![1, 0]),
+                        Pure(Zext32to64, vec![0]),
+                    ],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn low_stack_word_after_register_offset_without_alloca() {
+        use lift::{Op::Pure, PureOp::*, Term};
+
+        let cases = [
+            (
+                vec![0x8b20_63e1], // add x1, sp, x0
+                &[0][..],
+                vec![Pure(EntrySp64(0, 0), vec![]), Pure(Add64, vec![0, 1])],
+            ),
+            (
+                vec![0x9100_03e1, 0xcb01_0821], // mov x1, sp; sub x1, x1, x1, lsl #2
+                &[],
+                vec![
+                    Pure(EntrySp64(0, 0), vec![]),
+                    Pure(EntrySp64(0, 0), vec![]),
+                    Pure(Shl64Imm(2), vec![0]),
+                    Pure(Sub64, vec![2, 0]),
+                ],
+            ),
+            (
+                vec![0x9100_43e1, 0xcb21_e7e1], // add x1, sp, #16; sub x1, sp, x1, sxtx #1
+                &[],
+                vec![
+                    Pure(EntrySp64(0, 0), vec![]),
+                    Pure(EntrySp64(0, 16), vec![]),
+                    Pure(Shl64Imm(1), vec![0]),
+                    Pure(Sub64, vec![2, 0]),
+                ],
+            ),
+        ];
+        for (mut words, args, mut ops) in cases {
+            words.extend([0x1100_0420, 0xd65f_03c0]); // add w0, w1, #1; ret
+            ops.extend([
+                Pure(Trunc64to32, vec![0]),
+                Pure(Const32(1), vec![]),
+                Pure(Add32, vec![1, 0]),
+                Pure(Zext32to64, vec![0]),
+            ]);
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words),
+                &[],
+                &[],
+                &fn_lift::IndirectSigs::default(),
+            )
+            .unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, args, &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let [block] = &ir.blocks[..] else {
+                panic!("expected one block");
+            };
+            assert_eq!(block.ops, ops);
+            assert_eq!(block.term, Term::Ret(vec![0]));
+        }
+    }
+
+    #[test]
+    fn low_stack_word_from_stack_alias_without_alloca() {
+        use lift::{Cond, Op::Pure, PureOp::*, Term};
+        // sub sp, sp, #16; mov x1, sp; cbz w1, +12
+        // Both branches restore SP and return.
+        let branch = [
+            0xd100_43ff, 0x9100_03e1, 0x3400_0061, 0x9100_43ff, 0xd65f_03c0, 0x9100_43ff,
+            0xd65f_03c0,
+        ];
+        let mut bit_branch = branch;
+        bit_branch[2] = 0x3618_0061; // tbz w1, #3, +12
+        // sub sp, sp, #16; mov x1, sp; str w1, [sp, #8]; ldr w0, [sp, #8];
+        // add sp, sp, #16; ret
+        let store = [0xd100_43ff, 0x9100_03e1, 0xb900_0be1, 0xb940_0be0, 0x9100_43ff, 0xd65f_03c0];
+        for (words, rets, cond) in [
+            (branch.as_slice(), [].as_slice(), Some(Cond::EqZero32(0))),
+            (&bit_branch, &[], Some(Cond::BitZero64(0, 3))),
+            (&store, &[0], None),
+        ] {
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            assert_eq!(layout.num_slots(), rets.len());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], rets).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let blk = &ir.blocks[0];
+            assert_eq!(blk.ops[0], Pure(EntrySp64(0, -16), vec![]));
+            assert_eq!(blk.ops[1], Pure(Trunc64to32, vec![0]));
+            match cond {
+                Some(expected) => {
+                    assert!(matches!(&blk.term, Term::CondBr { cond, .. } if *cond == expected));
+                    if matches!(expected, Cond::EqZero32(_)) {
+                        assert_eq!(blk.ops.len(), 2);
+                    } else {
+                        assert_eq!(blk.ops[2..], [Pure(Zext32to64, vec![0])]);
+                    }
+                }
+                None => {
+                    assert_eq!(blk.ops[2..], [Pure(Zext32to64, vec![0])]);
+                    assert!(matches!(blk.term, Term::Ret(_)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn low_stack_word_from_full_private_spill() {
+        use lift::{Op::Pure, PureOp::*};
+        // mov x1, sp / add w1, wsp, #1
+        for (setup, computed) in [(0x9100_03e1, false), (0x1100_07e1, true)] {
+            let words = [
+                setup,
+                0xd100_43ff, // sub sp, sp, #16
+                0xf900_07e1, // str x1, [sp, #8]
+                0xb940_0be0, // ldr w0, [sp, #8]
+                0x9100_43ff, // add sp, sp, #16
+                0xd65f_03c0, // ret
+            ];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            assert_eq!(layout.num_slots(), 1);
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let mut expected = vec![Pure(EntrySp64(0, 0), vec![])];
+            if computed {
+                expected.extend([
+                    Pure(Trunc64to32, vec![0]),
+                    Pure(Const32(1), vec![]),
+                    Pure(Add32, vec![1, 0]),
+                    Pure(Zext32to64, vec![0]),
+                ]);
+            }
+            expected.extend([Pure(Trunc64to32, vec![0]), Pure(Zext32to64, vec![0])]);
+            assert_eq!(ir.blocks[0].ops, expected);
+        }
+    }
+
+    fn lift_stack_spill_join(store: u32) -> lift::IrFn {
+        let words = [
+            0x9100_03e1, // mov x1, sp
+            0xd100_43ff, // sub sp, sp, #16
+            0xf900_03e1, // str x1, [sp]
+            0x3400_0060, // cbz w0, +12
+            0x1100_0421, // add w1, w1, #1
+            store,       // str x1 or w1, [sp]
+            0xb940_03e0, // ldr w0, [sp]
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let mach = fn_lift::build_fn_mach_cfg(
+            &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+        ).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        assert_eq!(layout.num_slots(), 1);
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+        fn_lift::lift_fn(&mach, &hints).unwrap()
+    }
+
+    #[test]
+    fn low_stack_word_after_full_spill_join() {
+        use lift::{Cond, Op::Pure, ParamTy, PureOp::*, Term};
+        let ir = lift_stack_spill_join(0xf900_03e1);
+        assert!(ir.allocas.is_empty());
+        let [entry, add, join] = &ir.blocks[..] else { panic!("expected three blocks") };
+        assert_eq!(entry.ops, [Pure(Trunc64to32, vec![0]), Pure(EntrySp64(0, 0), vec![])]);
+        assert_eq!(entry.term, Term::CondBr {
+            cond: Cond::EqZero32(1), t_bid: 2, t_args: vec![0], f_bid: 1, f_args: vec![],
+        });
+        assert_eq!(add.ops, [
+            Pure(EntrySp64(0, 0), vec![]), Pure(Trunc64to32, vec![0]),
+            Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]), Pure(Zext32to64, vec![0]),
+        ]);
+        assert_eq!(add.term, Term::Jump { target: 2, args: vec![0] });
+        assert_eq!(join.params, [ParamTy::I64]);
+        assert_eq!(join.ops, [Pure(Trunc64to32, vec![0]), Pure(Zext32to64, vec![0])]);
+    }
+
+    #[test]
+    fn low_stack_word_after_mixed_spill_join() {
+        use decode::MemWidth::{W32, X64};
+        use lift::{Op::*, PureOp::*};
+        let ir = lift_stack_spill_join(0xb900_03e1);
+        assert_eq!(ir.allocas, [8]);
+        let [entry, add, join] = &ir.blocks[..] else { panic!("expected three blocks") };
+        assert_eq!(entry.ops, [
+            Pure(AllocaAddr(0, 0), vec![]), Pure(EntrySp64(1, 0), vec![]),
+            Store { width: X64, addr: 1, val: 0 }, Pure(Trunc64to32, vec![2]),
+        ]);
+        assert_eq!(add.ops, [
+            Pure(EntrySp64(1, 0), vec![]), Pure(Trunc64to32, vec![0]),
+            Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]), Pure(AllocaAddr(0, 0), vec![]),
+            Store { width: W32, addr: 0, val: 1 },
+        ]);
+        assert!(join.params.is_empty());
+        assert_eq!(join.ops, [
+            Pure(AllocaAddr(0, 0), vec![]),
+            Load { width: W32, signed: false, out64: false, addr: 0 },
+            Pure(Zext32to64, vec![0]),
+        ]);
+    }
+
+    #[test]
+    fn low_stack_word_after_join_with_computed_word() {
+        use lift::{Cond, Op::Pure, ParamTy, PureOp::*, Term};
+        let words = [
+            0x9100_03e1, // mov x1, sp
+            0x3400_0040, // cbz w0, +8
+            0x1100_0421, // add w1, w1, #1
+            0x4b00_0020, // sub w0, w1, w0
+            0xd65f_03c0, // ret
+        ];
+        let mach = fn_lift::build_fn_mach_cfg(
+            &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+        ).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        assert!(layout.alloca_sizes().is_empty());
+        let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        let [entry, add, join] = &ir.blocks[..] else { panic!("expected three blocks") };
+        assert_eq!(entry.ops, [Pure(Trunc64to32, vec![0]), Pure(EntrySp64(0, 0), vec![])]);
+        assert_eq!(entry.term, Term::CondBr {
+            cond: Cond::EqZero32(1), t_bid: 2, t_args: vec![0, 2], f_bid: 1, f_args: vec![2],
+        });
+        assert_eq!(add.ops, [
+            Pure(EntrySp64(0, 0), vec![]), Pure(Trunc64to32, vec![0]),
+            Pure(Const32(1), vec![]), Pure(Add32, vec![1, 0]), Pure(Zext32to64, vec![0]),
+        ]);
+        assert_eq!(add.term, Term::Jump { target: 2, args: vec![0, 5] });
+        assert_eq!(join.params, [ParamTy::I64, ParamTy::I64]);
+        assert_eq!(join.ops, [
+            Pure(Trunc64to32, vec![1]), Pure(Trunc64to32, vec![1]),
+            Pure(Sub32, vec![1, 0]), Pure(Zext32to64, vec![0]),
+        ]);
+    }
+
+    #[test]
+    fn low_stack_word_supplies_simd_gpr_operands() {
+        use lift::{Op::Pure, PureOp::*};
+        // Each fixture starts with "mov x1, sp" in a frameless function.
+        for (word, imm5, imm4, args) in [
+            (0x4e01_0c20, 1, 1, vec![0]),     // dup v0.16b, w1
+            (0x0e02_0c20, 2, 1, vec![0]),     // dup v0.4h, w1
+            (0x4e04_0c20, 4, 1, vec![0]),     // dup v0.4s, w1
+            (0x4e1f_1c20, 31, 3, vec![0, 3]), // ins v0.b[15], w1
+            (0x4e1e_1c20, 30, 3, vec![0, 3]), // ins v0.h[7], w1
+            (0x4e1c_1c20, 28, 3, vec![0, 3]), // ins v0.s[3], w1
+        ] {
+            let words = [0x9100_03e1, word, 0xd65f_03c0];
+            let mut mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let vregs = if imm4 == 3 { &[0][..] } else { &[] };
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, &[], vregs, &[], &[0],
+            ).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            // V2 can split before a partial vector write to carry the destination in.
+            assert_eq!(ir.blocks.last().unwrap().ops, [
+                Pure(EntrySp64(0, 0), vec![]),
+                Pure(Trunc64to32, vec![0]),
+                Pure(Zext32to64, vec![0]),
+                Pure(SimdInsDup { q: word & (1 << 30) != 0, op: false, imm5, imm4 }, args),
+            ]);
+        }
+    }
+
+    #[test]
+    fn low_stack_word_supplies_logical_immediate_masks() {
+        use lift::{Op::Pure, PureOp::*, Term};
+
+        // mov x8, sp; and{s} x0, x8, #0xffffffff; ret
+        for (word, sets_flags) in [(0x9240_7d00, false), (0xf240_7d00, true)] {
+            let words = [0x9100_03e8, word, 0xd65f_03c0];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let mut ops = vec![
+                Pure(EntrySp64(0, 0), vec![]),
+                Pure(Trunc64to32, vec![0]),
+                Pure(Zext32to64, vec![0]),
+                Pure(Const64(u64::from(u32::MAX)), vec![]),
+                Pure(And64, vec![1, 0]),
+            ];
+            if sets_flags {
+                ops.push(Pure(AndFlags64, vec![2, 1]));
+            }
+            assert_eq!(ir.blocks[0].ops, ops);
+            assert_eq!(ir.blocks[0].term, Term::Ret(vec![usize::from(sets_flags)]));
+        }
+    }
+
+    #[test]
+    fn low_stack_word_supplies_bitfield_sources() {
+        use lift::{Op::Pure, PureOp::*};
+        // mov x1, sp; <bitfield> x0, x1, ...; ret. BFM also consumes the old X0.
+        for (word, op) in [
+            (0x9340_1c20, Sbfm64(0, 7)),   // sxtb x0, w1
+            (0x9340_3c20, Sbfm64(0, 15)),  // sxth x0, w1
+            (0x9340_7c20, Sbfm64(0, 31)),  // sxtw x0, w1
+            (0xd340_7c20, Ubfm64(0, 31)),  // uxtw x0, w1
+            (0xd349_7c20, Ubfm64(9, 31)),  // ubfx x0, x1, #9, #23
+            (0x9374_5020, Sbfm64(52, 20)), // sbfiz x0, x1, #12, #21
+            (0xd360_7c20, Shl64Imm(32)),   // lsl x0, x1, #32
+            (0xb374_5420, Bfm64(52, 21)),  // bfi x0, x1, #12, #22
+            (0xb341_7c20, Bfm64(1, 31)),   // bfxil x0, x1, #1, #31
+        ] {
+            let words = [0x9100_03e1, word, 0xd65f_03c0];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let (args, operands) = if matches!(op, Bfm64(..)) {
+                (&[0][..], vec![3, 0])
+            } else {
+                (&[][..], vec![0])
+            };
+            let hints = fn_lift::compute_fn_hints(&mach, layout, args, &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, [
+                Pure(EntrySp64(0, 0), vec![]), Pure(Trunc64to32, vec![0]),
+                Pure(Zext32to64, vec![0]), Pure(op, operands),
+            ], "{word:#x}");
+        }
+    }
+
+    #[test]
+    fn low_stack_word_supplies_byte_and_halfword_extensions() {
+        use lift::{Op::Pure, PureOp::*};
+        // mov x1, sp; add x0, x0, w1, <extend> #<shift>; ret
+        for (word, ext_op, shift) in [
+            (0x8b21_0000, Zext8to64, 0),
+            (0x8b21_2400, Zext16to64, 1),
+            (0x8b21_8800, Sext8to64, 2),
+            (0x8b21_b000, Sext16to64, 4),
+        ] {
+            let words = [0x9100_03e1, word, 0xd65f_03c0];
+            let mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert!(layout.alloca_sizes().is_empty());
+            let hints = fn_lift::compute_fn_hints(&mach, layout, &[0], &[0]).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            let mut expected = vec![
+                Pure(EntrySp64(0, 0), vec![]),
+                Pure(Trunc64to32, vec![0]),
+                Pure(Zext32to64, vec![0]),
+                Pure(ext_op, vec![0]),
+            ];
+            if shift != 0 {
+                expected.push(Pure(Shl64Imm(shift), vec![0]));
+            }
+            expected.push(Pure(Add64, vec![expected.len(), 0]));
+            assert_eq!(ir.blocks[0].ops, expected);
+        }
+    }
+
+    #[test]
+    fn scalar_fp_reads_an_incoming_saved_d_lane() {
+        use lift::{Op, PureOp, Term};
+
+        for (word, op, args) in [
+            (0x1e60_2908, PureOp::FpDataProc2 { ftype: 1, opcode: 2 }, vec![0, 4]), // fadd d8, d8, d0
+            (0x1e69_2808, PureOp::FpDataProc2 { ftype: 1, opcode: 2 }, vec![4, 0]), // fadd d8, d0, d9
+            (0x1e22_c108, PureOp::FpDataProc1 { ftype: 0, opcode: 5 }, vec![0]), // fcvt d8, s8
+            (0x5e61_d908, PureOp::IntToFp {
+                src_vec: true, src64: true, dst64: true, unsigned: false, fbits: 0,
+            }, vec![0]), // scvtf d8, d8
+            (0x7f78_e508, PureOp::IntToFp {
+                src_vec: true, src64: true, dst64: true, unsigned: true, fbits: 8,
+            }, vec![0]), // ucvtf d8, d8, #8
+            (0x5fc8_9008, PureOp::FmulElem { is64: true, index: 0 }, vec![4, 0]), // fmul d8, d0, v8.d[0]
+        ] {
+            let words = [
+                0x6dbf_27e8, // stp d8, d9, [sp, #-16]!
+                word,
+                0x1e60_4100, // fmov d0, d8
+                0x6cc1_27e8, // ldp d8, d9, [sp], #16
+                0xd65f_03c0, // ret
+            ];
+            let mut mach = fn_lift::build_fn_mach_cfg(
+                &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+            ).unwrap();
+            let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+            assert_eq!(layout.num_slots(), 2);
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut mach, layout, &[], &[0], &[], &[0],
+            ).unwrap();
+            let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+            assert_eq!(ir.blocks[0].ops, [
+                Op::Undef64,
+                Op::Undef64,
+                Op::Pure(PureOp::FmovDFrom64, vec![1]),
+                Op::Pure(PureOp::FmovHiDFrom64, vec![0, 1]),
+                Op::Pure(op, args),
+                Op::Pure(PureOp::FpDataProc1 { ftype: 1, opcode: 0 }, vec![0]),
+            ]);
+            assert_eq!(ir.blocks[0].term, Term::Ret(vec![0]));
+        }
+    }
+
+    #[test]
+    fn saved_d_is_clobbered_before_spilling_computed_fp_value() {
+        let words = [
+            0xd100_43ff, // sub sp, sp, #16
+            0xfd00_07e8, // str d8, [sp, #8]
+            0x1e61_2808, // fadd d8, d0, d1
+            0xfd00_03e8, // str d8, [sp]
+            0xfd40_03e0, // ldr d0, [sp]
+            0xfd40_07e8, // ldr d8, [sp, #8]
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let mut mach = fn_lift::build_fn_mach_cfg(
+            &words_to_bytes(&words), &[], &[], &fn_lift::IndirectSigs::default(),
+        ).unwrap();
+        let layout = fn_lift::infer_frame_layout(&mach, 0, &[]).unwrap();
+        assert_eq!(layout.num_slots(), 1);
+        let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+            &mut mach, layout, &[], &[0, 1], &[], &[0],
+        ).unwrap();
+        let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
+        assert!(ir.blocks[0].ops.iter().any(|op| matches!(op, lift::Op::StoreD { .. })));
+    }
+
+    #[test]
     fn callee_saved_simd_d8_d15_save_restore_and_mask() {
         // Save d8/d9, conditionally write d8 in block 1, join at block 2 (dSaved = 0xfe),
         // restore d8/d9, and return.
         let words = [
             0x6dbf_27e8u32, // 0x00: stp d8, d9, [sp, #-16]!
-            0xb400_0062,    // 0x04: cbz x2, +12 (-> 0x10)
-            0xfd40_0008,    // 0x08: ldr d8, [x0]
-            0xfd00_0028,    // 0x0c: str d8, [x1]
-            0x6cc1_27e8,    // 0x10: ldp d8, d9, [sp], #16
-            0xd65f_03c0,    // 0x14: ret
+            0xb940_03e3,    // 0x04: ldr w3, [sp] (low word of saved d8 slot)
+            0xb400_0062,    // 0x08: cbz x2, +12 (-> 0x14)
+            0xfd40_0008,    // 0x0c: ldr d8, [x0]
+            0xfd00_0028,    // 0x10: str d8, [x1]
+            0x6cc1_27e8,    // 0x14: ldp d8, d9, [sp], #16
+            0xd65f_03c0,    // 0x18: ret
         ];
         let bs = words_to_bytes(&words);
         let mach =
@@ -9686,6 +10437,10 @@ entry:
 
         let ir = fn_lift::lift_fn(&mach, &hints).unwrap();
         assert_eq!(ir.blocks.len(), 3);
+        assert!(ir.blocks[0]
+            .ops
+            .iter()
+            .any(|op| matches!(op, lift::Op::Pure(lift::PureOp::Trunc64to32, _))));
 
         let emit_cfg = emit::EmitConfig {
             namespace: "TestNs",
@@ -9758,6 +10513,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         };
         let mach = fn_lift::build_fn_mach_cfg_with_self(
             &bs,
@@ -9827,6 +10583,7 @@ entry:
             vret_count: 0,
             uses_sret: true,
             sret_override: None,
+            variadic_override: None,
         };
         let sret_mach = fn_lift::build_fn_mach_cfg_with_self(
             &sret_bs,
@@ -10539,6 +11296,7 @@ entry:
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
             fn_lift::CallSig {
                 sym_id: 1,
@@ -10552,6 +11310,7 @@ entry:
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
         ];
         let mut mach = fn_lift::build_fn_mach_cfg(
@@ -10642,6 +11401,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         };
         let mut self_mach = fn_lift::build_fn_mach_cfg_with_self(
             &self_bs,
@@ -10796,6 +11556,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut call_mach = fn_lift::build_fn_mach_cfg(
             &call_bs,
@@ -10866,6 +11627,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut store_mach = fn_lift::build_fn_mach_cfg(
             &store_bs,
@@ -11988,6 +12750,7 @@ shards = 2
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut mach5 =
             fn_lift::build_fn_mach_cfg(&bs5, &relocs5, &sigs5, &fn_lift::IndirectSigs::default())
@@ -12059,6 +12822,7 @@ shards = 2
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut mach7 =
             fn_lift::build_fn_mach_cfg(&bs7, &relocs7, &sigs7, &fn_lift::IndirectSigs::default())
