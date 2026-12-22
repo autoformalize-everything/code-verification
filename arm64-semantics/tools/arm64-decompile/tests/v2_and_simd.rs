@@ -296,15 +296,20 @@ end VariadicAtoms
     // signature and its forwarding edge must both be inferred.
     let required_args = [
         "--v2", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(),
-        "--atom", "required", "--call-sig", "opaque_call:1:0:1:0",
+        "--atom", "required", "--call-sig",
     ];
-    let inspect = Command::new(bin_exe()).args(required_args).args(["--args", "x0", "--inspect"]).output().unwrap();
+    let inspect = Command::new(bin_exe())
+        .args(required_args)
+        .args(["opaque_call:1:0:1:0", "--args", "x0", "--inspect"])
+        .output()
+        .unwrap();
     assert!(inspect.status.success(), "{}", String::from_utf8_lossy(&inspect.stderr));
     let inspect = String::from_utf8(inspect.stdout).unwrap();
     assert!(inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#), "{inspect}");
     let required_path = tmp.path().join("required.lean");
     let output = Command::new(bin_exe())
         .args(required_args)
+        .args(["opaque_call:1:0:1:0", "--args", "x0"])
         .arg("--out")
         .arg(&required_path)
         .output().unwrap();
@@ -317,7 +322,7 @@ end VariadicAtoms
     assert!(required.contains("term := .tailCall 0 [1, 0]"), "{required}");
 
     let inspect = Command::new(bin_exe())
-        .args(&required_args[..required_args.len() - 1])
+        .args(required_args)
         .args(["opaque_call:1:0:1:0:variadic", "--inspect"])
         .output()
         .unwrap();
@@ -345,7 +350,7 @@ fn fixed_sibling_tail_calls_forward_incoming_fp_arguments() {
     let caller = fmt_inline_bytes(&[
         0x3400_0040, // cbz w0, call
         0x9e67_0000, // fmov d0, x0
-        0x1400_0000, // call: b take_fp
+        0x1400_0000, // call: b printf
     ]);
     let callee = fmt_inline_bytes(&[
         0x9e66_0000, // fmov x0, d0
@@ -356,7 +361,7 @@ fn fixed_sibling_tail_calls_forward_incoming_fp_arguments() {
         format!(
             r#"namespace SiblingAtoms
 @[expose] def takeFpAtom : AtomSep.ObjLink.CodeAtom :=
-  {{ id := takeFpAtomId, debugName := ".text.take_fp", bytes := [{callee}],
+  {{ id := takeFpAtomId, debugName := ".text.printf", bytes := [{callee}],
     relocs := []
   }}
 @[expose] def viaLocalAtom : AtomSep.ObjLink.CodeAtom :=
@@ -365,7 +370,7 @@ fn fixed_sibling_tail_calls_forward_incoming_fp_arguments() {
   }}
 @[expose] def viaSymbolAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := viaSymbolAtomId, debugName := ".text.via_symbol", bytes := [{caller}],
-    relocs := [{{ offset := 8, kind := .jump26, target := .sym "take_fp" false, addend := 0 }}]
+    relocs := [{{ offset := 8, kind := .jump26, target := .sym "printf" false, addend := 0 }}]
   }}
 end SiblingAtoms
 "#
@@ -373,7 +378,11 @@ end SiblingAtoms
     )
     .unwrap();
 
-    for (atom, target) in [("viaLocal", "atom:takeFpAtomId"), ("viaSymbol", "take_fp")] {
+    // A symbol resolved to a sibling can share a name with a known variadic external.
+    for (atom, signature) in [
+        ("viaLocal", r#""atom:takeFpAtomId" = [0, 1, 1, 0]"#),
+        ("viaSymbol", r#""printf" = { args = 0, rets = 1, vargs = 1, vrets = 0, sret = false, variadic = false }"#),
+    ] {
         let args = [
             "--v2",
             "--no-dwarf",
@@ -393,10 +402,7 @@ end SiblingAtoms
             inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#),
             "{inspect}"
         );
-        assert!(
-            inspect.contains(&format!(r#""{target}" = [0, 1, 1, 0]"#)),
-            "{inspect}"
-        );
+        assert!(inspect.contains(signature), "{inspect}");
 
         let path = tmp.path().join(format!("{atom}.lean"));
         let output = Command::new(bin_exe())
