@@ -3522,6 +3522,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }],
             sret_syms: vec![],
         };
@@ -3665,6 +3666,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             }],
             sret_syms: vec![],
         };

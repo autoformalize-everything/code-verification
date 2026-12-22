@@ -162,10 +162,10 @@ fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
     ];
     let mut join = vec![0xa9bf_7bfd]; // stp x29, x30, [sp, #-16]!
     join.extend(branches);
-    join.extend([0x9400_0000, 0xa8c1_7bfd, 0xd65f_03c0]); // bl variadic_log; ldp; ret
+    join.extend([0x9400_0000, 0xa8c1_7bfd, 0xd65f_03c0]); // bl fprintf; ldp; ret
     let join = fmt_inline_bytes(&join);
     let mut tail = branches.to_vec();
-    tail.push(0x1400_0000); // b variadic_log
+    tail.push(0x1400_0000); // b fprintf
     let tail = fmt_inline_bytes(&tail);
     let required = fmt_inline_bytes(&[
         0x3400_0040, // cbz w0, call
@@ -174,10 +174,10 @@ fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
     ]);
     let forward = fmt_inline_bytes(&[
         0xa9bf_7bfd, 0x3400_0080, 0x1e62_0000,
-        0x9400_0000, // bl variadic_log with the computed D0
+        0x9400_0000, // bl fprintf with the computed D0
         0x1400_0003,
         0x9e66_0009, // fmov x9, d0 observes the incoming V0
-        0x9400_0000, // bl variadic_log with incoming V0
+        0x9400_0000, // bl fprintf with incoming V0
         0xa8c1_7bfd, 0xd65f_03c0,
     ]);
     let sparse = fmt_inline_bytes(&[
@@ -188,21 +188,21 @@ fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
         0xd280_00e1, // +0x10: mov x1, #7
         0xaa01_03e9, // +0x14: mov x9, x1 (consume x1's write for signature inference)
         0xd280_0020, // +0x18: mov x0, #1
-        0x9400_0000, // +0x1c: bl variadic_log (report)
+        0x9400_0000, // +0x1c: bl fprintf (report)
         0x1400_0003, // +0x20: b +12
         0xd280_0000, // +0x24: mov x0, #0
-        0x9400_0000, // +0x28: bl variadic_log (integer only)
+        0x9400_0000, // +0x28: bl fprintf (integer only)
         0xa8c1_7bfd, // +0x2c: ldp x29, x30, [sp], #16
         0xd65f_03c0, // +0x30: ret
     ]);
     fs::write(&atoms_path, format!(r#"namespace VariadicAtoms
 @[expose] def joinedAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := joinedAtomId, debugName := ".text.joined", bytes := [{join}],
-    relocs := [{{ offset := 24, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+    relocs := [{{ offset := 24, kind := .call26, target := .sym "fprintf" false, addend := 0 }}]
   }}
 @[expose] def tailAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := tailAtomId, debugName := ".text.tail", bytes := [{tail}],
-    relocs := [{{ offset := 20, kind := .jump26, target := .sym "variadic_log" false, addend := 0 }}]
+    relocs := [{{ offset := 20, kind := .jump26, target := .sym "fprintf" false, addend := 0 }}]
   }}
 @[expose] def requiredAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := requiredAtomId, debugName := ".text.required", bytes := [{required}],
@@ -210,13 +210,13 @@ fn variadic_fp_inspection_round_trips_joined_sparse_and_forwarded_arguments() {
   }}
 @[expose] def forwardedAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := forwardedAtomId, debugName := ".text.forwarded", bytes := [{forward}],
-    relocs := [{{ offset := 12, kind := .call26, target := .sym "variadic_log" false, addend := 0 }},
-               {{ offset := 24, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+    relocs := [{{ offset := 12, kind := .call26, target := .sym "fprintf" false, addend := 0 }},
+               {{ offset := 24, kind := .call26, target := .sym "fprintf" false, addend := 0 }}]
   }}
 @[expose] def sparseAtom : AtomSep.ObjLink.CodeAtom :=
   {{ id := sparseAtomId, debugName := ".text.sparse", bytes := [{sparse}],
-    relocs := [{{ offset := 28, kind := .call26, target := .sym "variadic_log" false, addend := 0 }},
-               {{ offset := 40, kind := .call26, target := .sym "variadic_log" false, addend := 0 }}]
+    relocs := [{{ offset := 28, kind := .call26, target := .sym "fprintf" false, addend := 0 }},
+               {{ offset := 40, kind := .call26, target := .sym "fprintf" false, addend := 0 }}]
   }}
 end VariadicAtoms
 "#)).unwrap();
@@ -240,14 +240,14 @@ end VariadicAtoms
         // The callee contract can declare a wider GPR prefix while retaining
         // the inspected FP count and caller entry signature.
         let stanza = if atom == "sparse" {
-            assert!(stanza.contains(r#""variadic_log" = [1, 1, 1, 0]"#), "{stanza}");
-            stanza.replace(r#""variadic_log" = [1, 1, 1, 0]"#, r#""variadic_log" = [2, 1, 1, 0]"#)
+            assert!(stanza.contains(r#""fprintf" = [1, 1, 1, 0]"#), "{stanza}");
+            stanza.replace(r#""fprintf" = [1, 1, 1, 0]"#, r#""fprintf" = [2, 1, 1, 0]"#)
         } else {
             stanza.to_owned()
         };
         config_src += &format!("\n[[fn]]\n{stanza}out = \"{atom}.lean\"\n");
     }
-    fs::write(&config_path, config_src).unwrap();
+    fs::write(&config_path, &config_src).unwrap();
     let output = Command::new(bin_exe())
         .args(["--config", config_path.to_str().unwrap(), "-q"])
         .output().unwrap();
@@ -298,7 +298,7 @@ end VariadicAtoms
         "--v2", "--no-dwarf", "--atoms", atoms_path.to_str().unwrap(),
         "--atom", "required", "--call-sig", "opaque_call:1:0:1:0",
     ];
-    let inspect = Command::new(bin_exe()).args(required_args).arg("--inspect").output().unwrap();
+    let inspect = Command::new(bin_exe()).args(required_args).args(["--args", "x0", "--inspect"]).output().unwrap();
     assert!(inspect.status.success(), "{}", String::from_utf8_lossy(&inspect.stderr));
     let inspect = String::from_utf8(inspect.stdout).unwrap();
     assert!(inspect.lines().any(|line| line == r#"args = ["x0", "v0"]"#), "{inspect}");
@@ -315,6 +315,27 @@ end VariadicAtoms
     assert!(required.contains("term := .condBr (.eqZero32 0) 2 [2, 1] 1 [2]"), "{required}");
     assert!(required.contains("term := .jump 2 [1, 0]"), "{required}");
     assert!(required.contains("term := .tailCall 0 [1, 0]"), "{required}");
+
+    let inspect = Command::new(bin_exe())
+        .args(&required_args[..required_args.len() - 1])
+        .args(["opaque_call:1:0:1:0:variadic", "--inspect"])
+        .output()
+        .unwrap();
+    assert!(inspect.status.success(), "{}", String::from_utf8_lossy(&inspect.stderr));
+    let inspect = String::from_utf8(inspect.stdout).unwrap();
+    let (_, stanza) = inspect.split_once("[[fn]]\n").unwrap();
+    assert!(stanza.lines().any(|line| line == r#"args = ["x0"]"#), "{stanza}");
+    assert!(stanza.contains("variadic = true"), "{stanza}");
+    config_src += &format!("\n[[fn]]\n{stanza}out = \"declared.lean\"\n");
+    fs::write(&config_path, config_src).unwrap();
+    let output = Command::new(bin_exe())
+        .args(["--config", config_path.to_str().unwrap(), "--only", "required", "-q"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let declared = fs::read_to_string(tmp.path().join("declared.lean")).unwrap();
+    assert!(declared.contains("params := [.i64]"), "{declared}");
+    assert_eq!(declared.matches(".undef64").count(), 2, "{declared}");
 }
 
 #[test]
@@ -725,6 +746,7 @@ fn fp_simd_parsing_lifting_emission_and_zero_omission() {
         vret_count: 1,
         uses_sret: false,
         sret_override: None,
+        variadic_override: None,
     }];
     let mut mach = fn_lift::build_fn_mach_cfg(
         &simd_bytes,
@@ -832,6 +854,7 @@ fn fp_simd_parsing_lifting_emission_and_zero_omission() {
         vret_count: 0,
         uses_sret: false,
         sret_override: None,
+        variadic_override: None,
     }];
     let mut gpr_mach = fn_lift::build_fn_mach_cfg(
         &gpr_bytes,

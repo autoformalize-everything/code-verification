@@ -1991,13 +1991,18 @@ fn infer_simd_call_sites(
         for mi in block.insts.iter().chain(&block.term) {
             if let Some(site) = prep.get(&off) {
                 match &mi.reloc {
-                    RelocExpect::Call26 { target, addend, .. }
-                    | RelocExpect::Call26Sret { target, addend, .. }
-                    | RelocExpect::Jump26 { target, addend, .. }
-                    | RelocExpect::Jump26Sret { target, addend, .. } => {
+                    RelocExpect::Call26 { sym_id, target, addend, .. }
+                    | RelocExpect::Call26Sret { sym_id, target, addend, .. }
+                    | RelocExpect::Jump26 { sym_id, target, addend, .. }
+                    | RelocExpect::Jump26Sret { sym_id, target, addend, .. } => {
                         let eff = fn_lift::effective_call_target(target, *addend)
                             .unwrap_or_else(|| target.clone());
-                        record_direct(eff, site.possible_vargs);
+                        let vargs = if cfg.sym_sigs[*sym_id].is_variadic() {
+                            site.possible_vargs
+                        } else {
+                            site.guaranteed_vargs
+                        };
+                        record_direct(eff, vargs);
                     }
                     RelocExpect::SelfCall { sym_id, .. } | RelocExpect::SelfTailCall { sym_id, .. } => {
                         if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
@@ -2288,9 +2293,8 @@ fn infer_entry_vargs_static(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
-    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> Vec<u8> {
-    let entry_live = fn_lift::infer_simd_entry_live(cfg, succs, ret_vregs, required_calls);
+    let entry_live = fn_lift::infer_simd_entry_live(cfg, succs, ret_vregs);
     let max_v = (0..8)
         .filter(|&i| entry_live[i])
         .map(|i| i + 1)
@@ -2610,6 +2614,7 @@ fn infer_same_file_caller_rets(
                             vret_count: 0,
                             uses_sret: false,
                             sret_override: None,
+                            variadic_override: None,
                         });
                     }
                 }
@@ -2632,6 +2637,7 @@ fn infer_same_file_caller_rets(
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         };
         let Ok(caller_cfg) = fn_lift::build_fn_mach_cfg_with_self(
             &caller_bytes,
@@ -2696,6 +2702,7 @@ fn passthrough_arg_count_for_rets(
                         vret_count: 0,
                         uses_sret: false,
                         sret_override: None,
+                        variadic_override: None,
                     });
                 }
             }
@@ -2766,6 +2773,7 @@ fn atom_reads_x8_upward_exposed(
                         vret_count: 0,
                         uses_sret: false,
                         sret_override: None,
+                        variadic_override: None,
                     });
                 }
             }
@@ -2783,6 +2791,7 @@ fn atom_reads_x8_upward_exposed(
         vret_count: 0,
         uses_sret: false,
         sret_override: None,
+        variadic_override: None,
     };
     let probe_indirect = IndirectSigs {
         blr_default: Some((0, 1)),
@@ -3626,6 +3635,11 @@ fn infer_fn_abi_inner(
     // so they match regardless of whether the relocation in `atom.relocs` has `weak = true` or
     // `weak = false` (avoiding a dead `weak = false` entry alongside an un-overridden `weak = true`
     // relocation).
+    let local_variadic_override = |target: &TargetRef| {
+        (fn_lift::is_known_variadic_target(target)
+            && resolve_target_atom_with_off(target, all_atoms, export_map, export_offsets).is_some())
+            .then_some(false)
+    };
     let mut reloc_sym_weaks: BTreeMap<String, BTreeSet<bool>> = BTreeMap::new();
     for r in &atom.relocs {
         if let Some(TargetRef::Sym { name, weak }) = &r.target {
@@ -3634,6 +3648,8 @@ fn infer_fn_abi_inner(
     }
     let mut normalized_explicit: Vec<CallSig> = Vec::with_capacity(explicit_call_sigs.len());
     for cs in explicit_call_sigs {
+        let mut cs = cs.clone();
+        cs.variadic_override = cs.variadic_override.or_else(|| local_variadic_override(&cs.target));
         if let TargetRef::Sym { name, weak: false } = &cs.target {
             if let Some(weaks) = reloc_sym_weaks.get(name) {
                 for &w in weaks {
@@ -3647,7 +3663,7 @@ fn infer_fn_abi_inner(
                 continue;
             }
         }
-        normalized_explicit.push(cs.clone());
+        normalized_explicit.push(cs);
     }
     let explicit_call_sigs: &[CallSig] = &normalized_explicit;
 
@@ -3659,12 +3675,6 @@ fn infer_fn_abi_inner(
         explicit_call_map.insert(cs.target.clone(), (cs.arg_count, cs.ret_count));
     }
     let explicit_targets: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
-    // When the caller ABI must be inferred, a declared callee operand is a real
-    // read. A supplied caller ABI can describe a sparse variadic signature.
-    let mut required_fp_calls = BTreeSet::new();
-    if explicit_args.is_none() {
-        required_fp_calls.extend(explicit_targets.iter().cloned());
-    }
     for t in &explicit_targets {
         extra_noreturn.remove(t);
     }
@@ -3685,6 +3695,7 @@ fn infer_fn_abi_inner(
                 if seen_targets.insert(target.clone()) {
                     probe_call_sigs.push(CallSig {
                         sym_id: probe_call_sigs.len(),
+                        variadic_override: local_variadic_override(&target),
                         target,
                         arg_count: 0,
                         ret_count: 1,
@@ -3718,6 +3729,7 @@ fn infer_fn_abi_inner(
         vret_count: 0,
         uses_sret: false,
         sret_override: None,
+        variadic_override: None,
     };
 
     let probe_cfg = fn_lift::build_fn_mach_cfg_with_overrides(
@@ -3735,8 +3747,7 @@ fn infer_fn_abi_inner(
     )?;
     let probe_succs = fn_lift::build_succs(&probe_cfg)?;
     let site_inf = infer_caller_site_sigs(&probe_cfg, &probe_succs, known_ret_count);
-    let mut probe_entry_v_valid =
-        fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[], Some(&required_fp_calls));
+    let mut probe_entry_v_valid = fn_lift::infer_simd_entry_live(&probe_cfg, &probe_succs, &[]);
     if let Some(cli_vargs) = &explicit_vargs {
         for &v in cli_vargs {
             if (v as usize) < 8 {
@@ -3879,13 +3890,10 @@ fn infer_fn_abi_inner(
             .copied()
             .unwrap_or(0)
             .min(8);
-        let mut sibling_vargs = |sib: SiblingAtomSig| {
+        let sibling_vargs = |sib: SiblingAtomSig| {
             if sib.is_varargs {
                 site_vargs.max(sib.vargs)
             } else {
-                // The callee reads these operands even on a path where the
-                // caller does not prepare a new value.
-                required_fp_calls.insert(target.clone());
                 sib.vargs
             }
         };
@@ -4081,6 +4089,7 @@ fn infer_fn_abi_inner(
             vret_count: vret_count.min(8),
             uses_sret,
             sret_override: None,
+            variadic_override: local_variadic_override(target),
         });
         added.insert(target.clone());
     }
@@ -4471,10 +4480,16 @@ fn infer_fn_abi_inner(
     } else {
         infer_ret_vregs_static(&cfg, &succs, &entry_args, &tail_target_vrets)
     };
-    let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
+    let entry_vargs = if let Some(mut cli_vargs) = explicit_vargs {
+        let live = fn_lift::infer_simd_entry_live(&cfg, &succs, &ret_vregs);
+        for (v, required) in live.into_iter().enumerate() {
+            if required && !cli_vargs.contains(&(v as u8)) {
+                cli_vargs.push(v as u8);
+            }
+        }
         cli_vargs
     } else {
-        infer_entry_vargs_static(&cfg, &succs, &ret_vregs, Some(&required_fp_calls))
+        infer_entry_vargs_static(&cfg, &succs, &ret_vregs)
     };
     let self_varg_count = entry_vargs
         .iter()
@@ -5610,6 +5625,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let abi_preserved = infer_fn_abi(
             &wrapper_atom,
@@ -5647,6 +5663,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: Some(false),
+            variadic_override: None,
         }];
         let abi_nosret = infer_fn_abi(
             &wrapper_atom,
@@ -5689,6 +5706,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: true,
             sret_override: Some(true),
+            variadic_override: None,
         }];
         let abi_forced_sret = infer_fn_abi(
             &ext_wrapper,
@@ -5721,6 +5739,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let abi_oracle = infer_fn_abi_with_oracle(
             &ext_wrapper,
@@ -5858,6 +5877,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let abi = infer_fn_abi(
             &atom,
@@ -5911,6 +5931,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let lookup_abi = infer_fn_abi(
             &lookup_atom,
@@ -5988,6 +6009,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let abi = infer_fn_abi(
             &atom,
@@ -6405,6 +6427,7 @@ slow_blr:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let abi_over = infer_fn_abi(
             &caller,
@@ -6785,7 +6808,7 @@ slow_blr:
                 0x1e62_0000, // scvtf d0, w0
                 0x1e62_0001, // scvtf d1, w0
                 last,
-                0x1400_0000, // b variadic_log
+                0x1400_0000, // b fprintf
             ];
             let atom = mk_atom(
                 "conditional_tail",
@@ -6794,7 +6817,7 @@ slow_blr:
                     offset: 16,
                     kind: RelocKind::Jump26,
                     target: Some(TargetRef::Sym {
-                        name: "variadic_log".to_string(),
+                        name: "fprintf".to_string(),
                         weak: false,
                     }),
                     addend: 0,
@@ -6820,6 +6843,133 @@ slow_blr:
     }
 
     #[test]
+    fn fixed_fp_operands_remain_live_at_calls_and_tail_calls() {
+        use crate::lift::{Op, ParamTy, Term};
+
+        let target = TargetRef::Sym {
+            name: "consume_fp".into(),
+            weak: false,
+        };
+        // Each caller has one path that forwards V0 and one that overwrites it.
+        // At the join both paths must supply a real value to the callee.
+        for (is_tail, is_indirect) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut words = Vec::new();
+            if !is_tail {
+                words.push(0xa9bf_7bfd); // stp x29, x30, [sp, #-16]!
+            }
+            words.extend([0x3400_0040, 0x1e62_0000]); // cbz w0, call; scvtf d0, w0
+            let off = words.len() * 4;
+            let mut indirect = IndirectSigs::default();
+            let mut relocs = Vec::new();
+            let mut sigs = Vec::new();
+            if is_indirect && is_tail {
+                words.push(0xd61f_0020); // br x1
+                indirect.tail_br_by_off.insert(off, 0);
+                indirect.tail_br_v_by_off.insert(off, 1);
+            } else if is_indirect {
+                words.push(0xd63f_0020); // blr x1
+                indirect.blr_by_off.insert(off, (0, 0));
+                indirect.blr_v_by_off.insert(off, (1, 0));
+            } else {
+                let (word, kind) = if is_tail {
+                    (0x1400_0000, RelocKind::Jump26)
+                } else {
+                    (0x9400_0000, RelocKind::Call26)
+                };
+                words.push(word);
+                relocs.push(ParsedReloc {
+                    offset: off,
+                    kind,
+                    target: Some(target.clone()),
+                    addend: 0,
+                });
+                sigs.push(CallSig {
+                    sym_id: 0,
+                    target: target.clone(),
+                    arg_count: 0,
+                    ret_count: 0,
+                    varg_count: 1,
+                    vret_count: 0,
+                    uses_sret: false,
+                    sret_override: None,
+                    variadic_override: None,
+                });
+            }
+            if !is_tail {
+                words.extend([0xa8c1_7bfd, 0xd65f_03c0]); // ldp x29, x30, [sp], #16; ret
+            }
+            let bytes = words_to_bytes(&words);
+            let mut cfg = fn_lift::build_fn_mach_cfg(&bytes, &relocs, &sigs, &indirect).unwrap();
+            let succs = fn_lift::build_succs(&cfg).unwrap();
+            let entry_vargs = infer_entry_vargs_static(&cfg, &succs, &[]);
+            assert_eq!(entry_vargs, [0], "tail={is_tail}, indirect={is_indirect}");
+            let layout = fn_lift::infer_frame_layout(&cfg, 0, &[]).unwrap();
+            let entry_args: &[u8] = if is_indirect { &[0, 1] } else { &[0] };
+            let hints = fn_lift::compute_fn_hints_with_masks_and_vregs(
+                &mut cfg, layout, entry_args, &entry_vargs, &[], &[],
+            )
+            .unwrap();
+            let ir = fn_lift::lift_fn(&cfg, &hints).unwrap();
+            assert_eq!(ir.blocks[cfg.entry].params.last(), Some(&ParamTy::V128));
+            assert!(ir.blocks.iter().any(|block| {
+                block.params.contains(&ParamTy::V128)
+                    && (matches!(&block.term, Term::TailCall { args, .. } | Term::TailCallIndirect { args, .. } if args.len() == 1)
+                        || block.ops.iter().any(|op| {
+                            matches!(op, Op::Call { args, .. } | Op::CallIndirect { args, .. } if args.len() == 1)
+                        }))
+            }));
+            assert!(ir.blocks.iter().all(|block| !block.ops.contains(&Op::Undef64)));
+        }
+    }
+
+    #[test]
+    fn inferred_fixed_direct_calls_keep_fp_operands_required_across_sites() {
+        let words = [
+            0xa9bf_7bfd, // stp x29, x30, [sp, #-16]!
+            0x3400_0080, // cbz w0, forwarding_call
+            0x1e62_0000, // scvtf d0, w0
+            0x9400_0000, // bl consume_fp
+            0x1400_0002, // b restore
+            0x9400_0000, // forwarding_call: bl consume_fp
+            0xa8c1_7bfd, // restore: ldp x29, x30, [sp], #16
+            0xd65f_03c0, // ret
+        ];
+        let target = TargetRef::Sym {
+            name: "consume_fp".into(),
+            weak: false,
+        };
+        let atom = mk_atom(
+            "call_fixed",
+            &words,
+            [12, 20]
+                .into_iter()
+                .map(|offset| ParsedReloc {
+                    offset,
+                    kind: RelocKind::Call26,
+                    target: Some(target.clone()),
+                    addend: 0,
+                })
+                .collect(),
+        );
+        let abi = infer_fn_abi(
+            &atom,
+            &words_to_bytes(&words),
+            std::slice::from_ref(&atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi.call_sigs[0].varg_count, 1);
+        assert_eq!(abi.entry_vargs, [0]);
+    }
+
+    #[test]
     fn direct_variadic_simd_count_keeps_largest_prepared_prefix() {
         use crate::lift::{Op, PureOp};
 
@@ -6828,19 +6978,19 @@ slow_blr:
             0xa9bf_7bfdu32, // stp x29, x30, [sp, #-16]!
             0x1e62_0000,    // scvtf d0, w0
             0xd280_0020,    // mov x0, #1
-            0x9400_0000,    // bl variadic_log
+            0x9400_0000,    // bl fprintf
             0xd280_0040,    // mov x0, #2
-            0x9400_0000,    // bl variadic_log
+            0x9400_0000,    // bl fprintf
             0xa8c1_7bfd,    // ldp x29, x30, [sp], #16
             0xd65f_03c0,    // ret
         ];
         let bytes = words_to_bytes(&words);
         let target = TargetRef::Sym {
-            name: "variadic_log".to_string(),
+            name: "fprintf".to_string(),
             weak: false,
         };
         let atom = mk_atom(
-            "calls_variadic_log",
+            "calls_fprintf",
             &words,
             vec![
                 ParsedReloc {

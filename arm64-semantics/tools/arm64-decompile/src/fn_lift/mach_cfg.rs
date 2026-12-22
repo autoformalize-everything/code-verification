@@ -645,6 +645,7 @@ fn intern_data_sym(
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         });
         data_sym_map.insert(target.clone(), new_id);
         new_id
@@ -2089,6 +2090,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let cfg = build_fn_mach_cfg(&bytes, &relocs, &sigs, &IndirectSigs::default()).unwrap();
         assert!(cfg.has_got_relocs());
@@ -2158,6 +2160,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         };
         let framed_words = [
             0xa9bf_7bfdu32, // +0x00: stp x29, x30, [sp, #-16]!
@@ -2280,6 +2283,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let caller_cfg = build_fn_mach_cfg(&caller_bytes, &relocs, &sigs, &IndirectSigs::default())
             .unwrap();
@@ -2441,6 +2445,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
             CallSig {
                 sym_id: 1,
@@ -2451,6 +2456,7 @@ mod tests {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
         ];
 
@@ -2666,6 +2672,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let cfg_over = build_fn_mach_cfg_with_overrides(
             &over_bytes,

@@ -94,7 +94,7 @@ pub fn parse_reg_list(s: &str) -> Result<ParsedRegList> {
     Ok(out)
 }
 
-/// Table form of a single `call_sigs` entry: `{ args = ..., rets = ..., vargs = ..., vrets = ..., sret = ... }`.
+/// Table form of a single `call_sigs` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CallSigTable {
@@ -108,6 +108,8 @@ pub struct CallSigTable {
     pub vrets: usize,
     #[serde(default)]
     pub sret: Option<bool>,
+    #[serde(default)]
+    pub variadic: Option<bool>,
 }
 
 /// Single value in a table-style `call_sigs = { "<sym>" = ... }` entry in `decompile.toml`.
@@ -159,15 +161,21 @@ impl CallSigsConfig {
                         vargs,
                         vrets,
                         sret,
+                        variadic,
                     }) => {
                         let base = if vargs == 0 && vrets == 0 {
                             format!("{}:{}:{}", sym, args, rets)
                         } else {
                             format!("{}:{}:{}:{}:{}", sym, args, rets, vargs, vrets)
                         };
-                        match sret {
+                        let base = match sret {
                             Some(true) => format!("{}:sret", base),
                             Some(false) => format!("{}:nosret", base),
+                            None => base,
+                        };
+                        match variadic {
+                            Some(true) => format!("{}:variadic", base),
+                            Some(false) => format!("{}:fixed", base),
                             None => base,
                         }
                     }

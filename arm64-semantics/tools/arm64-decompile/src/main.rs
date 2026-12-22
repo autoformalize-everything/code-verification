@@ -86,6 +86,7 @@ struct Cli {
     ret: Option<String>,
     /// Direct callee ABI override for `--mode fn`: `name:args:rets`, `atom:id_expr:args:rets`,
     /// or `atom:id_expr:sec_off:args:rets` (repeatable). Omitted callees are auto-inferred.
+    /// Append FP counts with `:vargs:vrets` and classify a callee with `:variadic` or `:fixed`.
     #[arg(long = "call-sig")]
     call_sigs: Vec<String>,
     /// Indirect call / tail-branch ABI override for `--mode fn`: `<off>:args:rets`,
@@ -402,6 +403,14 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
     let mut out = Vec::with_capacity(raw.len());
     for (idx, s) in raw.iter().enumerate() {
         let mut parts: Vec<&str> = s.split(':').collect();
+        let variadic_override = match parts.last().map(|part| part.trim()) {
+            Some("variadic") => Some(true),
+            Some("fixed") => Some(false),
+            _ => None,
+        };
+        if variadic_override.is_some() {
+            parts.pop();
+        }
         let sret_override = if let Some(last) = parts.last().copied() {
             if let Some(flag) = parse_sret_flag(last) {
                 parts.pop();
@@ -476,7 +485,7 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
                 vrets.trim(),
             ),
             _ => bail!(
-                "invalid --call-sig `{}` (expected name:args:rets[:vargs:vrets][:sret|:nosret], atom:id_expr:args:rets[:vargs:vrets][:sret|:nosret], or atom:id_expr:sec_off:args:rets[:vargs:vrets][:sret|:nosret])",
+                "invalid --call-sig `{}` (expected name:args:rets[:vargs:vrets][:sret|:nosret][:variadic|:fixed], or the same counts and flags after atom:id_expr[:sec_off])",
                 s
             ),
         };
@@ -507,6 +516,7 @@ fn parse_call_sigs(raw: &[String]) -> Result<Vec<fn_lift::CallSig>> {
             vret_count,
             uses_sret: sret_override.unwrap_or(false),
             sret_override,
+            variadic_override,
         });
     }
     Ok(out)
@@ -1546,7 +1556,12 @@ fn run_emit_shared_lenses(cli: &Cli) -> Result<()> {
 }
 
 fn format_call_sig_toml_val(cs: &fn_lift::CallSig) -> String {
-    if cs.uses_sret {
+    if let Some(variadic) = cs.variadic_override {
+        format!(
+            "{{ args = {}, rets = {}, vargs = {}, vrets = {}, sret = {}, variadic = {} }}",
+            cs.arg_count, cs.ret_count, cs.varg_count, cs.vret_count, cs.uses_sret, variadic
+        )
+    } else if cs.uses_sret {
         if cs.varg_count > 0 || cs.vret_count > 0 {
             format!(
                 "{{ args = {}, rets = {}, vargs = {}, vrets = {}, sret = true }}",
@@ -1858,6 +1873,7 @@ fn inspect_one_atom(cli: &Cli, cache: &mut BatchCache) -> Result<String> {
             vret_count: abi.ret_vregs.len(),
             uses_sret: abi.entry_args.contains(&8),
             sret_override: None,
+            variadic_override: None,
         });
     let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
         &bytes,
@@ -3080,6 +3096,7 @@ fn run_single(cli: &Cli, cache: &mut BatchCache) -> Result<Vec<PathBuf>> {
                     vret_count: abi.ret_vregs.len(),
                     uses_sret: abi.entry_args.contains(&8),
                     sret_override: None,
+                    variadic_override: None,
                 });
             let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
                 &bytes,
@@ -4187,6 +4204,7 @@ fn lift_atom_for_equiv(
             vret_count: abi.ret_vregs.len(),
             uses_sret: abi.entry_args.contains(&8),
             sret_override: None,
+            variadic_override: None,
         });
     let mut mach = fn_lift::build_fn_mach_cfg_with_overrides(
         &bytes,
@@ -7817,6 +7835,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
             fn_lift::CallSig {
                 sym_id: 1,
@@ -7830,6 +7849,7 @@ uint64_t vm_step(const uint8_t *code, uint64_t len, uint64_t acc) {
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
         ];
         let mach = fn_lift::build_fn_mach_cfg(
@@ -9603,6 +9623,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mach = fn_lift::build_fn_mach_cfg(
             &bs,
@@ -10492,6 +10513,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         };
         let mach = fn_lift::build_fn_mach_cfg_with_self(
             &bs,
@@ -10561,6 +10583,7 @@ entry:
             vret_count: 0,
             uses_sret: true,
             sret_override: None,
+            variadic_override: None,
         };
         let sret_mach = fn_lift::build_fn_mach_cfg_with_self(
             &sret_bs,
@@ -11273,6 +11296,7 @@ entry:
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
             fn_lift::CallSig {
                 sym_id: 1,
@@ -11286,6 +11310,7 @@ entry:
                 vret_count: 0,
                 uses_sret: false,
                 sret_override: None,
+                variadic_override: None,
             },
         ];
         let mut mach = fn_lift::build_fn_mach_cfg(
@@ -11376,6 +11401,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         };
         let mut self_mach = fn_lift::build_fn_mach_cfg_with_self(
             &self_bs,
@@ -11530,6 +11556,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut call_mach = fn_lift::build_fn_mach_cfg(
             &call_bs,
@@ -11600,6 +11627,7 @@ entry:
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut store_mach = fn_lift::build_fn_mach_cfg(
             &store_bs,
@@ -12722,6 +12750,7 @@ shards = 2
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut mach5 =
             fn_lift::build_fn_mach_cfg(&bs5, &relocs5, &sigs5, &fn_lift::IndirectSigs::default())
@@ -12793,6 +12822,7 @@ shards = 2
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let mut mach7 =
             fn_lift::build_fn_mach_cfg(&bs7, &relocs7, &sigs7, &fn_lift::IndirectSigs::default())

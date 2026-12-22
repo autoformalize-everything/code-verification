@@ -142,7 +142,7 @@ import CaseStudies.<Campaign>.Generated.WidgetProcessDecomp
 - **Per-target `[[fn]]` fields**:
   - `atom` (required), `out` (optional; defaults to `<UpperCamel(fn_name)>Decomp.lean` under `out_dir`), `fn_name`, `namespace`, `atom_expr`, `entry_offset`.
   - **ABI & FP/SIMD registers**: `args` and `ret` accept GPRs (`x0..x30`, `w0..w30`) and FP/SIMD (`v0..v7`, `d0..d7`, `s0..s7`, `q0..q7`, canonicalized to `VReg 0..7`) as arrays (`["x0", "d0"]`, `[]`) or comma-separated strings (`"x0,d0"`, `""`).
-  - **Callee signatures (`call_sigs`)**: accepts either the **map form** `{ "<sym>" = [a, r] | [a, r, va, vr] | { args = ..., rets = ..., vargs = ..., vrets = ..., sret = ... } }` or the legacy string list `["sym:a:r[:va:vr][:sret|:nosret]", ...]`.
+  - **Callee signatures (`call_sigs`)**: accepts either the **map form** `{ "<sym>" = [a, r] | [a, r, va, vr] | { args = ..., rets = ..., vargs = ..., vrets = ..., sret = ..., variadic = ... } }` or the legacy string list `["sym:a:r[:va:vr][:sret|:nosret][:variadic|:fixed]", ...]`.
   - Additional per-target fields: `indirect_sigs`, `unreachable_blocks` (list of cold/panic block indices lifted to `Term.unreachable`), `noreturn_syms`, `max_callee_stack`, `allocas`, `dwarf_fn`, `names`, `param_structs`, plus any top-level default override (`v2`, `emit_skeleton`, `skeleton_out`, `shards`, `split_arms`, ...).
 - **Batch flags**: `--config <path>`, `--base-dir <dir>` (override `base_dir`), `--out-manifest <path>` (write sorted relative output paths for Lake), `--only <atom|fn_name|stem>` (repeatable filter). Unchanged files preserve mtimes (`write_if_changed`) and obsolete shard files are cleaned automatically.
 
@@ -184,13 +184,15 @@ At a join, full-width spills can pass a stack address as an `.i64` block argumen
 When a word store and a full-width store meet, the decompiler can promote the slot
 to an alloca and store the original address as data.
 
-For variadic or unresolved direct calls and tail calls, inference retains the largest
+For known variadic externals such as `printf` and `fprintf`, inference retains the largest
 scalar FP argument prefix prepared on a path to any of the target's call sites. An unused
 scalar result can extend the prefix on just one path. Vector writes alone count only within
 the prefix valid on every path to that site, since a branch can use vector registers as
-scratch. Use `call_sigs` to specify conditional vector arguments explicitly. A resolved
-fixed-signature sibling's FP operands are live on every path to the call, including paths
-that forward an incoming register.
+scratch. For a custom variadic target, use a `call_sigs` table entry such as
+`log_message = { args = 2, rets = 0, vargs = 1, variadic = true }`
+or `--call-sig log_message:2:0:1:0:variadic`. Use `variadic = false` or `:fixed` to
+override the built-in classification. Fixed-signature callees require their FP operands
+on every path to the call, including paths that forward an incoming register.
 
 At a shared call, each predecessor supplies its prepared value or an undefined vector
 where the argument is absent. A separate site with no local SIMD value also uses an
@@ -200,8 +202,7 @@ values, including on edges into a shared site. At a variadic site that only forw
 an incoming register, `args` supplies its value for a slot in the callee signature.
 Use `call_sigs` to declare the slot if inference misses it. For a body consisting only
 of `b fprintf` that forwards a double in V0, set `args = ["x0", "x1", "v0"]` and
-`call_sigs = { fprintf = [2, 1, 1, 0] }` to pass X0, X1 and V0. When `args` is
-omitted, an explicit `call_sigs` entry makes its FP operands live for caller ABI inference.
+`call_sigs = { fprintf = [2, 1, 1, 0] }` to pass X0, X1 and V0.
 An explicit FP count can also be needed for a locally computed argument. For example,
 `scvtf d0, w5` followed by `str d0, [x2]` and then `b fprintf` can infer
 `[2, 1]` when X0 and X1 are prepared for the call. The store consumes the scalar

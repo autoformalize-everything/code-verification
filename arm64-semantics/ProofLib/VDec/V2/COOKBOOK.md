@@ -316,16 +316,15 @@ certificate instantiates it with the concrete register bits. Subsequent scalar
 reads of the updated D8 use the computed SSA value, and `ldp d8, d9, [sp], #16`
 can restore the originals from the private slots.
 
-For direct variadic calls and tail calls, inference keeps the largest scalar FP argument
-prefix prepared across paths to the call sites.
+For known variadic externals such as `fprintf`, inference keeps the largest scalar FP
+argument prefix prepared across paths to direct calls and tail calls. For other
+variadic targets, set `variadic = true` in the callee's `call_sigs` table entry.
 For example, `[8, 0, 1, 0]` places V0 after eight GPR arguments. If only one predecessor
 prepares V0 at a shared call, its edge supplies the computed value and an edge where V0
 is absent supplies an undefined value. A separate integer-only site also supplies an
 undefined vector for V0. Extra GPR slots can take undefined values when a site or edge
-has no value to pass. When `args` is omitted, explicit `call_sigs` make their FP
-operands required reads for caller ABI inference. The inferred FP signature of a
-fixed-signature sibling also keeps these operands live, so a path that skips a local
-write forwards the incoming value. For conditional full-vector arguments, specify the
+has no value to pass. Fixed-signature calls keep their FP operands live, so a path
+that skips a local write forwards the incoming value. For conditional full-vector arguments, specify the
 register count in `call_sigs` because an unused vector write can be scratch storage.
 
 #### Forwarding to a variadic callee

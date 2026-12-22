@@ -1849,6 +1849,7 @@ mod tests {
             vret_count: 0,
             uses_sret: false,
             sret_override: None,
+            variadic_override: None,
         }];
         let cfg = build_fn_mach_cfg(&bytes, &relocs, &call_sigs, &IndirectSigs::default())
             .expect("cfg");

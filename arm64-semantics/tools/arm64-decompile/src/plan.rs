@@ -492,6 +492,7 @@ fn try_lift_atom(
                 vret_count: 0,
                 uses_sret: entry_args.contains(&8),
                 sret_override: None,
+                variadic_override: None,
             });
         let mut mach = fn_lift::build_fn_mach_cfg_with_self(
             bytes,

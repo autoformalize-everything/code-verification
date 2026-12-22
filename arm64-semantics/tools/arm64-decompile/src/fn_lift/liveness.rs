@@ -737,12 +737,12 @@ pub(crate) struct SimdCallPrep {
     available: u8,
 }
 
-fn external_call_id(reloc: &RelocExpect) -> Option<usize> {
+fn direct_call_id(reloc: &RelocExpect) -> Option<usize> {
     match reloc {
-        RelocExpect::Call26 { sym_id, target: TargetRef::Sym { .. }, .. }
-        | RelocExpect::Call26Sret { sym_id, target: TargetRef::Sym { .. }, .. }
-        | RelocExpect::Jump26 { sym_id, target: TargetRef::Sym { .. }, .. }
-        | RelocExpect::Jump26Sret { sym_id, target: TargetRef::Sym { .. }, .. } => Some(*sym_id),
+        RelocExpect::Call26 { sym_id, .. }
+        | RelocExpect::Call26Sret { sym_id, .. }
+        | RelocExpect::Jump26 { sym_id, .. }
+        | RelocExpect::Jump26Sret { sym_id, .. } => Some(*sym_id),
         _ => None,
     }
 }
@@ -896,17 +896,24 @@ fn compute_live_in_vbytes(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
-    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> Vec<[u16; 32]> {
-    let call_prep = compute_simd_call_prep(cfg, succs, 0);
-    let mut target_vargs = BTreeMap::new();
+    let variadic_target = |mi: &FnMachInst| {
+        direct_call_id(&mi.reloc).filter(|&id| {
+            cfg.sym_sigs.get(id).is_some_and(|sig| sig.varg_count != 0 && sig.is_variadic())
+        })
+    };
+    let call_prep = if cfg.sym_sigs.iter().any(|sig| sig.varg_count != 0 && sig.is_variadic()) {
+        compute_simd_call_prep(cfg, succs, 0)
+    } else {
+        BTreeMap::new()
+    };
+    let mut target_available = BTreeMap::<usize, u8>::new();
     for block in &cfg.blocks {
         let mut off = block.start_off;
         for mi in block.insts.iter().chain(&block.term) {
-            if let Some(id) = external_call_id(&mi.reloc) {
+            if let Some(id) = variadic_target(mi) {
                 if let Some(prep) = call_prep.get(&off) {
-                    let count = target_vargs.entry(id).or_insert(0);
-                    *count = (*count).max(prep.possible_vargs);
+                    *target_available.entry(id).or_default() |= prep.available;
                 }
             }
             off += mi.byte_len();
@@ -938,25 +945,14 @@ fn compute_live_in_vbytes(
             for mi in block.insts.iter().chain(&block.term).rev() {
                 off -= mi.byte_len();
                 let eff = simd_vreg_effects(mi);
-                let optional = match &mi.reloc {
-                    RelocExpect::Call26 { sym_id, .. }
-                    | RelocExpect::Call26Sret { sym_id, .. }
-                    | RelocExpect::Jump26 { sym_id, .. }
-                    | RelocExpect::Jump26Sret { sym_id, .. }
-                        if !required_calls
-                            .is_some_and(|targets| targets.contains(&cfg.sym_sigs[*sym_id].target)) =>
-                    {
-                        call_prep.get(&off).map_or(0, |prep| {
-                            let count = target_vargs.get(sym_id).copied().unwrap_or(0);
-                            // An external target's shared signature can include arguments that
-                            // are prepared only at other sites. Such a read alone cannot establish
-                            // that the caller forwards an entry register to this site.
-                            let other_site = ((1u16 << count) - 1) as u8 & !prep.available;
-                            prep.conditional | other_site
-                        })
-                    }
-                    _ => 0,
-                };
+                let optional = variadic_target(mi).map_or(0, |id| {
+                    call_prep.get(&off).map_or(0, |prep| {
+                        // A shared variadic signature can include arguments prepared only
+                        // at other sites. Those slots do not imply an entry-register read.
+                        let other_site = target_available[&id] & !prep.available;
+                        prep.conditional | other_site
+                    })
+                });
                 if eff.is_call {
                     for (v, bytes) in cur.iter_mut().enumerate() {
                         *bytes = if (8..16).contains(&v) { *bytes & 0x00ff } else { 0 };
@@ -1003,9 +999,8 @@ pub(crate) fn infer_simd_entry_live(
     cfg: &FnMachCfg,
     succs: &[Vec<usize>],
     ret_vregs: &[u8],
-    required_calls: Option<&BTreeSet<TargetRef>>,
 ) -> [bool; 8] {
-    let live_in = compute_live_in_vbytes(cfg, succs, ret_vregs, required_calls);
+    let live_in = compute_live_in_vbytes(cfg, succs, ret_vregs);
     simd_entry_live(cfg, &live_in[cfg.entry])
 }
 
@@ -1019,7 +1014,7 @@ pub(super) fn split_undef_vreg_rmw_blocks(cfg: &mut FnMachCfg) {
     let Ok(succs) = build_succs(cfg) else {
         return;
     };
-    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, &[], None);
+    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, &[]);
     let entry_live_vregs: [bool; 32] = std::array::from_fn(|v| {
         v < 8 && cfg.entry < live_in_vbytes.len() && live_in_vbytes[cfg.entry][v] != 0
     });
@@ -1275,8 +1270,7 @@ fn compute_fn_hints_once(
     let n = cfg.blocks.len();
     let succs = build_succs(cfg)?;
     let num_slots = layout.num_slots();
-    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, ret_vregs, None);
-    let entry_live_vregs = simd_entry_live(cfg, &live_in_vbytes[cfg.entry]);
+    let entry_live_vregs = infer_simd_entry_live(cfg, &succs, ret_vregs);
 
     // Entry abstract state: x19..x30 = SavedCallee, entry_args = Ssa.
     let mut entry_st = AbsState {
@@ -1374,7 +1368,9 @@ fn compute_fn_hints_once(
         }
         for (inst_idx, mi) in block.insts.iter().chain(&block.term).enumerate() {
             let (u, d, uf, df) = st.step_inst(&layout, mi)?;
-            let sparse_args = external_call_id(&mi.reloc).is_some();
+            let sparse_args = direct_call_id(&mi.reloc)
+                .and_then(|id| cfg.sym_sigs.get(id))
+                .is_some_and(|sig| matches!(sig.target, TargetRef::Sym { .. }));
             for (slot_idx, loc) in u.into_iter().enumerate() {
                 if !blk_def[bid].contains(&loc) {
                     blk_use[bid].insert(loc);
